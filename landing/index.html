@@ -153,6 +153,8 @@ summary::-webkit-details-marker{display:none}
 summary::after{content:"";position:absolute;right:6px;top:26px;width:11px;height:11px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
 [open]>summary::after{transform:rotate(225deg)}
 details p{padding:0 0 22px}
+#demo{background:var(--night);color:white;text-align:center}
+#demo video{display:block;width:100%;max-width:1000px;height:auto;margin:32px auto 0;border-radius:var(--r);background:#000}
 footer{background:#fff;border-top:1px solid #ddd6e2;padding:44px max(5vw,16px)}
 footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;align-items:center}
 footer p{font-size:15px;color:#5c5666}
@@ -317,6 +319,13 @@ footer p{font-size:15px;color:#5c5666}
     <details><summary>Ce am construit?</summary><p>Am dezvoltat propriul protocol de transfer de date între telefoane. Tot noi am implementat grupurile, criptarea și radarul.</p></details>
     <details><summary>Cum pot organizatorii folosi funcția SOS?</summary><p>În caz de incendiu, organizatorii pot trimite o alertă tuturor participanților din rețeaua CrowdHops, împreună cu instrucțiuni de evacuare. Funcția SOS nu înlocuiește apelul la 112.</p></details>
   </div>
+</div></section>
+<section class="band" id="demo" aria-labelledby="demo-title"><div class="in">
+  <h2 id="demo-title">CrowdHops în acțiune</h2>
+  <video controls playsinline preload="metadata" width="1920" height="1080" aria-labelledby="demo-title">
+    <source src="CrowdHops-Demo.mp4" type="video/mp4">
+    <a href="CrowdHops-Demo.mp4">Descarcă demonstrația video</a>
+  </video>
 </div></section>
 </main>
 <footer><div class="in"><a class="logo" href="#camp">CrowdHops</a><p>Proiect independent, făcut la HackStage, București, 12–13 decembrie 2026</p></div></footer>
