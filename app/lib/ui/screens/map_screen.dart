@@ -33,6 +33,7 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   final MapController _mapController = MapController();
   String? _selectedId;
+  double _currentZoom = 16.3;
 
   // Invert (~88%) + HueRotate(180deg) keeps Black Sea navy blue and land dark charcoal
   static const ColorFilter _osmDarkFilter = ColorFilter.matrix(<double>[
@@ -54,8 +55,15 @@ class _MapScreenState extends State<MapScreen> {
     };
   }
 
-  void _focusOn(LatLng target) {
-    _mapController.move(target, 16.8);
+  void _focusOn(LatLng target, [double zoom = 16.8]) {
+    _currentZoom = zoom.clamp(4.0, 19.0);
+    _mapController.move(target, _currentZoom);
+  }
+
+  void _zoomBy(double delta) {
+    final center = _mapController.camera.center;
+    _currentZoom = (_mapController.camera.zoom + delta).clamp(4.0, 19.0);
+    _mapController.move(center, _currentZoom);
   }
 
   @override
@@ -72,20 +80,25 @@ class _MapScreenState extends State<MapScreen> {
           );
     final now = DateTime.now();
     final myLatLng = deltaToLatLng(me.delta);
-    final activeMeeting = snapshot.activeMeeting;
 
     return Stack(
       children: [
-        // 100% Free OpenStreetMap tiles (zero API key) + Dark Mode filter + Gaussian KDE Heatmap
+        // 100% Free OpenStreetMap tiles + Dark Mode + Global-Normalized KDE Heatmap
         Positioned.fill(
           child: FlutterMap(
             mapController: _mapController,
             options: MapOptions(
               initialCenter: const LatLng(festivalAnchorLat, festivalAnchorLng),
-              initialZoom: 16.3,
-              minZoom: 14.0,
-              maxZoom: 18.8,
+              initialZoom: _currentZoom,
+              minZoom: 4.0,
+              maxZoom: 19.0,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all,
+              ),
               backgroundColor: const Color(0xFF0D0F14),
+              onPositionChanged: (pos, _) {
+                _currentZoom = pos.zoom;
+              },
               onTap: (_, latLng) {
                 widget.service.setMyDelta(latLngToDelta(latLng));
               },
@@ -209,41 +222,6 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                       ),
                     ),
-                  if (activeMeeting != null)
-                    Marker(
-                      point: deltaToLatLng(activeMeeting.delta),
-                      width: 132,
-                      height: 48,
-                      child: GestureDetector(
-                        onTap: () => widget.onOpenRadarFor('__meeting__'),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: CrowdHopsColors.mint,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '📍 ${activeMeeting.zoneName}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.black,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            const Icon(Icons.location_on,
-                                size: 18, color: CrowdHopsColors.mint),
-                          ],
-                        ),
-                      ),
-                    ),
                   Marker(
                     point: myLatLng,
                     width: 28,
@@ -319,56 +297,23 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
 
-        // Active Smart Meeting floating pill (when proposed in a group)
-        if (activeMeeting != null)
-          Positioned(
-            top: 98,
-            left: 12,
-            right: 12,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xE6121216),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                    color: CrowdHopsColors.mint.withValues(alpha: 0.45)),
+        // Zoom In / Zoom Out / Recenter controls (works on phone, trackpad, & mouse)
+        Positioned(
+          right: 12,
+          bottom: selected != null ? 148 : 18,
+          child: Column(
+            children: [
+              _ZoomBtn(icon: Icons.add, onTap: () => _zoomBy(0.8)),
+              const SizedBox(height: 6),
+              _ZoomBtn(icon: Icons.remove, onTap: () => _zoomBy(-0.8)),
+              const SizedBox(height: 6),
+              _ZoomBtn(
+                icon: Icons.my_location,
+                onTap: () => _focusOn(myLatLng, 16.3),
               ),
-              child: Row(
-                children: [
-                  const Icon(Icons.location_on,
-                      size: 16, color: CrowdHopsColors.mint),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${l10n.activeMeetingLabel}: ${activeMeeting.zoneName} · ${distanceMeters(me.delta, activeMeeting.delta)} m',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      foregroundColor: CrowdHopsColors.mint,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: Size.zero,
-                    ),
-                    onPressed: () => widget.onOpenRadarFor('__meeting__'),
-                    child: Text(l10n.navigateMeeting,
-                        style: const TextStyle(fontSize: 12)),
-                  ),
-                  IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: widget.service.clearActiveMeeting,
-                    icon: const Icon(Icons.close,
-                        size: 15, color: CrowdHopsColors.muted),
-                  ),
-                ],
-              ),
-            ),
+            ],
           ),
+        ),
 
         // Bottom floating glass friend card
         if (selected != null)
@@ -509,12 +454,41 @@ class _MapScreenState extends State<MapScreen> {
   }
 }
 
+class _ZoomBtn extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _ZoomBtn({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xCC121216),
+      shape: const CircleBorder(),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: CrowdHopsColors.border),
+          ),
+          child: Icon(icon, size: 18, color: Colors.white),
+        ),
+      ),
+    );
+  }
+}
+
 class _HeatNode {
   final LatLng pos;
-  final double weight;
+  final GeoDelta4 delta;
+  final double rawCrowdWeight;
   final double sigmaMeters;
 
-  const _HeatNode(this.pos, this.weight, this.sigmaMeters);
+  const _HeatNode(this.pos, this.delta, this.rawCrowdWeight, this.sigmaMeters);
 }
 
 class _GaussianHeatmapLayer extends StatefulWidget {
@@ -533,19 +507,20 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
   ui.Image? _heatImage;
   String _lastKey = '';
   bool _rendering = false;
-  late final List<_HeatNode> _nodes;
+  late List<_HeatNode> _nodes;
+  late double _globalPeakDensity;
 
   @override
   void initState() {
     super.initState();
-    _nodes = _buildOrganicCrowdNodes(widget.zones);
+    _rebuildNodesAndPeak();
   }
 
   @override
   void didUpdateWidget(covariant _GaussianHeatmapLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.zones != widget.zones) {
-      _nodes = _buildOrganicCrowdNodes(widget.zones);
+      _rebuildNodesAndPeak();
       _lastKey = '';
     }
   }
@@ -556,33 +531,58 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
     super.dispose();
   }
 
-  /// Creates organic overlapping crowd clusters around stages, walkways, and bars
-  /// so the KDE produces continuous thermal clouds instead of concentric rings.
+  void _rebuildNodesAndPeak() {
+    _nodes = _buildOrganicCrowdNodes(widget.zones);
+    _globalPeakDensity = _computeGlobalPeak(_nodes);
+  }
+
+  /// Builds organic crowd nodes carrying raw headcount/BLE-peer weights (not hardcoded to 190).
   static List<_HeatNode> _buildOrganicCrowdNodes(List<FestivalZone> zones) {
     final nodes = <_HeatNode>[];
+    void addDelta(int dx, int dy, double w, double sigma) {
+      final d = GeoDelta4(dx: dx, dy: dy);
+      nodes.add(_HeatNode(deltaToLatLng(d), d, w, sigma));
+    }
+
     for (final z in zones) {
-      final baseW = (z.neighborDensity / 190.0).clamp(0.22, 1.05);
+      final w = z.neighborDensity.toDouble();
       final dx = z.delta.dx;
       final dy = z.delta.dy;
-      if (z.neighborDensity >= 150) {
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx, dy: dy)), baseW * 0.85, 36));
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx - 28, dy: dy - 20)), baseW * 0.65, 32));
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx + 30, dy: dy - 16)), baseW * 0.65, 32));
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx + 12, dy: dy + 22)), baseW * 0.50, 30));
-      } else if (z.neighborDensity >= 80) {
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx, dy: dy)), baseW * 0.78, 34));
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx + 26, dy: dy - 14)), baseW * 0.55, 30));
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx - 20, dy: dy + 14)), baseW * 0.45, 28));
-      } else {
-        nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx, dy: dy)), baseW * 0.55, 28));
-      }
+      if (w <= 0) continue;
+      addDelta(dx, dy, w * 0.72, 38);
+      addDelta(dx - 26, dy - 18, w * 0.45, 34);
+      addDelta(dx + 28, dy - 14, w * 0.45, 34);
+      addDelta(dx + 10, dy + 22, w * 0.35, 32);
     }
-    // Organic crowd flow corridors bridging Main Stage <-> Bar #1 <-> Essence <-> Entrance
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -55, dy: -25)), 0.54, 36));
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -5, dy: 95)), 0.44, 34));
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: 120, dy: -5)), 0.36, 34));
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -95, dy: 30)), 0.30, 32));
+
+    // Scale corridor weights relative to median/peak festival zones
+    final maxZone = zones.fold<int>(1, (m, z) => math.max(m, z.neighborDensity));
+    addDelta(-55, -25, maxZone * 0.36, 36);
+    addDelta(-5, 95, maxZone * 0.28, 34);
+    addDelta(120, -5, maxZone * 0.22, 34);
+    addDelta(-95, 30, maxZone * 0.18, 32);
     return nodes;
+  }
+
+  /// Finds the true global peak KDE density across the entire festival map
+  /// so red always means "hottest crowd relative to the entire festival"
+  /// (whether there are 200 or 10,000+ people), with a floor of 80 so tiny 10-person
+  /// test rooms don't turn bright red.
+  static double _computeGlobalPeak(List<_HeatNode> nodes) {
+    var peak = 80.0;
+    for (final sample in nodes) {
+      var density = 0.0;
+      for (final other in nodes) {
+        final dx = (sample.delta.dx - other.delta.dx).toDouble();
+        final dy = (sample.delta.dy - other.delta.dy).toDouble();
+        final d2 = dx * dx + dy * dy;
+        final sigma2 = other.sigmaMeters * other.sigmaMeters;
+        if (d2 > 9.0 * sigma2) continue;
+        density += other.rawCrowdWeight * math.exp(-d2 / (2.0 * sigma2));
+      }
+      if (density > peak) peak = density;
+    }
+    return peak;
   }
 
   static int _lerpByte(int a, int b, double t) =>
@@ -633,7 +633,7 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
     if (size.width <= 0 || size.height <= 0) return;
 
     final key =
-        '${camera.center.latitude.toStringAsFixed(5)}_${camera.center.longitude.toStringAsFixed(5)}_${camera.zoom.toStringAsFixed(2)}_${size.width.round()}x${size.height.round()}';
+        '${camera.center.latitude.toStringAsFixed(5)}_${camera.center.longitude.toStringAsFixed(5)}_${camera.zoom.toStringAsFixed(2)}_${size.width.round()}x${size.height.round()}_${_globalPeakDensity.toStringAsFixed(1)}';
     if (key == _lastKey || _rendering) return;
     _lastKey = key;
     _rendering = true;
@@ -654,25 +654,27 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
       ptsX[i] = offset.dx * scaleX;
       ptsY[i] = offset.dy * scaleY;
       final sigmaGrid =
-          math.max(3.0, (_nodes[i].sigmaMeters / metersPerPixel) * scaleX);
+          math.max(2.5, (_nodes[i].sigmaMeters / metersPerPixel) * scaleX);
       inv2SigmaSq[i] = 1.0 / (2.0 * sigmaGrid * sigmaGrid);
       cutoffSq[i] = 9.0 * sigmaGrid * sigmaGrid;
     }
 
+    final invPeak = 1.0 / _globalPeakDensity;
     final rgba = Uint8List(_gridW * _gridH * 4);
     for (var y = 0; y < _gridH; y++) {
       final rowOff = y * _gridW;
       for (var x = 0; x < _gridW; x++) {
-        var density = 0.0;
+        var rawDensity = 0.0;
         for (var i = 0; i < _nodes.length; i++) {
           final dx = x - ptsX[i];
           final dy = y - ptsY[i];
           final d2 = dx * dx + dy * dy;
           if (d2 > cutoffSq[i]) continue;
-          density += _nodes[i].weight * math.exp(-d2 * inv2SigmaSq[i]);
+          rawDensity += _nodes[i].rawCrowdWeight * math.exp(-d2 * inv2SigmaSq[i]);
         }
-        if (density > 1.0) density = 1.0;
-        _colorize(density, rgba, (rowOff + x) * 4);
+        final norm = (rawDensity * invPeak).clamp(0.0, 1.0);
+        final shaped = norm <= 0.0 ? 0.0 : math.pow(norm, 0.80).toDouble();
+        _colorize(shaped, rgba, (rowOff + x) * 4);
       }
     }
 

@@ -65,6 +65,10 @@ void main() {
     await tester.pumpWidget(CrowdHopsRoot(service: service));
 
     expect(find.text('Invită'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add).last);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.remove));
+    await tester.pump();
 
     await tester.tap(find.text('Radar'));
     await tester.pumpAndSettle();

@@ -219,30 +219,56 @@ class _ChatScreenState extends State<ChatScreen> {
                         final m = threadMsgs[idx];
                         final isMine = m.senderId == snapshot.me.id;
                         final isSos = m.type == PacketType.sos;
+                        final isMeeting = m.type == PacketType.squadLocation;
 
                         return Align(
-                          alignment: isMine && !isSos
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
+                          alignment: isMeeting
+                              ? Alignment.center
+                              : isMine && !isSos
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
                           child: Container(
-                            constraints: const BoxConstraints(maxWidth: 300),
+                            constraints: BoxConstraints(
+                              maxWidth: isMeeting ? double.infinity : 300,
+                            ),
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 13, vertical: 10),
                             decoration: BoxDecoration(
-                              color: isSos
-                                  ? CrowdHopsColors.red.withValues(alpha: 0.16)
-                                  : isMine
-                                      ? null
-                                      : CrowdHopsColors.surface2,
-                              gradient: isMine && !isSos
+                              color: isMeeting
+                                  ? CrowdHopsColors.mint.withValues(alpha: 0.12)
+                                  : isSos
+                                      ? CrowdHopsColors.red
+                                          .withValues(alpha: 0.16)
+                                      : isMine
+                                          ? null
+                                          : CrowdHopsColors.surface2,
+                              gradient: isMine && !isSos && !isMeeting
                                   ? CrowdHopsColors.dmGradient
+                                  : null,
+                              border: isMeeting
+                                  ? Border.all(
+                                      color: CrowdHopsColors.mint
+                                          .withValues(alpha: 0.45),
+                                    )
                                   : null,
                               borderRadius: BorderRadius.circular(18),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (!isMine &&
+                                if (isMeeting)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text(
+                                      '${l10n.smartMeetingTitle} · ${m.senderName}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: CrowdHopsColors.mint,
+                                      ),
+                                    ),
+                                  )
+                                else if (!isMine &&
                                     activeConv.kind != ConversationKind.dm)
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 3),

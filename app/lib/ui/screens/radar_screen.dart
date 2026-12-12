@@ -72,7 +72,6 @@ class _RadarScreenState extends State<RadarScreen> {
     final me = snapshot.me;
     final l10n = L10n(me.language);
     final friends = snapshot.friends;
-    final meeting = snapshot.activeMeeting;
     final targets = <({
       String id,
       String name,
@@ -80,14 +79,6 @@ class _RadarScreenState extends State<RadarScreen> {
       DateTime lastSeen,
       bool isAlert,
     })>[
-      if (meeting != null)
-        (
-          id: '__meeting__',
-          name: '📍 ${meeting.zoneName}',
-          delta: meeting.delta,
-          lastSeen: meeting.createdAt,
-          isAlert: false,
-        ),
       for (final f in friends)
         (
           id: f.id,
@@ -261,9 +252,7 @@ class _RadarScreenState extends State<RadarScreen> {
                                 targetAngleRad: relAngle * math.pi / 180.0,
                                 arrowColor: target.isAlert
                                     ? CrowdHopsColors.red
-                                    : target.id == '__meeting__'
-                                        ? CrowdHopsColors.mint
-                                        : CrowdHopsColors.instaRose,
+                                    : CrowdHopsColors.instaRose,
                               ),
                               child: Center(
                                 child: Column(
