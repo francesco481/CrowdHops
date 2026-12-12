@@ -2004,7 +2004,8 @@ class LocalMeshService extends MeshService {
   }
 
   @override
-  void triggerSos() {
+  void triggerSos({String description = ''}) {
+    final note = description.trim();
     final medZones = _snapshot.zones
         .where((z) => z.kind == ZoneKind.medical || z.kind == ZoneKind.lostFound)
         .toList();
@@ -2027,8 +2028,11 @@ class LocalMeshService extends MeshService {
 
     final sosNotif = AppNotification(
       id: 'notif-$sosId',
-      title: 'SOS trimis către ${nearest.name}',
-      body: 'Echipajul de prim ajutor (${bestDist}m) și prietenii tăi au primit poziția.',
+      // The zones exist only on the Costinești map.
+      title: isCostinestiMap ? 'SOS trimis către ${nearest.name}' : 'SOS trimis',
+      body: isCostinestiMap
+          ? 'Echipajul de prim ajutor (${bestDist}m) și prietenii tăi au primit poziția.'
+          : 'Telefoanele din jur și prietenii tăi au primit poziția ta.',
       conversationId: 'group:squad-bp42',
       isOfficial: false,
       isSos: true,
@@ -2057,7 +2061,10 @@ class LocalMeshService extends MeshService {
       _appendUiMessage(
         MeshMessage(
           msgId: sosId,
-          conversationId: 'group:squad-bp42',
+          conversationId:
+              _snapshot.conversations.any((c) => c.id == 'group:squad-bp42')
+                  ? 'group:squad-bp42'
+                  : 'channel:official',
           type: PacketType.sos,
           priority: QoSPriority.criticalP0,
           ttl: 12,
@@ -2065,7 +2072,7 @@ class LocalMeshService extends MeshService {
           senderId: _snapshot.me.id,
           senderName: 'SOS URGENT (Tu)',
           text:
-              'SOS @ (${dxStr}m, ${dyStr}m) • Grupa ${card.bloodType} • Alergii: ${card.allergies.isEmpty ? 'niciuna' : card.allergies}',
+              '${note.isEmpty ? '' : '„$note” • '}SOS @ (${dxStr}m, ${dyStr}m) • Grupa ${card.bloodType} • Alergii: ${card.allergies.isEmpty ? 'niciuna' : card.allergies}',
           timestamp: DateTime.now(),
           verifiedEd25519: true,
           encryptedE2EE: false,
@@ -2076,17 +2083,26 @@ class LocalMeshService extends MeshService {
     );
 
     if (_initialized && _myKeyPair != null) {
-      unawaited(_broadcastSignedSos(msgIdBytes, nearest));
+      unawaited(_broadcastSignedSos(msgIdBytes, note));
     }
   }
 
   /// What the receiver of an SOS reads: who, where (distance and direction
   /// from this phone, nearest zone, coordinates) and the medical card.
   String _describeSos(
-    ({String senderName, String bloodType, String allergies, String emergencyNote}) sos,
+    ({
+      String senderName,
+      String bloodType,
+      String allergies,
+      String emergencyNote,
+      String description,
+    }) sos,
     GeoDelta4? at,
   ) {
     final parts = <String>['SOS'];
+    if (sos.description.trim().isNotEmpty) {
+      parts.add('„${sos.description.trim()}”');
+    }
     if (at == null) {
       parts.add('poziție necunoscută');
     } else {
@@ -2102,7 +2118,8 @@ class LocalMeshService extends MeshService {
           nearest = z;
         }
       }
-      if (nearest != null && best <= 150) {
+      // The zones exist only on the Costinești map.
+      if (isCostinestiMap && nearest != null && best <= 150) {
         parts.add('lângă ${nearest.name} ($best m)');
       }
       final gps = deltaToLatLng(at);
@@ -2117,13 +2134,14 @@ class LocalMeshService extends MeshService {
     return parts.join(' • ');
   }
 
-  Future<void> _broadcastSignedSos(Uint8List msgIdBytes, FestivalZone nearest) async {
+  Future<void> _broadcastSignedSos(Uint8List msgIdBytes, String description) async {
     final payload = WireCodec.encodeSosPayload(
       senderPublicKey: _myPubKey,
       senderName: _snapshot.me.fullName,
       bloodType: _snapshot.me.medicalCard.bloodType,
       allergies: _snapshot.me.medicalCard.allergies,
       emergencyNote: _snapshot.me.medicalCard.conditions,
+      description: description,
     );
     final unsigned = WireMeshPacket(
       type: PacketType.sos,

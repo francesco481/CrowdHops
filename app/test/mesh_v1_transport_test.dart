@@ -151,14 +151,22 @@ void main() {
     alice.setMyDelta(const GeoDelta4(dx: 300, dy: 40));
     await settle();
 
-    alice.triggerSos();
+    alice.triggerSos(description: 'am căzut lângă intrare, nu pot merge');
     await settle(700);
 
     final atBob = bob.snapshot.messages.where((m) => m.type == PacketType.sos).toList();
     expect(atBob.length, 1);
     expect(atBob.single.verifiedEd25519, isTrue);
     expect(atBob.single.text, contains('la 500 m spre E'));
-    expect(carol.snapshot.messages.where((m) => m.type == PacketType.sos).length, 1);
+    expect(atBob.single.text, contains('„am căzut lângă intrare, nu pot merge”'),
+        reason: 'what the person wrote reaches the friend');
+    expect(atBob.single.text, isNot(contains(RegExp(r'lângă [^•]*\(\d+ m\)'))),
+        reason: 'no Costinești zone names on the București map');
+    final atCarol =
+        carol.snapshot.messages.where((m) => m.type == PacketType.sos).toList();
+    expect(atCarol.length, 1);
+    expect(atCarol.single.text, contains('nu pot merge'),
+        reason: 'and a stranger who can help');
   });
 
   test('a phone that keeps moving still gets its group messages through', () async {

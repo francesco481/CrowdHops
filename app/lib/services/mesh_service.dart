@@ -35,7 +35,8 @@ abstract class MeshService extends ChangeNotifier {
   /// Joins a group from its scanned invite QR payload.
   /// Throws [FormatException] if the code is invalid.
   Future<GroupJoinResult> joinGroupFromCode(String code);
-  void triggerSos();
+  /// [description]: a few words from the person in trouble, sent with the SOS.
+  void triggerSos({String description = ''});
   void cancelSos();
   void toggleFindMeFlash([String? targetFriendId]);
   void toggleGhostMode();

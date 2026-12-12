@@ -97,6 +97,12 @@ class L10n {
         'Trimite poziția ta exactă și fișa medicală către echipa de prim ajutor și prietenii tăi, chiar și fără semnal.',
         'Sends your exact location and medical card to first aid and your friends, even without signal.',
       );
+  String get sosNoteLabel =>
+      t('Ce s-a întâmplat? (opțional)', 'What happened? (optional)');
+  String get sosNoteHint => t(
+        'Ex.: am căzut lângă intrare, nu pot merge',
+        'E.g. I fell near the entrance, I cannot walk',
+      );
   String get helpAlerted => t('Ajutorul a fost alertat', 'Help has been alerted');
   String nearestPoint(String zone, int dist) =>
       t('Cel mai apropiat punct: $zone ($dist m)', 'Nearest medical post: $zone ($dist m)');

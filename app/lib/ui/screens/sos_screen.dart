@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../backend/protocol/wire_codec.dart';
+import '../../domain/geo.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
@@ -25,6 +27,10 @@ class _SosScreenState extends State<SosScreen>
   late final TextEditingController _allergiesCtrl;
   late final TextEditingController _condCtrl;
   late final TextEditingController _contactCtrl;
+  final TextEditingController _noteCtrl = TextEditingController();
+
+  /// What was written when the SOS went out, shown while it is active.
+  String _sentNote = '';
   bool _saved = false;
 
   @override
@@ -42,7 +48,10 @@ class _SosScreenState extends State<SosScreen>
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed) {
           _holdCtrl.reset();
-          widget.service.triggerSos();
+          final note = _noteCtrl.text.trim();
+          setState(() => _sentNote = note);
+          widget.service.triggerSos(description: note);
+          _noteCtrl.clear();
         }
       });
   }
@@ -54,6 +63,7 @@ class _SosScreenState extends State<SosScreen>
     _allergiesCtrl.dispose();
     _condCtrl.dispose();
     _contactCtrl.dispose();
+    _noteCtrl.dispose();
     super.dispose();
   }
 
@@ -74,6 +84,18 @@ class _SosScreenState extends State<SosScreen>
             child: Column(
               children: [
                 if (!sos.active) ...[
+                  TextField(
+                    controller: _noteCtrl,
+                    maxLength: WireCodec.kSosDescriptionChars,
+                    minLines: 1,
+                    maxLines: 2,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText: l10n.sosNoteLabel,
+                      hintText: l10n.sosNoteHint,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   GestureDetector(
                     onTapDown: (_) => _holdCtrl.forward(from: 0),
                     onTapUp: (_) => _holdCtrl.reset(),
@@ -150,15 +172,26 @@ class _SosScreenState extends State<SosScreen>
                     style: const TextStyle(
                         fontSize: 19, fontWeight: FontWeight.w800),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.nearestPoint(
-                      sos.nearestSecurityZone ?? 'Medical',
-                      sos.nearestSecurityDistM ?? 0,
+                  if (_sentNote.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '„$_sentNote”',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 13),
                     ),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 13),
-                  ),
+                  ],
+                  // The zones exist only on the Costinești map.
+                  if (isCostinestiMap) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      l10n.nearestPoint(
+                        sos.nearestSecurityZone ?? 'Medical',
+                        sos.nearestSecurityDistM ?? 0,
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,

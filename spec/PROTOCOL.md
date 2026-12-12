@@ -62,6 +62,8 @@ When `flashSyncActive` is enabled within close range (<25 m), both phones derive
 
 ## 4. Plane 2: `MeshPacket` (Max 180 bytes, Big-Endian)
 
+An unsigned packet is at most 180 bytes. A signed packet may reach 280 bytes (payload up to 191): an `SOS` can carry a description of up to 70 characters typed by the sender, as a fifth field after `name|blood|allergies|note`. An SOS without a description is unchanged.
+
 Fits inside a single negotiated BLE GATT frame (`MTU >= 185`).
 
 | Offset | Size | Field | Encoding |

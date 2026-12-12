@@ -1059,7 +1059,7 @@ class MockMeshService extends MeshService {
   }
 
   @override
-  void triggerSos() {
+  void triggerSos({String description = ''}) {
     final medZones = _snapshot.zones
         .where((z) => z.kind == ZoneKind.medical || z.kind == ZoneKind.lostFound)
         .toList();

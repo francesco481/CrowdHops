@@ -6,11 +6,13 @@ import '../../domain/models.dart';
 const int kGhostCoordSentinel = -32768;
 
 /// Maximum wire size for a Plane 2 `MeshPacket` (fits in single BLE GATT MTU>=185 frame).
-const int kMaxMeshPacketBytes = 180;
+/// A signed packet may reach 280 bytes: an SOS carries a short description.
+/// Unsigned packets stay within 180. The transport fragments what it must.
+const int kMaxMeshPacketBytes = 280;
 const int kBeaconFrameBytes = 18;
 const int kMeshHeaderBytes = 25;
 const int kEd25519SignatureBytes = 64;
-const int kMaxSignedPayloadBytes = 91; // 25 + 91 + 64 = 180
+const int kMaxSignedPayloadBytes = 191; // 25 + 191 + 64 = 280
 const int kMaxUnsignedPayloadBytes = 155; // 25 + 155 = 180
 
 /// Canonical BLE GATT UUIDs matching `spec/PROTOCOL.md`.
@@ -441,8 +443,18 @@ class WireCodec {
   /// Bytes of the sender's Ed25519 public key at the start of an SOS payload.
   static const int kSosPublicKeyBytes = 32;
 
-  /// Signed SOS payload (<= 91 bytes):
-  /// `senderEd25519PublicKey (32 B) || "name|blood|allergies|note"` (<= 59 B).
+  /// Text bytes of an SOS without a description, as before descriptions
+  /// existed: such an SOS is byte-for-byte what it always was.
+  static const int kSosPlainTextBytes = 59;
+
+  /// Longest description the SOS screen accepts, in characters.
+  static const int kSosDescriptionChars = 70;
+
+  /// Signed SOS payload:
+  /// `senderEd25519PublicKey (32 B) || "name|blood|allergies|note"` (<= 59 B),
+  /// or, with a description typed by the sender,
+  /// `... || "name|blood|allergies|note|description"` (<= 159 B), where each
+  /// of the first four fields is cut short so the description always fits.
   /// Carrying the key lets ANY phone verify the signature and relay the SOS,
   /// not only the sender's friends; it must hash to the header's senderKeyId.
   static Uint8List encodeSosPayload({
@@ -451,13 +463,29 @@ class WireCodec {
     required String bloodType,
     required String allergies,
     required String emergencyNote,
+    String description = '',
   }) {
     if (senderPublicKey.length != kSosPublicKeyBytes) {
       throw ArgumentError('senderPublicKey must be 32 bytes');
     }
-    final combined = '$senderName|$bloodType|$allergies|$emergencyNote';
-    final text = encodeUtf8Bounded(
-        combined, kMaxSignedPayloadBytes - kSosPublicKeyBytes);
+    final note = description.replaceAll('|', '/').trim();
+    final Uint8List text;
+    if (note.isEmpty) {
+      text = encodeUtf8Bounded(
+        '$senderName|$bloodType|$allergies|$emergencyNote',
+        kSosPlainTextBytes,
+      );
+    } else {
+      String cut(String value, int maxBytes) => utf8
+          .decode(encodeUtf8Bounded(value.replaceAll('|', '/').trim(), maxBytes))
+          .trim();
+      final head = '${cut(senderName, 24)}|${cut(bloodType, 4)}|'
+          '${cut(allergies, 24)}|${cut(emergencyNote, 30)}|';
+      text = encodeUtf8Bounded(
+        '$head$note',
+        kMaxSignedPayloadBytes - kSosPublicKeyBytes,
+      );
+    }
     final out = Uint8List(kSosPublicKeyBytes + text.length);
     out.setRange(0, kSosPublicKeyBytes, senderPublicKey);
     out.setRange(kSosPublicKeyBytes, out.length, text);
@@ -475,6 +503,7 @@ class WireCodec {
     String bloodType,
     String allergies,
     String emergencyNote,
+    String description,
   }) decodeSosPayload(Uint8List bytes) {
     final text = bytes.length < kSosPublicKeyBytes
         ? Uint8List(0)
@@ -485,7 +514,8 @@ class WireCodec {
       senderName: parts.isNotEmpty ? parts[0] : 'SOS',
       bloodType: parts.length > 1 ? parts[1] : '?',
       allergies: parts.length > 2 ? parts[2] : '',
-      emergencyNote: parts.length > 3 ? parts.sublist(3).join('|') : '',
+      emergencyNote: parts.length > 3 ? parts[3] : '',
+      description: parts.length > 4 ? parts.sublist(4).join('|') : '',
     );
   }
 
