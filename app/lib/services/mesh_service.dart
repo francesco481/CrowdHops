@@ -47,6 +47,8 @@ abstract class MeshService extends ChangeNotifier {
   void completeOnboarding({required String firstName, required String lastName});
   void removeFriend(String friendId);
   void leaveGroup(String conversationId);
+  bool isGroupAdmin(String conversationId);
+  void deleteGroup(String conversationId);
   void disconnectAllFriends();
   void updateProfile({required String firstName, required String lastName});
   void notifyLostItemFoundByName();
@@ -57,6 +59,7 @@ abstract class MeshService extends ChangeNotifier {
   void setCharging(bool charging);
   void setHeadingDeg(double deg);
   void setMyDelta(GeoDelta4 delta);
+  Future<void> flushLastKnownLocation();
   void setNetworkMode(NetworkMode mode);
   void injectOfficialAlert(String text, {bool spoofed = false});
   void stepSimulation();

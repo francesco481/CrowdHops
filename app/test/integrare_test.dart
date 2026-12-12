@@ -4,7 +4,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crowdhops/backend/live_tuning.dart';
 import 'package:crowdhops/backend/local_mesh_service.dart';
+import 'package:crowdhops/backend/position_share.dart';
+import 'package:crowdhops/backend/routing/mesh_router.dart';
 import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/backend/storage/local_store.dart';
 import 'package:crowdhops/backend/transport/ditto_mesh_transport.dart';
@@ -45,7 +48,10 @@ void main() {
         transport: p.transport(),
         storeFactory: () async => InMemoryMeshStore(),
         autoTick: false,
-        positionMinGap: Duration.zero,
+        // Faster than the app ever sends: no minimum interval.
+        positionThrottle:
+            PositionShareThrottle(minInterval: Duration.zero, minMoveMeters: 0),
+        router: liveRouter(),
       );
 
   List<MeshMessage> texts(LocalMeshService s, String text) =>
@@ -237,6 +243,125 @@ void main() {
     alice.sendMessage(groupId, 'cine vine la apa?');
     await settle();
     expect(texts(bob, 'cine vine la apa?').single.senderName, 'Alice Test');
+  });
+
+  test('a new friend learns where we are at once, without anyone moving', () async {
+    mesh.link(pa, pb);
+    alice.setMyDelta(const GeoDelta4(dx: 310, dy: 150));
+    bob.setMyDelta(const GeoDelta4(dx: -220, dy: -80));
+    await settle();
+
+    final toBob = await alice.addFriendFromCode(await bob.myContactCode());
+    final toAlice = await bob.addFriendFromCode(await alice.myContactCode());
+    await settle();
+
+    expect(alice.snapshot.friends.singleWhere((f) => f.id == toBob.friendId).delta.dx,
+        -220);
+    expect(bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId).delta.dx,
+        310);
+  });
+
+  test('two phones at the same coordinates stay two separate people', () async {
+    mesh.link(pa, pb);
+    final toBob = await alice.addFriendFromCode(await bob.myContactCode());
+    final toAlice = await bob.addFriendFromCode(await alice.myContactCode());
+    await settle();
+    GeoDelta4 bobOnAlicesMap() =>
+        alice.snapshot.friends.singleWhere((f) => f.id == toBob.friendId).delta;
+    GeoDelta4 aliceOnBobsMap() =>
+        bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId).delta;
+
+    const table = GeoDelta4(dx: 40, dy: 40);
+    alice.setMyDelta(table);
+    bob.setMyDelta(table);
+    await settle();
+    expect([bobOnAlicesMap().dx, aliceOnBobsMap().dx], [40, 40]);
+
+    // Only Alice moves.
+    alice.setMyDelta(const GeoDelta4(dx: 200, dy: -60));
+    await settle();
+    expect(aliceOnBobsMap().dx, 200);
+    expect(bobOnAlicesMap().dx, 40, reason: 'Bob did not move');
+    expect(bob.snapshot.me.delta.dx, 40, reason: 'Bob\'s own marker did not move');
+    expect(alice.snapshot.me.delta.dx, 200);
+
+    // Only Bob moves.
+    bob.setMyDelta(const GeoDelta4(dx: -90, dy: 10));
+    await settle();
+    expect(bobOnAlicesMap().dx, -90);
+    expect(aliceOnBobsMap().dx, 200, reason: 'Alice did not move');
+  });
+
+  test('a phone that keeps moving still gets its messages through', () async {
+    mesh.link(pa, pb);
+    final toBob = await alice.addFriendFromCode(await bob.myContactCode());
+    final toAlice = await bob.addFriendFromCode(await alice.myContactCode());
+    final groupId = alice.createGroup('Cort 7');
+    final joined = await bob.joinGroupFromCode(await alice.groupInviteCode(groupId));
+    await settle();
+
+    // Forty moves: eighty position packets from Alice, one after another.
+    for (var i = 1; i <= 40; i++) {
+      alice.setMyDelta(GeoDelta4(dx: i * 3, dy: 0));
+      await settle(15);
+    }
+    alice.sendMessage('dm:${toBob.friendId}', 'mai merge chatul?');
+    await settle(250);
+
+    alice.sendMessage(groupId, 'si in grup?');
+    await settle(250);
+
+    expect(texts(bob, 'mai merge chatul?').single.conversationId,
+        'dm:${toAlice.friendId}');
+    // A group message carries Alice's own sender id, like her positions do,
+    // so it competes with them for the same budget on Bob's phone.
+    expect(texts(bob, 'si in grup?').single.conversationId, joined.conversationId);
+    expect(bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId).delta.dx,
+        120);
+  });
+
+  test('live position rate fits the live router budget, not the default one', () {
+    // One sender, a position a second to five friends plus the squad copy,
+    // for a minute; then a chat message.
+    IngressDecision lastDecision(MeshRouter router) {
+      final start = DateTime(2026, 12, 12, 18);
+      var id = 0;
+      WireMeshPacket packet(PacketType type) => WireMeshPacket(
+            type: type,
+            priority: QoSPriority.normalP2,
+            ttl: 6,
+            hopCount: 0,
+            msgIdBytes: Uint8List.fromList(
+                [0, 0, 0, 0, (++id >> 16) & 0xFF, (id >> 8) & 0xFF, id & 0xFF, 1]),
+            senderKeyId: Uint8List.fromList([9, 9, 9, 9]),
+            timestampSec: 1000,
+            geoHint: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
+            payload: Uint8List(4),
+          );
+      IngressDecision evaluate(WireMeshPacket p, DateTime at) => router.evaluateInbound(
+            packet: p,
+            signatureVerified: false,
+            relayRole: RelayRole.relay,
+            batteryPct: 80,
+            isCharging: false,
+            now: at,
+          );
+      for (var second = 0; second < 60; second++) {
+        for (var copy = 0; copy < 6; copy++) {
+          evaluate(packet(PacketType.squadLocation), start.add(Duration(seconds: second)));
+        }
+      }
+      // The message arrives in the same second as that second's positions.
+      final at = start.add(const Duration(seconds: 61));
+      for (var copy = 0; copy < 6; copy++) {
+        evaluate(packet(PacketType.squadLocation), at);
+      }
+      return evaluate(packet(PacketType.squadChat), at);
+    }
+
+    expect(lastDecision(MeshRouter()), IngressDecision.dropRateLimited,
+        reason: 'the default budget is what broke messaging');
+    expect(lastDecision(liveRouter()), isNot(IngressDecision.dropRateLimited));
   });
 
   test('ghost mode sends no position', () async {

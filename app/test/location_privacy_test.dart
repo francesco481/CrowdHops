@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import 'package:crowdhops/backend/crypto/mesh_crypto.dart';
 import 'package:crowdhops/backend/local_mesh_service.dart';
+import 'package:crowdhops/backend/position_share.dart';
 import 'package:crowdhops/backend/protocol/wire_codec.dart';
+import 'package:crowdhops/backend/storage/local_store.dart';
 import 'package:crowdhops/crypto/contact_code.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -266,5 +268,122 @@ void main() {
     final chat = WireCodec.encodeSquadPlaintext(
         conversationId: 'group:x', subtype: 0, text: 'hi');
     expect(WireCodec.decodePositionPlaintext(chat), isNull);
+  });
+
+  group('position change throttle', () {
+    test('skips idle chatter until 60s heartbeat and sends on >3m move after 10s',
+        () {
+      final throttle = PositionShareThrottle();
+      final t0 = DateTime(2026, 7, 10, 22, 0, 0);
+      const p0 = GeoDelta4(dx: 100, dy: 200);
+
+      expect(throttle.shouldSend(p0, t0), isTrue);
+      throttle.markSent(p0, t0);
+
+      // Standing still after 10s or 30s does NOT send.
+      expect(throttle.shouldSend(p0, t0.add(const Duration(seconds: 10))), isFalse);
+      expect(throttle.shouldSend(p0, t0.add(const Duration(seconds: 30))), isFalse);
+
+      // Small move / jitter (<= 3m exact) stays quiet.
+      const atBoundary = GeoDelta4(dx: 103, dy: 200); // 3.0m
+      expect(
+        throttle.shouldSend(atBoundary, t0.add(const Duration(seconds: 25))),
+        isFalse,
+      );
+
+      // Real movement (> 3m) still respects the 10s cooldown.
+      const moved = GeoDelta4(dx: 104, dy: 200); // 4.0m
+      expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 5))), isFalse);
+      expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 10))), isTrue);
+      throttle.markSent(moved, t0.add(const Duration(seconds: 10)));
+
+      // Standing still at the new position fires heartbeat only at 60s.
+      expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 69))), isFalse);
+      expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 70))), isTrue);
+
+      throttle.reset();
+      expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 11))), isTrue);
+    });
+
+    test('LocalMeshService stays silent while stationary and sends on >3m move',
+        () async {
+      var now = DateTime(2026, 7, 10, 22, 0, 0);
+      final transport = RecordingTransport();
+      final service = LocalMeshService(
+        transport: transport,
+        storeFactory: () async => InMemoryMeshStore(),
+        autoTick: true,
+        positionInterval: const Duration(milliseconds: 25),
+        positionThrottle: PositionShareThrottle(
+          minInterval: const Duration(seconds: 10),
+          heartbeat: const Duration(seconds: 60),
+          minMoveMeters: 3,
+        ),
+        clock: () => now,
+      );
+      await service.initialize();
+      await settle();
+
+      int distinctPositions() => transport.sentPackets
+          .where((p) => p.type == PacketType.squadLocation)
+          .map((p) => p.msgIdHex)
+          .toSet()
+          .length;
+
+      expect(distinctPositions(), 1);
+
+      // Even after multiple timer ticks while stationary (<60s), zero extra packets leave.
+      now = now.add(const Duration(seconds: 35));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(distinctPositions(), 1);
+
+      // Moving >3m after >=10s triggers an immediate broadcast via setMyDelta.
+      service.setMyDelta(const GeoDelta4(dx: 4, dy: 0));
+      await settle();
+      expect(distinctPositions(), 2);
+
+      // Standing still for 60s sends the keepalive heartbeat.
+      now = now.add(const Duration(seconds: 60));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(distinctPositions(), 3);
+
+      service.dispose();
+    });
+
+    test(
+        'friend retains last known location after sender stops signaling or closes app, even across restart',
+        () async {
+      final ana = await phone(dir, 'ana_last');
+      final bob = await phone(dir, 'bob_last');
+
+      final relay = await bob.service.addFriendFromCode(await ana.service.myContactCode());
+      ana.service.setMyDelta(const GeoDelta4(dx: 245, dy: -130));
+      // App enters background / low battery -> flushes last known position immediately.
+      await ana.service.flushLastKnownLocation();
+      await settle();
+
+      for (final raw in ana.transport.sent) {
+        bob.transport.deliver(relay.friendId, raw);
+      }
+      await settle();
+
+      // Ana closes app / phone dies (disposed, no more signals ever sent).
+      ana.service.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final bobFriendBeforeRestart =
+          bob.service.snapshot.friends.firstWhere((f) => f.id == relay.friendId);
+      expect(bobFriendBeforeRestart.delta.dx, 245);
+      expect(bobFriendBeforeRestart.delta.dy, -130);
+      bob.service.dispose();
+
+      // Even if Bob restarts his app, SQLite keeps Ana's last known position.
+      final bobRestarted = await phone(dir, 'bob_last');
+      final bobFriendAfterRestart = bobRestarted.service.snapshot.friends
+          .firstWhere((f) => f.id == relay.friendId);
+      expect(bobFriendAfterRestart.delta.dx, 245);
+      expect(bobFriendAfterRestart.delta.dy, -130);
+      bobRestarted.service.dispose();
+    });
   });
 }

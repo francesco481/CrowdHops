@@ -11,6 +11,7 @@ enum PacketType {
   friendHandshake,
   unfriend,
   groupLeave,
+  groupDelete,
 }
 
 enum RelayRole { relay, leaf, lastBreath }
@@ -34,6 +35,7 @@ class Conversation {
   final int unreadCount;
   final String? friendId;
   final List<String> memberIds;
+  final String? adminKeyIdHex;
 
   const Conversation({
     required this.id,
@@ -46,12 +48,14 @@ class Conversation {
     required this.unreadCount,
     this.friendId,
     this.memberIds = const [],
+    this.adminKeyIdHex,
   });
 
   Conversation copyWith({
     int? unreadCount,
     String? subtitle,
     List<String>? memberIds,
+    String? adminKeyIdHex,
   }) {
     return Conversation(
       id: id,
@@ -64,6 +68,7 @@ class Conversation {
       unreadCount: unreadCount ?? this.unreadCount,
       friendId: friendId,
       memberIds: memberIds ?? this.memberIds,
+      adminKeyIdHex: adminKeyIdHex ?? this.adminKeyIdHex,
     );
   }
 }

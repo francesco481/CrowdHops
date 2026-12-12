@@ -108,7 +108,8 @@ class _MapScreenState extends State<MapScreen> {
                 minNativeZoom: OfflineMapPack.minZoom.toInt(),
                 maxNativeZoom: OfflineMapPack.maxNativeZoom,
               ),
-              _GaussianHeatmapLayer(zones: snapshot.zones),
+              if (_showCrowdHeatmap)
+                _GaussianHeatmapLayer(zones: snapshot.zones),
               MarkerLayer(
                 markers: [
                   for (final z in snapshot.zones)
@@ -526,6 +527,10 @@ class _ZoomBtn extends StatelessWidget {
     );
   }
 }
+
+/// The crowd heatmap is off for now: it is drawn from demo zone data, not
+/// from phones. `--dart-define=SHOW_HEATMAP=true` brings it back.
+const bool _showCrowdHeatmap = bool.fromEnvironment('SHOW_HEATMAP');
 
 class _HeatNode {
   final LatLng pos;

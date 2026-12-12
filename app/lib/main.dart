@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'backend/live_tuning.dart';
 import 'backend/local_mesh_service.dart';
 import 'backend/transport/ditto_mesh_transport.dart';
 import 'crypto/key_vault.dart';
@@ -31,7 +33,8 @@ class CrowdHopsRoot extends StatefulWidget {
   State<CrowdHopsRoot> createState() => _CrowdHopsRootState();
 }
 
-class _CrowdHopsRootState extends State<CrowdHopsRoot> {
+class _CrowdHopsRootState extends State<CrowdHopsRoot>
+    with WidgetsBindingObserver {
   final _presence = DittoPresence();
   late final MeshService _service;
   late final bool _ownsService;
@@ -43,6 +46,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsService = widget.service == null;
     // With the Ditto settings in the build, packets and beacons travel
     // through Ditto. Without them the service picks its own radio transport
@@ -51,6 +55,10 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
     _service = widget.service ??
         LocalMeshService(
           keyVault: KeyVault(SecureSecretStore()),
+          // Positions follow the phone within about a second; the router's
+          // per-sender budget is sized for that (see live_tuning.dart).
+          positionThrottle: livePositionThrottle(),
+          router: liveRouter(),
           transport: DittoPresence.isConfigured
               ? DittoMeshTransport(
                   changes: _presence,
@@ -65,7 +73,17 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_service.flushLastKnownLocation());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _presence.dispose();
     if (_ownsService) {
       _service.dispose();

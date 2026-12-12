@@ -41,6 +41,7 @@ Setările stau în `app/.env` (copiază `app/.env.template`; fișierul nu ajunge
 ## Harta și poziția
 
 - Harta implicită este **Romexpo, București** (aprox. 3,3 km în jur), ca GPS-ul real să cadă pe hartă la test. Pentru Costinești: adaugă `--dart-define=MAP_REGION=costinesti`. Toate telefoanele trebuie construite cu aceeași hartă.
+- Harta de aglomerație (heatmap) este oprită deocamdată; revine cu `--dart-define=SHOW_HEATMAP=true`.
 - Plăcile hărții se desenează local cu `tool/render_map_tiles.py`, din date OpenStreetMap (© OpenStreetMap contributors, ODbL).
 - Poziția pleacă la fiecare mișcare, cel mult o dată pe secundă, și la 10 secunde când stai pe loc. O atingere pe hartă mută poziția proprie (util în interior, unde GPS-ul e slab); următoarea citire GPS o înlocuiește.
 

@@ -120,6 +120,7 @@ class DittoMeshTransport implements MeshTransport {
   static const Duration packetWindow = Duration(hours: 12);
 
   static const int _maxPending = 64;
+  static const int _maxInboundIds = 8192;
 
   /// Shortest time between two beacon writes; the latest beacon always wins.
   final Duration beaconInterval;
@@ -281,6 +282,10 @@ class DittoMeshTransport implements MeshTransport {
     for (final doc in docs) {
       if (!_isNew('p/${doc.id}', doc.bytes)) continue;
       try {
+        // Positions arrive several times a second; remember the recent ones.
+        if (_inboundMsgIds.length >= _maxInboundIds) {
+          _inboundMsgIds.remove(_inboundMsgIds.first);
+        }
         _inboundMsgIds.add(WireMeshPacket.decode(doc.bytes).msgIdHex);
       } catch (_) {
         continue;

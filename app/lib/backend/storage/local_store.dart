@@ -279,7 +279,17 @@ class SqliteMeshStore implements LocalMeshStore {
     _db = await _factory.openDatabase(
       _dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute(
+              'ALTER TABLE conversations ADD COLUMN admin_key_id_hex TEXT',
+            );
+            await db.execute(
+              'ALTER TABLE conversations ADD COLUMN member_ids_json TEXT',
+            );
+          }
+        },
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE identity (
@@ -329,7 +339,9 @@ class SqliteMeshStore implements LocalMeshStore {
               verified INTEGER NOT NULL,
               read_only INTEGER NOT NULL,
               unread_count INTEGER NOT NULL,
-              friend_id TEXT
+              friend_id TEXT,
+              admin_key_id_hex TEXT,
+              member_ids_json TEXT
             )
           ''');
           await db.execute('''
@@ -507,17 +519,29 @@ class SqliteMeshStore implements LocalMeshStore {
     final rows = await _database.query('conversations');
     return rows
         .map(
-          (r) => Conversation(
-            id: r['id'] as String,
-            kind: ConversationKind.values[r['kind'] as int],
-            title: r['title'] as String,
-            subtitle: r['subtitle'] as String,
-            avatarText: r['avatar_text'] as String,
-            verified: (r['verified'] as int) == 1,
-            readOnly: (r['read_only'] as int) == 1,
-            unreadCount: r['unread_count'] as int,
-            friendId: r['friend_id'] as String?,
-          ),
+          (r) {
+            final membersRaw = r['member_ids_json'] as String?;
+            var members = const <String>[];
+            if (membersRaw != null && membersRaw.isNotEmpty) {
+              try {
+                final decoded = jsonDecode(membersRaw) as List<dynamic>;
+                members = decoded.map((e) => '$e').toList();
+              } catch (_) {}
+            }
+            return Conversation(
+              id: r['id'] as String,
+              kind: ConversationKind.values[r['kind'] as int],
+              title: r['title'] as String,
+              subtitle: r['subtitle'] as String,
+              avatarText: r['avatar_text'] as String,
+              verified: (r['verified'] as int) == 1,
+              readOnly: (r['read_only'] as int) == 1,
+              unreadCount: r['unread_count'] as int,
+              friendId: r['friend_id'] as String?,
+              memberIds: members,
+              adminKeyIdHex: r['admin_key_id_hex'] as String?,
+            );
+          },
         )
         .toList();
   }
@@ -536,6 +560,8 @@ class SqliteMeshStore implements LocalMeshStore {
         'read_only': conv.readOnly ? 1 : 0,
         'unread_count': conv.unreadCount,
         'friend_id': conv.friendId,
+        'admin_key_id_hex': conv.adminKeyIdHex,
+        'member_ids_json': jsonEncode(conv.memberIds),
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -662,7 +688,8 @@ class SqliteMeshStore implements LocalMeshStore {
   Future<List<String>> loadSeenMsgIds() async {
     final rows = await _database.query(
       'seen_ids',
-      orderBy: 'seen_at_ms ASC',
+      // The newest ids: those are the ones that can still arrive again.
+      orderBy: 'seen_at_ms DESC',
       limit: 4096,
     );
     return rows.map((r) => r['msg_id_hex'] as String).toList();
@@ -675,7 +702,19 @@ class SqliteMeshStore implements LocalMeshStore {
       {'msg_id_hex': msgIdHex, 'seen_at_ms': seenAtMs},
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+    // Live positions add several ids a second. Keep the last half hour, or
+    // the table grows by a million rows a day.
+    if (++_seenInserts % 500 == 0) {
+      await _database.delete(
+        'seen_ids',
+        where: 'seen_at_ms < ?',
+        whereArgs: [seenAtMs - _seenKeepMs],
+      );
+    }
   }
+
+  int _seenInserts = 0;
+  static const int _seenKeepMs = 30 * 60 * 1000;
 
   @override
   Future<List<StoredOutboundPacket>> loadOutboundQueue() async {

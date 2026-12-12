@@ -14,18 +14,23 @@ class GroupInvite {
   /// message is exchanged.
   final String? inviterKeyIdHex;
 
+  /// Optional 8-char hex keyId of the group's admin (creator). Only this key
+  /// is authorized to delete the group for all members offline.
+  final String? adminKeyIdHex;
+
   const GroupInvite({
     required this.name,
     required this.squad,
     this.conversationId,
     this.inviterKeyIdHex,
+    this.adminKeyIdHex,
   });
 }
 
 /// The group join QR code from docs/CONTRACT.md:
 /// `crowdhops://join?v=1&name=<group>&k=<root key, base64url, no padding>`,
-/// plus optional `&id=<conversation id>` and `&by=<inviter 8-hex keyId>`
-/// (codes without them still parse).
+/// plus optional `&id=<conversation id>`, `&by=<inviter 8-hex keyId>`, and
+/// `&adm=<admin 8-hex keyId>` (codes without them still parse).
 ///
 /// Unlike the friend code, this one CONTAINS THE GROUP SECRET: whoever scans
 /// or photographs it can read every message of the group. Show it only to
@@ -38,12 +43,16 @@ class GroupInviteCode {
     required SquadKey squad,
     String? conversationId,
     String? inviterKeyIdHex,
+    String? adminKeyIdHex,
   }) {
     final id = conversationId != null && isValidConversationId(conversationId)
         ? conversationId
         : null;
     final by = inviterKeyIdHex != null && isValidKeyIdHex(inviterKeyIdHex)
         ? inviterKeyIdHex.toLowerCase()
+        : null;
+    final adm = adminKeyIdHex != null && isValidKeyIdHex(adminKeyIdHex)
+        ? adminKeyIdHex.toLowerCase()
         : null;
     return Uri(
       scheme: 'crowdhops',
@@ -54,6 +63,7 @@ class GroupInviteCode {
         'k': encodeKey32(squad.rootKey),
         if (id != null) 'id': id,
         if (by != null) 'by': by,
+        if (adm != null) 'adm': adm,
       },
     ).toString();
   }
@@ -85,13 +95,17 @@ class GroupInviteCode {
     final squad = await SquadKey.fromRootKey(decodeKey32(q['k'], 'k'));
     final id = q['id'];
     final by = q['by'];
+    final adm = q['adm'];
+    final parsedBy = by != null && isValidKeyIdHex(by) ? by.toLowerCase() : null;
+    final parsedAdm =
+        adm != null && isValidKeyIdHex(adm) ? adm.toLowerCase() : parsedBy;
     return GroupInvite(
       name: cleanDisplayName(q['name'] ?? '', fallback: 'Grup'),
       squad: squad,
       // An unusable id is ignored rather than rejecting the whole invite.
       conversationId: id != null && isValidConversationId(id) ? id : null,
-      inviterKeyIdHex:
-          by != null && isValidKeyIdHex(by) ? by.toLowerCase() : null,
+      inviterKeyIdHex: parsedBy,
+      adminKeyIdHex: parsedAdm,
     );
   }
 }
