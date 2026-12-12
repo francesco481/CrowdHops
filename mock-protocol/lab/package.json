@@ -1,0 +1,15 @@
+{
+  "name": "mesh-lab-v1",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Protocol mesh offline v1 - prototip independent de Ditto. Date sintetice.",
+  "type": "module",
+  "engines": { "node": ">=22.2" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "bridge": "node scenarios/bridge.js",
+    "scale": "node scenarios/scale.js",
+    "vectors": "node scenarios/vectors.js",
+    "lan": "node scenarios/lan-probe.js"
+  }
+}
