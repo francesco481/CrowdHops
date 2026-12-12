@@ -40,7 +40,6 @@ class _ProfileSheetState extends State<ProfileSheet> {
       builder: (context, _) {
         final snapshot = widget.service.snapshot;
         final me = snapshot.me;
-        final telemetry = snapshot.telemetry;
 
         return SafeArea(
           child: SingleChildScrollView(
@@ -87,9 +86,9 @@ class _ProfileSheetState extends State<ProfileSheet> {
                                 fontSize: 17,
                               ),
                             ),
-                            Text(
-                              'Squad ${me.squadCode} · Baterie ${telemetry.batteryPct}%',
-                              style: const TextStyle(
+                            const Text(
+                              'Profilul tău',
+                              style: TextStyle(
                                 fontSize: 12,
                                 color: CrowdHopsColors.muted,
                               ),

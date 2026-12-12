@@ -59,8 +59,6 @@ class _SosScreenState extends State<SosScreen>
   @override
   Widget build(BuildContext context) {
     final sos = widget.snapshot.sos;
-    final me = widget.snapshot.me;
-    final telemetry = widget.snapshot.telemetry;
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -73,16 +71,6 @@ class _SosScreenState extends State<SosScreen>
             padding: const EdgeInsets.all(18),
             child: Column(
               children: [
-                const Text(
-                  'PRIORITATE P0 • BYPASS RELEU BATERIE • ED25519 SEMNAT',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: CrowdHopsColors.red,
-                  ),
-                ),
-                const SizedBox(height: 14),
                 if (!sos.active) ...[
                   GestureDetector(
                     onTapDown: (_) => _holdCtrl.forward(from: 0),
@@ -146,23 +134,23 @@ class _SosScreenState extends State<SosScreen>
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    'Anti-declanșare din buzunar. Trimite coordonatele (dx: ${me.delta.dx}m, dy: ${me.delta.dy}m), bateria (${telemetry.batteryPct}%) și fișa medicală.',
+                  const Text(
+                    'Trimite poziția ta exactă și fișa medicală către echipa de prim ajutor și prietenii tăi, chiar și fără semnal.',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        fontSize: 12, color: CrowdHopsColors.muted),
+                    style: TextStyle(
+                        fontSize: 12.5, color: CrowdHopsColors.muted),
                   ),
                 ] else ...[
                   const Icon(Icons.shield, size: 42, color: CrowdHopsColors.red),
                   const SizedBox(height: 8),
-                  Text(
-                    'SOS ACTIV — PACHET ${sos.lastPacketId}',
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w900),
+                  const Text(
+                    'Ajutorul a fost alertat',
+                    style: TextStyle(
+                        fontSize: 19, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Direcționat spre ${sos.nearestSecurityZone} (${sos.nearestSecurityDistM} m) • ${sos.hopsToGateway} hop-uri până la Gateway',
+                    'Cel mai apropiat punct: ${sos.nearestSecurityZone} (${sos.nearestSecurityDistM} m)',
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 13),
                   ),

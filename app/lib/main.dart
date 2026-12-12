@@ -45,7 +45,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
     super.dispose();
   }
 
-  void _showQrModal(BuildContext context, String squadCode) {
+  void _showQrModal(BuildContext context, String displayName) {
     showModalBottomSheet(
       context: context,
       backgroundColor: CrowdHopsColors.surface,
@@ -55,12 +55,12 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'Adaugă în Squad',
+              'Adaugă prieteni',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 4),
             const Text(
-              'Scanați codul direct față în față, fără internet',
+              'Scanați codul față în față, fără internet',
               style: TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
             ),
             const SizedBox(height: 14),
@@ -74,10 +74,10 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
             ),
             const SizedBox(height: 12),
             Text(
-              squadCode,
+              displayName,
               style: const TextStyle(
                 fontWeight: FontWeight.w800,
-                letterSpacing: 2,
+                fontSize: 15,
               ),
             ),
             const SizedBox(height: 10),
@@ -108,7 +108,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                         snapshot: snapshot,
                         service: _service,
                         onOpenQr: () =>
-                            _showQrModal(context, snapshot.me.squadCode),
+                            _showQrModal(context, snapshot.me.fullName),
                         onOpenProfile: () => showModalBottomSheet(
                           context: context,
                           isScrollControlled: true,
@@ -138,7 +138,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                               snapshot: snapshot,
                               service: _service,
                               onOpenQr: () =>
-                                  _showQrModal(context, snapshot.me.squadCode),
+                                  _showQrModal(context, snapshot.me.fullName),
                               onOpenRadarFor: (id) => setState(() {
                                 _radarFriendId = id;
                                 _tabIndex = 1;
