@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telemetrie mesh</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><h1>Telemetrie mesh</h1><p id="status" role="status">Se încarcă…</p></header>
+<main>
+<section>
+<div class="controls">
+<label>Sesiune <select id="session"></select></label>
+<label>Telefon <select id="node"></select></label>
+<button id="refresh">Actualizează</button><button id="report">Descarcă raport HTML</button>
+</div>
+<h2>Rezumat</h2>
+<div id="overview" class="cards"></div>
+<p id="quality"></p>
+<div class="plots">
+<figure><figcaption>Latență la afișare (ms)</figcaption><canvas id="latency" width="640" height="250" role="img" aria-label="Histogramă latență"></canvas><button data-plot="latency">Descarcă histogramă PNG</button></figure>
+<figure><figcaption>Trafic TX pe telefon (octeți)</figcaption><canvas id="traffic" width="640" height="250" role="img" aria-label="Trafic transmis"></canvas><button data-plot="traffic">Descarcă trafic PNG</button></figure>
+<figure><figcaption>Baterie, prima și ultima probă din fiecare boot (%)</figcaption><canvas id="battery" width="640" height="250" role="img" aria-label="Probe de baterie"></canvas><button data-plot="battery">Descarcă baterie PNG</button></figure>
+</div>
+</section>
+<section>
+<h2>Replay</h2>
+<div class="controls">
+<label>Ceas <select id="clock"></select></label>
+<label>Mesaj <select id="message"></select></label>
+<label>Viteză <select id="speed"><option>1</option><option>5</option><option>10</option><option>50</option></select>×</label>
+<button id="play">Redă</button>
+</div>
+<label class="timeline">Timp <output id="time"></output><input id="seek" type="range" min="0" max="0" value="0" aria-label="Poziție în replay"></label>
+<figure><figcaption>Legături observate până la cursor</figcaption><canvas id="topology" width="640" height="250" role="img" aria-label="Topologie observată"></canvas><p id="edges"></p><button data-plot="topology">Descarcă topologie PNG</button></figure>
+<p id="trace"></p>
+<div class="scroll"><table><thead><tr><th>Timp (ms)</th><th>Telefon</th><th>Eveniment</th><th>Vecin</th><th>Transport</th><th>Mesaj</th></tr></thead><tbody id="history"></tbody></table></div>
+</section>
+<section>
+<h2>Inspector telefoane</h2>
+<div class="scroll"><table><thead><tr><th>Telefon / boot</th><th>Evenimente</th><th>Goluri până la ultima secvență</th><th>Pierderi jurnal declarate</th><th>Baterie</th><th>Debit TX mediu</th><th>RTT p50</th><th>RSSI median</th><th>Coada maximă</th><th>Rol / cluster</th></tr></thead><tbody id="inspect"></tbody></table></div>
+</section>
+<section>
+<h2>Compară sesiuni</h2>
+<div class="scroll"><table><thead><tr><th>Sesiune</th><th>Sursă</th><th>Versiuni aplicație / protocol</th><th>Moduri / transporturi</th><th>Rutare</th><th>Stări aplicație</th><th>Poziții</th><th>Acoperire observată</th><th>Latență p95</th></tr></thead><tbody id="compare"></tbody></table></div>
+</section>
+</main>
+</body>
+</html>

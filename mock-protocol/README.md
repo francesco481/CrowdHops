@@ -12,6 +12,7 @@ Copie a prototipului dezvoltat separat (2026-12-12), adusă aici pentru evaluare
 | Verificatoare de compatibilitate Java / Swift | `lab/interop` |
 | Nucleu Dart (byte-compatibil cu Node) | `lab/dart/mesh_core` |
 | Aplicația Mesh Chat (Flutter, iOS + Android, BLE nativ) | `lab/flutter_app` |
+| Telemetrie: contract BLE de transfer (TRANSFER-V1), colector macOS, import, dashboard offline cu replay | `telemetry/`, `Start-Mesh-Dashboard.command`, `STATUS-TELEMETRIE.md` |
 | Instalare pe telefoane prin USB | `Instaleaza-Mesh.command`, `Instaleaza-lab_ios.command`, `Instaleaza-lab_android.command` |
 
 ## Verificare rapidă
