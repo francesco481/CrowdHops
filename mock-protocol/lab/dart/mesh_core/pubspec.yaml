@@ -1,0 +1,9 @@
+name: mesh_core
+description: Nucleu protocol mesh v1 (port Dart al implementării de referință din ../../src). Date sintetice.
+publish_to: none
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+dependencies:
+  cryptography: ^2.9.0
+dev_dependencies:
+  test: ^1.25.0

@@ -1,0 +1,620 @@
+{
+  "rows": [
+    {
+      "scn": "punte/cluster",
+      "mode": "cluster",
+      "syncAfterContactS": 1,
+      "bytesLocal": 11995,
+      "bytesInter": 1945,
+      "bytesCtrl": 8435,
+      "bytesData": 5505,
+      "interAtContact": 1945,
+      "roleChanges": 11
+    },
+    {
+      "scn": "punte/sync",
+      "mode": "sync",
+      "syncAfterContactS": 1,
+      "bytesLocal": 11088,
+      "bytesInter": 1913,
+      "bytesCtrl": 7496,
+      "bytesData": 5505,
+      "interAtContact": 1913,
+      "roleChanges": 0
+    },
+    {
+      "scn": "punte/flood",
+      "mode": "flood",
+      "syncAfterContactS": 0.25,
+      "bytesLocal": 14136,
+      "bytesInter": 1213,
+      "bytesCtrl": 2880,
+      "bytesData": 12469,
+      "interAtContact": 1213,
+      "roleChanges": 0
+    },
+    {
+      "scn": "cădere/cluster",
+      "mode": "cluster",
+      "fragsResumed": "2/3",
+      "bytesLocal": 8127,
+      "bytesInter": 2860
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "mode": "cluster",
+      "deliveredF": true
+    },
+    {
+      "scn": "contraprobă/fără-punte",
+      "mode": "cluster",
+      "deliveredF": false,
+      "bytesInter": 0
+    },
+    {
+      "scn": "simultan/cluster",
+      "mode": "cluster",
+      "bytesInter": 1986
+    }
+  ],
+  "checks": [
+    {
+      "scn": "punte/cluster",
+      "name": "A: M persistă după restart offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "A: P1 înlocuit local de P2 înainte de transmitere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "înainte: F afișează M exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "înainte: F afișează P2 (cea mai nouă)",
+      "ok": true,
+      "detail": "{\"seq\":1800000004,\"lat\":1.0002}"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "înainte: P1 nu a părăsit telefonul lui A",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul B are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul B: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul C are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul C: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul D are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul D: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul E are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "releul E: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "invers: A afișează R exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "A primește confirmarea autentificată a lui F pentru M",
+      "ok": true,
+      "detail": "[\"b0c99f2abe38c024\"]"
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "zero dubluri afișate",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "scn": "punte/cluster",
+      "name": "zero reveniri la poziții vechi",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "A: M persistă după restart offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "A: P1 înlocuit local de P2 înainte de transmitere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "înainte: F afișează M exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "înainte: F afișează P2 (cea mai nouă)",
+      "ok": true,
+      "detail": "{\"seq\":1800000004,\"lat\":1.0002}"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "înainte: P1 nu a părăsit telefonul lui A",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul B are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul B: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul C are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul C: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul D are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul D: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul E are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "releul E: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/sync",
+      "name": "invers: A afișează R exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "A primește confirmarea autentificată a lui F pentru M",
+      "ok": true,
+      "detail": "[\"b0c99f2abe38c024\"]"
+    },
+    {
+      "scn": "punte/sync",
+      "name": "zero dubluri afișate",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "scn": "punte/sync",
+      "name": "zero reveniri la poziții vechi",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "A: M persistă după restart offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "A: P1 înlocuit local de P2 înainte de transmitere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "înainte: F afișează M exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "înainte: F afișează P2 (cea mai nouă)",
+      "ok": true,
+      "detail": "{\"seq\":1800000004,\"lat\":1.0002}"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "înainte: P1 nu a părăsit telefonul lui A",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul B are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul B: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul C are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul C: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul D are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul D: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul E are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "releul E: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "punte/flood",
+      "name": "invers: A afișează R exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "A primește confirmarea autentificată a lui F pentru M",
+      "ok": true,
+      "detail": "[\"b0c99f2abe38c024\"]"
+    },
+    {
+      "scn": "punte/flood",
+      "name": "zero dubluri afișate",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "scn": "punte/flood",
+      "name": "zero reveniri la poziții vechi",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "A: M persistă după restart offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "A: P1 înlocuit local de P2 înainte de transmitere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "C oprit la jumătatea transferului (D are M parțial)",
+      "ok": true,
+      "detail": "mask=1/3"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "B trimite doar fragmentele lipsă",
+      "ok": true,
+      "detail": "B a trimis 2/3"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "după preluarea de B: F afișează M exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "după preluarea de B: F afișează P2 (cea mai nouă)",
+      "ok": true,
+      "detail": "{\"seq\":1800000004,\"lat\":1.0002}"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "după preluarea de B: P1 nu a părăsit telefonul lui A",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul B are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul B: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul C are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul C: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul D are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul D: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul E are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "releul E: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "după revenirea lui C: zero dubluri",
+      "ok": true,
+      "detail": 0
+    },
+    {
+      "scn": "cădere/cluster",
+      "name": "F tot o singură dată",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "A: M persistă după restart offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "A: P1 înlocuit local de P2 înainte de transmitere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "prin B: F afișează M exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "prin B: F afișează P2 (cea mai nouă)",
+      "ok": true,
+      "detail": "{\"seq\":1800000004,\"lat\":1.0002}"
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "prin B: P1 nu a părăsit telefonul lui A",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul B are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul B: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul C are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul C: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul D are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul D: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul E are copia lui M dar nu o poate deschide",
+      "ok": true,
+      "detail": "NO_KEY"
+    },
+    {
+      "scn": "fără-releu/cluster",
+      "name": "releul E: textul lui M nu apare pe disc",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "contraprobă/fără-punte",
+      "name": "A: M persistă după restart offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "contraprobă/fără-punte",
+      "name": "A: P1 înlocuit local de P2 înainte de transmitere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "contraprobă/fără-punte",
+      "name": "F NU primește M fără rută",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "contraprobă/fără-punte",
+      "name": "M rămâne stocat la A pentru un contact viitor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "A: M persistă după restart offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "A: P1 înlocuit local de P2 înainte de transmitere",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "simultan: F afișează M exact o dată",
+      "ok": true,
+      "detail": "n=1"
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "simultan: F afișează P2 (cea mai nouă)",
+      "ok": true,
+      "detail": "{\"seq\":1800000004,\"lat\":1.0002}"
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "simultan: P1 nu a părăsit telefonul lui A",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "C a preluat mesajul lui F pentru drumul înapoi",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "A afișează mesajul lui F o dată",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "scn": "simultan/cluster",
+      "name": "A vede poziția lui F",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
