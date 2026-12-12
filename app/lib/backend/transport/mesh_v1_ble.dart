@@ -21,7 +21,7 @@ class _BleLink {
   final DateTime since = DateTime.now();
 }
 
-class MeshV1BleLinks implements MeshV1Links {
+class MeshV1BleLinks extends MeshV1Links {
   MeshV1BleLinks(this.node, {this.batchFrames = 8, this.maxLinks = 6});
 
   static const _method = MethodChannel('mesh/ble');
@@ -34,7 +34,23 @@ class MeshV1BleLinks implements MeshV1Links {
 
   /// `on`, `off`, `unauthorized`, `unsupported` or `unknown`, from the phone.
   String state = 'unknown';
-  String? lastError;
+  String? _lastError;
+  int _framesOut = 0, _framesIn = 0;
+
+  @override
+  String get radioState => state;
+
+  @override
+  int get linkCount => _links.length;
+
+  @override
+  int get framesOut => _framesOut;
+
+  @override
+  int get framesIn => _framesIn;
+
+  @override
+  String? get lastError => _lastError;
 
   StreamSubscription<dynamic>? _sub;
   Timer? _pump, _tick;
@@ -43,7 +59,7 @@ class MeshV1BleLinks implements MeshV1Links {
   Future<void> start() async {
     _sub ??= _events
         .receiveBroadcastStream()
-        .listen(_onEvent, onError: (Object e) => lastError = '$e');
+        .listen(_onEvent, onError: (Object e) => _lastError = '$e');
     await _method.invokeMethod('start', {'maxLinks': maxLinks});
     _pump = Timer.periodic(const Duration(milliseconds: 40), (_) => _pumpAll());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) async {
@@ -89,7 +105,10 @@ class MeshV1BleLinks implements MeshV1Links {
         _pump1(link);
       case 'rx':
         final link = _links[m['link']];
-        if (link != null) node.receive(link.id, m['data'] as Uint8List);
+        if (link != null) {
+          _framesIn++;
+          node.receive(link.id, m['data'] as Uint8List);
+        }
       case 'drained':
         final link = _links[m['link']];
         if (link != null) {
@@ -99,7 +118,7 @@ class MeshV1BleLinks implements MeshV1Links {
       case 'down':
         _down(m['link'] as String);
       case 'err':
-        lastError = m['msg'] as String?;
+        _lastError = m['msg'] as String?;
     }
   }
 
@@ -125,6 +144,7 @@ class MeshV1BleLinks implements MeshV1Links {
     if (frames.isEmpty) return;
     link.busy = true;
     link.busySince = DateTime.now();
+    _framesOut += frames.length;
     _method.invokeMethod('send', {'link': link.id, 'frames': frames}).then((ok) {
       if (ok != true) link.busy = false;
     });

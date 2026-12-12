@@ -19,6 +19,7 @@ MeshTransport? createMeshV1Transport() => MeshV1Transport(
       openNode: _openNode,
       links: MeshV1BleLinks.new,
       askPermissions: _askPermissions,
+      hasPermissions: _hasPermissions,
       gnss: NativeGnssSource(),
     );
 
@@ -58,19 +59,32 @@ Future<core.MeshNode> _openNode(core.Hooks hooks) async {
     localKey: localKey,
     nowFn: () => DateTime.now().millisecondsSinceEpoch / 1000,
     // `sync`: every phone carries every packet, as on the Ditto transport.
-    opts: core.MeshOptions(mode: 'sync'),
+    // The limit of new events per neighbour is raised from 240 a minute: a
+    // neighbour relays every phone's position, about one a second each.
+    opts: core.MeshOptions(mode: 'sync', maxNewPerMinPerPeer: 3000),
     hooks: hooks,
   );
 }
 
+const _radioPermissions = [
+  Permission.bluetoothScan,
+  Permission.bluetoothConnect,
+  Permission.bluetoothAdvertise,
+];
+
+/// Without a dialog: for trying again after the user was already asked.
+Future<bool> _hasPermissions() async {
+  if (defaultTargetPlatform != TargetPlatform.android) return true;
+  for (final permission in _radioPermissions) {
+    if (!await permission.isGranted) return false;
+  }
+  return true;
+}
+
 Future<bool> _askPermissions() async {
   if (defaultTargetPlatform != TargetPlatform.android) return true;
-  const radio = [
-    Permission.bluetoothScan,
-    Permission.bluetoothConnect,
-    Permission.bluetoothAdvertise,
-  ];
   // Location is for the phone's own GPS position; the mesh works without it.
-  final result = await [...radio, Permission.locationWhenInUse].request();
-  return radio.every((p) => result[p]?.isGranted == true);
+  final result =
+      await [..._radioPermissions, Permission.locationWhenInUse].request();
+  return _radioPermissions.every((p) => result[p]?.isGranted == true);
 }

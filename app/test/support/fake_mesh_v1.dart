@@ -61,12 +61,19 @@ class MemoryAir {
   }
 }
 
-class MemoryPhone implements MeshV1Links {
+class MemoryPhone extends MeshV1Links {
   MemoryPhone._(this.air, this.name);
 
   final MemoryAir air;
   final String name;
   core.MeshNode? node;
+
+  /// What the phone's Bluetooth reports; `off` until someone turns it on.
+  String radio = 'on';
+  int starts = 0;
+
+  @override
+  String get radioState => radio;
 
   /// Everything this phone's protocol core holds, as one byte list.
   List<int> get allBytes => [
@@ -82,7 +89,7 @@ class MemoryPhone implements MeshV1Links {
       me: await core.newIdentity(),
       backend: core.MemBackend(),
       nowFn: () => DateTime.now().millisecondsSinceEpoch / 1000,
-      opts: core.MeshOptions(mode: 'sync'),
+      opts: core.MeshOptions(mode: 'sync', maxNewPerMinPerPeer: 3000),
       hooks: hooks,
     );
     node = opened;
@@ -91,6 +98,7 @@ class MemoryPhone implements MeshV1Links {
 
   @override
   Future<void> start() async {
+    starts++;
     // Links made before this phone's core existed.
     for (final other in air.phones) {
       if (!identical(other, this) && air.linked(this, other)) {
@@ -113,11 +121,18 @@ class MemoryPhone implements MeshV1Links {
             other.name,
       }.length;
 
-  MeshV1Transport transport() => MeshV1Transport(
+  MeshV1Transport transport({
+    Future<bool> Function()? askPermissions,
+    Future<bool> Function()? hasPermissions,
+  }) =>
+      MeshV1Transport(
         openNode: open,
         links: (_) => this,
+        askPermissions: askPermissions,
+        hasPermissions: hasPermissions,
         positionGap: const Duration(milliseconds: 20),
         beaconGap: const Duration(milliseconds: 60),
         pollEvery: const Duration(milliseconds: 40),
+        retryEvery: const Duration(milliseconds: 120),
       );
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'mesh_panel.dart';
+import 'mesh_v1_panel.dart';
 import '../../backend/live_tuning.dart';
+import '../../backend/transport/mesh_v1_status.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/ditto_presence.dart';
@@ -58,14 +60,17 @@ class TopStatusBar extends StatelessWidget {
                         style: TextStyle(
                             fontWeight: FontWeight.w800, fontSize: 17),
                       ),
-                      ValueListenableBuilder<MeshReading>(
-                        valueListenable: presence,
-                        builder: (context, reading, _) {
+                      ListenableBuilder(
+                        listenable: Listenable.merge([presence, meshV1Status]),
+                        builder: (context, _) {
+                          final reading = presence.value;
                           final label = switch (reading.phase) {
                             MeshPhase.setup => useDittoTransport
                                 ? 'Ditto · ${l10n.t("neconfigurat", "not configured")}'
-                                : '${useNativeTransport ? l10n.t("Radio propriu", "Own radio") : "Mesh v1"} · '
-                                    '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}',
+                                : useNativeTransport
+                                    ? '${l10n.t("Radio propriu", "Own radio")} · '
+                                        '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}'
+                                    : meshV1Label(meshV1Status.value, l10n),
                             MeshPhase.starting => 'Ditto · …',
                             MeshPhase.permissions => l10n.t(
                                 'Verifică permisiunile', 'Check permissions'),
@@ -84,7 +89,9 @@ class TopStatusBar extends StatelessWidget {
                                 isScrollControlled: true,
                                 useSafeArea: true,
                                 backgroundColor: CrowdHopsColors.surface,
-                                builder: (_) => MeshPanel(presence, l10n),
+                                builder: (_) => useMeshV1Transport
+                                    ? MeshV1Panel(l10n)
+                                    : MeshPanel(presence, l10n),
                               ),
                               child: SizedBox(
                                 height: 34,
