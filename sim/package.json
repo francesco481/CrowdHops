@@ -1,0 +1,7 @@
+{
+  "name": "crowdhops-sim",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node src/demo.js", "test": "node --test" },
+  "engines": { "node": ">=20" }
+}
