@@ -85,7 +85,7 @@ class DittoPresence extends ValueNotifier<MeshReading> {
       if (_disposed) return;
       // Keep online authentication but exclude server sync, as in DittoChat.
       client.updateTransportConfig((config) {
-        config.connect.webSocketURLs = {};
+        config.connect.webSocketUrls = {};
       });
       client.sync.start();
       _observer = client.presence.observe(_refresh);
