@@ -136,6 +136,13 @@ void main() {
 
     await tester.tap(find.text('SOS'));
     await tester.pumpAndSettle();
+    expect(find.text('Ce s-a întâmplat? (opțional)'), findsOneWidget);
+    // The medical card is below the SOS card on a short screen.
+    await tester.dragUntilVisible(
+      find.text('Fișă Medicală'),
+      find.byType(ListView).first,
+      const Offset(0, -200),
+    );
     expect(find.text('Fișă Medicală'), findsOneWidget);
 
     service.setLanguage(AppLanguage.en);

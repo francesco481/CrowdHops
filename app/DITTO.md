@@ -31,17 +31,7 @@ Cum e legat:
 - Nucleului Dart (`mock-protocol/lab/dart/mesh_core`) i s-au adăugat două tipuri de evenimente pentru asta (`app` = 9, `appState` = 10). Referința Node și aplicația separată Mesh Chat nu le cunosc.
 - Bluetooth-ul nativ este copiat din `mock-protocol/lab/flutter_app` (`MeshV1Ble` în `ios/Runner/AppDelegate.swift` și `android/.../MeshV1Ble.kt`).
 
-**Diagnostic pe telefon.** Bara de sus arată starea rețelei, iar o atingere pe ea deschide detaliile:
-
-| În bara de sus | Ce înseamnă |
-|---|---|
-| `Mesh v1 · N în jur` | conectat la N telefoane |
-| `Mesh v1 · caută telefoane` | Bluetooth pornit, niciun telefon cu aplicația în raza lui |
-| `Mesh v1 · se conectează` | există o conexiune Bluetooth, dar protocolul nu a răspuns încă |
-| `Mesh v1 · Bluetooth oprit` / `nepermis` / `fără permisiuni` | de rezolvat din Setări; aplicația reîncearcă singură |
-| `Mesh v1 · eroare` | pornirea a eșuat; eroarea e în detalii |
-
-În detalii: conexiuni, cadre, pachete și poziții trimise/primite, evenimente respinse. Dacă la „Respinse” apare `future` sau `expired`, ceasurile celor două telefoane diferă cu peste două minute.
+Iconița de Bluetooth din bara de sus arată dacă telefonul este conectat la cel puțin un alt telefon. Dacă rețeaua nu poate porni (permisiune lipsă, Bluetooth oprit), aplicația reîncearcă singură la câteva secunde.
 
 Testat cu trei telefoane simulate (`test/mesh_v1_transport_test.dart`). **Pe telefoane reale nu a rulat încă; codul nativ nu a fost compilat în acest proiect.**
 

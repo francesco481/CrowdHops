@@ -20,6 +20,7 @@ import 'ui/widgets/friend_qr_sheet.dart';
 import 'ui/widgets/in_app_notification_banner.dart';
 import 'ui/widgets/notifications_sheet.dart';
 import 'ui/widgets/profile_sheet.dart';
+import 'ui/widgets/screen_fit.dart';
 import 'ui/widgets/top_status_bar.dart';
 
 void main() {
@@ -249,6 +250,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
       title: 'CrowdHops — Beach, Please!',
       debugShowCheckedModeBanner: false,
       theme: buildCrowdHopsTheme(),
+      // Every screen, sheet and dialog follows the phone's width.
+      builder: (context, child) => ScreenFit(child: child ?? const SizedBox()),
       home: AnimatedBuilder(
         animation: _service,
         builder: (context, _) {
@@ -361,12 +364,41 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                 ),
               ),
             ),
+            // The QR button sits in the middle of the bottom bar, raised a
+            // little above it. It hides while the keyboard is open, so it
+            // never floats over what is being typed.
+            floatingActionButtonLocation: const _RaisedCenterDocked(),
+            floatingActionButton: MediaQuery.viewInsetsOf(context).bottom > 0
+                ? null
+                : SizedBox(
+                    width: 62,
+                    height: 62,
+                    child: FloatingActionButton(
+                      heroTag: 'crowdhops-qr',
+                      shape: const CircleBorder(
+                        side: BorderSide(color: CrowdHopsColors.bg, width: 4),
+                      ),
+                      elevation: 3,
+                      backgroundColor: CrowdHopsColors.accent,
+                      foregroundColor: CrowdHopsColors.onAccent,
+                      tooltip: l10n.t('Codul meu QR', 'My QR code'),
+                      onPressed: () =>
+                          _showQrModal(context, snapshot.me.fullName, l10n),
+                      child: const Icon(Icons.qr_code_2, size: 30),
+                    ),
+                  ),
             bottomNavigationBar: NavigationBar(
-              selectedIndex: _tabIndex,
-              onDestinationSelected: (i) => setState(() {
-                if (i == 2) _chatConvId = null;
-                _tabIndex = i;
-              }),
+              // Slot 2 is the empty place under the QR button; the four tabs
+              // are slots 0, 1, 3 and 4.
+              selectedIndex: _tabIndex < 2 ? _tabIndex : _tabIndex + 1,
+              onDestinationSelected: (slot) {
+                if (slot == 2) return;
+                final tab = slot > 2 ? slot - 1 : slot;
+                setState(() {
+                  if (tab == 2) _chatConvId = null;
+                  _tabIndex = tab;
+                });
+              },
               destinations: [
                 NavigationDestination(
                   icon: const Icon(Icons.map_outlined),
@@ -377,6 +409,11 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                   icon: const Icon(Icons.explore_outlined),
                   selectedIcon: const Icon(Icons.explore, color: Colors.white),
                   label: l10n.navRadar,
+                ),
+                const NavigationDestination(
+                  enabled: false,
+                  icon: SizedBox(width: 24, height: 24),
+                  label: '',
                 ),
                 NavigationDestination(
                   icon: Badge(
@@ -417,4 +454,18 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
       ),
     );
   }
+}
+
+/// Centres the button on the bottom bar and lets it rise a little above the
+/// bar's top edge, instead of the half-height of the standard docked place.
+class _RaisedCenterDocked extends FloatingActionButtonLocation {
+  const _RaisedCenterDocked();
+
+  static const double _rise = 14;
+
+  @override
+  Offset getOffset(ScaffoldPrelayoutGeometry geometry) => Offset(
+        (geometry.scaffoldSize.width - geometry.floatingActionButtonSize.width) / 2,
+        geometry.contentBottom - _rise,
+      );
 }
