@@ -762,4 +762,124 @@ void main() {
     bob.dispose();
     charlie.dispose();
   });
+
+  test('Signed unfriend & account burn remove you from friend list too; forged unfriend rejected',
+      () async {
+    final bus = _InMemoryRadioBus();
+    final alice = LocalMeshService(
+      transport: _RadioEndpointTransport('alice-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: _RadioEndpointTransport('bob-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize()]);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'Pop');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'Ionescu');
+
+    final aliceQr = await alice.myContactCode();
+    await bob.addFriendFromCode(aliceQr);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await alice.acceptFriendRequest(alice.snapshot.pendingFriendRequests.first.contactId);
+    expect(bob.snapshot.friends.any((f) => f.name == 'Alice Pop'), true);
+    expect(alice.snapshot.friends.any((f) => f.name == 'Bob Ionescu'), true);
+
+    // 1. A stranger forging an unfriend packet claiming to be Alice is rejected by Ed25519!
+    final crypto = MeshCrypto();
+    final attackerKp = await crypto.keyPairFromSeed(crypto.randomBytes(32));
+    final aliceOnBob = bob.snapshot.friends.firstWhere((f) => f.name == 'Alice Pop');
+    final aliceKeyBytes = Uint8List.fromList([
+      for (var i = 0; i < 8; i += 2)
+        int.parse(aliceOnBob.ephemeralIdHex.substring(i, i + 2), radix: 16),
+    ]);
+    final forgedUnsigned = WireMeshPacket(
+      type: PacketType.unfriend,
+      priority: QoSPriority.highP1,
+      ttl: 6,
+      hopCount: 0,
+      msgIdBytes: crypto.randomBytes(8),
+      senderKeyId: aliceKeyBytes,
+      timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      geoHint: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
+      payload: WireCodec.encodeUnfriendPayload(targetKeyId: null),
+    );
+    final forged = await crypto.signPacket(forgedUnsigned, attackerKp);
+    bus.broadcast('attacker-ble', forged.encode());
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(bob.snapshot.friends.any((f) => f.name == 'Alice Pop'), true);
+
+    // 2. Alice burns/renames her account -> signed unfriend(all) sent before rekey -> Bob removes Alice too!
+    alice.updateProfile(firstName: 'Elena', lastName: 'Noua');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(alice.snapshot.friends, isEmpty);
+    expect(bob.snapshot.friends, isEmpty);
+    expect(bob.snapshot.conversations.any((c) => c.kind == ConversationKind.dm), false);
+
+    alice.dispose();
+    bob.dispose();
+  });
+
+  test('Group leave keeps group with >=2 members and auto-deletes when only 1 person remains',
+      () async {
+    final bus = _InMemoryRadioBus();
+    final alice = LocalMeshService(
+      transport: _RadioEndpointTransport('alice-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: _RadioEndpointTransport('bob-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final carol = LocalMeshService(
+      transport: _RadioEndpointTransport('carol-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize(), carol.initialize()]);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'A');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'B');
+    carol.completeOnboarding(firstName: 'Carol', lastName: 'C');
+
+    final groupId = alice.createGroup('Plaja Squad');
+    final invite = await alice.groupInviteCode(groupId);
+    await bob.joinGroupFromCode(invite);
+    await carol.joinGroupFromCode(invite);
+
+    // Bob and Carol say hi so Alice tracks all 3 members in the group.
+    bob.sendMessage(groupId, 'Salut de la Bob');
+    carol.sendMessage(groupId, 'Salut de la Carol');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final aliceGroup = alice.snapshot.conversations.firstWhere((c) => c.id == groupId);
+    expect(aliceGroup.memberIds.length, 3);
+
+    // Carol leaves -> 2 members remain (Alice + Bob) -> group stays alive on Alice!
+    carol.leaveGroup(groupId);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(carol.snapshot.conversations.any((c) => c.id == groupId), false);
+    expect(alice.snapshot.conversations.any((c) => c.id == groupId), true);
+    expect(
+      alice.snapshot.conversations.firstWhere((c) => c.id == groupId).memberIds.length,
+      2,
+    );
+
+    // Bob leaves -> only 1 person (Alice) remains -> group is automatically deleted on Alice!
+    bob.leaveGroup(groupId);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(bob.snapshot.conversations.any((c) => c.id == groupId), false);
+    expect(alice.snapshot.conversations.any((c) => c.id == groupId), false);
+
+    alice.dispose();
+    bob.dispose();
+    carol.dispose();
+  });
 }
