@@ -1,0 +1,503 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import '../../domain/models.dart';
+
+/// Ghost Mode / unknown coordinate sentinel (`0x8000` = -32768) per PROTOCOL.md.
+const int kGhostCoordSentinel = -32768;
+
+/// Maximum wire size for a Plane 2 `MeshPacket` (fits in single BLE GATT MTU>=185 frame).
+const int kMaxMeshPacketBytes = 180;
+const int kBeaconFrameBytes = 18;
+const int kMeshHeaderBytes = 25;
+const int kEd25519SignatureBytes = 64;
+const int kMaxSignedPayloadBytes = 91; // 25 + 91 + 64 = 180
+const int kMaxUnsignedPayloadBytes = 155; // 25 + 155 = 180
+
+/// Canonical BLE GATT UUIDs matching `spec/PROTOCOL.md`.
+class CrowdHopsBleUuids {
+  static const String primaryService = '7C4D0001-5A2E-4B8F-9E10-C40B1D000001';
+  static const String packetIngressRx = '7C4D0002-5A2E-4B8F-9E10-C40B1D000001';
+  static const String packetEgressTx = '7C4D0003-5A2E-4B8F-9E10-C40B1D000001';
+  static const String beaconDigestRead = '7C4D0004-5A2E-4B8F-9E10-C40B1D000001';
+}
+
+/// Zero-NTP GNSS clock phase calculation for Find-Me-Flash.
+bool isFindMeFlashOn(int gnssTimestampMs) => ((gnssTimestampMs ~/ 400) % 2) == 0;
+
+/// 18-byte Plane 1 BeaconFrame (Big-Endian) matching `spec/PROTOCOL.md` Section 3.
+class BeaconFrame {
+  final int version;
+  final bool isSos;
+  final bool isLostPhone;
+  final bool isRelayEligible;
+  final bool flashSyncActive;
+  final bool isCharging;
+  final int batteryBucket; // 0..7 (~12.5% steps)
+  final int zoneId; // 0..31
+  final Uint8List ephemeralNodeId; // 4 bytes
+  final GeoDelta4 geoDelta; // 0x8000 sentinel => withheld/Ghost Mode
+  final int neighborCount; // 0..255
+  final int flashColorHue; // 0..255 quantized hue
+  final Uint8List squadTag; // 6 bytes
+
+  BeaconFrame({
+    this.version = 1,
+    required this.isSos,
+    required this.isLostPhone,
+    required this.isRelayEligible,
+    required this.flashSyncActive,
+    required this.isCharging,
+    required this.batteryBucket,
+    required this.zoneId,
+    required this.ephemeralNodeId,
+    required this.geoDelta,
+    required this.neighborCount,
+    required this.flashColorHue,
+    required this.squadTag,
+  }) {
+    if (ephemeralNodeId.length != 4) {
+      throw ArgumentError('ephemeralNodeId must be 4 bytes');
+    }
+    if (squadTag.length != 6) {
+      throw ArgumentError('squadTag must be 6 bytes');
+    }
+  }
+
+  bool get isGhostLocation =>
+      geoDelta.dx == kGhostCoordSentinel || geoDelta.dy == kGhostCoordSentinel;
+
+  String get ephemeralIdHex => WireCodec.bytesToHex(ephemeralNodeId);
+
+  int get estimatedBatteryPct => ((batteryBucket.clamp(0, 7) * 100) / 7).round();
+
+  static int batteryPctToBucket(int pct) =>
+      ((pct.clamp(0, 100) * 7) / 100).round().clamp(0, 7);
+
+  Uint8List encode() {
+    final out = Uint8List(kBeaconFrameBytes);
+    final bd = ByteData.sublistView(out);
+
+    final flags = ((version & 0x07) << 5) |
+        (isSos ? 1 << 4 : 0) |
+        (isLostPhone ? 1 << 3 : 0) |
+        (isRelayEligible ? 1 << 2 : 0) |
+        (flashSyncActive ? 1 << 1 : 0) |
+        (isCharging ? 1 : 0);
+    out[0] = flags;
+    out[1] = ((batteryBucket & 0x07) << 5) | (zoneId & 0x1F);
+    out.setRange(2, 6, ephemeralNodeId);
+    bd.setInt16(6, geoDelta.dx.clamp(-32768, 32767), Endian.big);
+    bd.setInt16(8, geoDelta.dy.clamp(-32768, 32767), Endian.big);
+    out[10] = neighborCount.clamp(0, 255);
+    out[11] = flashColorHue.clamp(0, 255);
+    out.setRange(12, 18, squadTag);
+    return out;
+  }
+
+  static BeaconFrame decode(Uint8List bytes) {
+    if (bytes.length != kBeaconFrameBytes) {
+      throw FormatException(
+        'BeaconFrame must be $kBeaconFrameBytes bytes, got ${bytes.length}',
+      );
+    }
+    final bd = ByteData.sublistView(bytes);
+    final b0 = bytes[0];
+    final b1 = bytes[1];
+    final version = (b0 >> 5) & 0x07;
+    if (version != 1) {
+      throw FormatException('Unsupported BeaconFrame version: $version');
+    }
+    return BeaconFrame(
+      version: version,
+      isSos: (b0 & (1 << 4)) != 0,
+      isLostPhone: (b0 & (1 << 3)) != 0,
+      isRelayEligible: (b0 & (1 << 2)) != 0,
+      flashSyncActive: (b0 & (1 << 1)) != 0,
+      isCharging: (b0 & 1) != 0,
+      batteryBucket: (b1 >> 5) & 0x07,
+      zoneId: b1 & 0x1F,
+      ephemeralNodeId: Uint8List.fromList(bytes.sublist(2, 6)),
+      geoDelta: GeoDelta4(
+        dx: bd.getInt16(6, Endian.big),
+        dy: bd.getInt16(8, Endian.big),
+      ),
+      neighborCount: bytes[10],
+      flashColorHue: bytes[11],
+      squadTag: Uint8List.fromList(bytes.sublist(12, 18)),
+    );
+  }
+}
+
+/// Plane 2 `MeshPacket` (max 180 bytes, Big-Endian) matching `spec/PROTOCOL.md` Section 4.
+class WireMeshPacket {
+  final int version;
+  final PacketType type;
+  final QoSPriority priority;
+  final int ttl;
+  final int hopCount;
+  final Uint8List msgIdBytes; // 8-byte UInt64
+  final Uint8List senderKeyId; // 4-byte SHA256(pubKey)[0..4]
+  final int timestampSec; // UInt32 UNIX epoch seconds
+  final GeoDelta4 geoHint; // 0x8000 sentinel when unset
+  final Uint8List payload;
+  final Uint8List? signature; // 64 bytes for SOS, OfficialAlert, LostPhone
+
+  WireMeshPacket({
+    this.version = 1,
+    required this.type,
+    required this.priority,
+    required this.ttl,
+    required this.hopCount,
+    required this.msgIdBytes,
+    required this.senderKeyId,
+    required this.timestampSec,
+    required this.geoHint,
+    required this.payload,
+    this.signature,
+  }) {
+    if (msgIdBytes.length != 8) {
+      throw ArgumentError('msgIdBytes must be 8 bytes');
+    }
+    if (senderKeyId.length != 4) {
+      throw ArgumentError('senderKeyId must be 4 bytes');
+    }
+    if (signature != null && signature!.length != kEd25519SignatureBytes) {
+      throw ArgumentError('signature must be 64 bytes when present');
+    }
+    final maxPayload =
+        signature != null ? kMaxSignedPayloadBytes : kMaxUnsignedPayloadBytes;
+    if (payload.length > maxPayload) {
+      throw ArgumentError(
+        'payload too large (${payload.length} > $maxPayload)',
+      );
+    }
+  }
+
+  static bool requiresSignature(PacketType type) =>
+      type == PacketType.sos ||
+      type == PacketType.officialAlert ||
+      type == PacketType.lostPhone;
+
+  static bool usesSquadAead(PacketType type) =>
+      type == PacketType.squadChat || type == PacketType.squadLocation;
+
+  String get msgIdHex => WireCodec.bytesToHex(msgIdBytes);
+  String get senderKeyIdHex => WireCodec.bytesToHex(senderKeyId);
+
+  bool get hasValidGeoHint =>
+      geoHint.dx != kGhostCoordSentinel && geoHint.dy != kGhostCoordSentinel;
+
+  WireMeshPacket copyForwarded() {
+    return WireMeshPacket(
+      version: version,
+      type: type,
+      priority: priority,
+      ttl: (ttl - 1).clamp(0, 15),
+      hopCount: (hopCount + 1).clamp(0, 15),
+      msgIdBytes: msgIdBytes,
+      senderKeyId: senderKeyId,
+      timestampSec: timestampSec,
+      geoHint: geoHint,
+      payload: payload,
+      signature: signature,
+    );
+  }
+
+  Uint8List encodeWithoutSignature() {
+    final out = Uint8List(kMeshHeaderBytes + payload.length);
+    final bd = ByteData.sublistView(out);
+    out[0] = version & 0xFF;
+    out[1] = ((type.index & 0x0F) << 4) | (priority.index & 0x0F);
+    out[2] = ttl.clamp(0, 15);
+    out[3] = hopCount.clamp(0, 15);
+    out.setRange(4, 12, msgIdBytes);
+    out.setRange(12, 16, senderKeyId);
+    bd.setUint32(16, timestampSec & 0xFFFFFFFF, Endian.big);
+    bd.setInt16(20, geoHint.dx.clamp(-32768, 32767), Endian.big);
+    bd.setInt16(22, geoHint.dy.clamp(-32768, 32767), Endian.big);
+    out[24] = payload.length;
+    out.setRange(25, 25 + payload.length, payload);
+    return out;
+  }
+
+  /// Relay-safe signature preimage: bytes [0 ..< 25 + payloadLen] with offsets 2 (ttl) and 3 (hopCount) zeroed.
+  Uint8List signaturePreimage() {
+    final pre = encodeWithoutSignature();
+    pre[2] = 0x00;
+    pre[3] = 0x00;
+    return pre;
+  }
+
+  /// Squad AEAD Associated Authenticated Data: header bytes [0..1] || [4..<24].
+  Uint8List aeadAad() {
+    final hdr = encodeWithoutSignature();
+    final aad = Uint8List(22);
+    aad[0] = hdr[0];
+    aad[1] = hdr[1];
+    aad.setRange(2, 22, hdr.sublist(4, 24));
+    return aad;
+  }
+
+  Uint8List encode() {
+    final base = encodeWithoutSignature();
+    final sig = signature;
+    if (sig == null) return base;
+    final out = Uint8List(base.length + sig.length);
+    out.setRange(0, base.length, base);
+    out.setRange(base.length, out.length, sig);
+    return out;
+  }
+
+  WireMeshPacket withSignature(Uint8List sig) {
+    return WireMeshPacket(
+      version: version,
+      type: type,
+      priority: priority,
+      ttl: ttl,
+      hopCount: hopCount,
+      msgIdBytes: msgIdBytes,
+      senderKeyId: senderKeyId,
+      timestampSec: timestampSec,
+      geoHint: geoHint,
+      payload: payload,
+      signature: sig,
+    );
+  }
+
+  static WireMeshPacket decode(Uint8List bytes) {
+    if (bytes.length < kMeshHeaderBytes || bytes.length > kMaxMeshPacketBytes) {
+      throw FormatException(
+        'Invalid MeshPacket length: ${bytes.length} (expected $kMeshHeaderBytes..$kMaxMeshPacketBytes)',
+      );
+    }
+    final version = bytes[0];
+    if (version != 1) {
+      throw FormatException('Unsupported MeshPacket version: $version');
+    }
+    final typeIdx = (bytes[1] >> 4) & 0x0F;
+    final prioIdx = bytes[1] & 0x0F;
+    if (typeIdx >= PacketType.values.length) {
+      throw FormatException('Unknown PacketType code: $typeIdx');
+    }
+    if (prioIdx >= QoSPriority.values.length) {
+      throw FormatException('Unknown QoSPriority code: $prioIdx');
+    }
+    final type = PacketType.values[typeIdx];
+    final priority = QoSPriority.values[prioIdx];
+    final bd = ByteData.sublistView(bytes);
+    final payloadLen = bytes[24];
+    final expectedTotalSigned =
+        kMeshHeaderBytes + payloadLen + kEd25519SignatureBytes;
+    final expectedTotalUnsigned = kMeshHeaderBytes + payloadLen;
+
+    Uint8List? sig;
+    if (bytes.length == expectedTotalSigned) {
+      if (payloadLen > kMaxSignedPayloadBytes) {
+        throw FormatException('Signed payload exceeds max: $payloadLen');
+      }
+      sig = Uint8List.fromList(
+        bytes.sublist(expectedTotalUnsigned, expectedTotalSigned),
+      );
+    } else if (bytes.length == expectedTotalUnsigned) {
+      if (payloadLen > kMaxUnsignedPayloadBytes) {
+        throw FormatException('Unsigned payload exceeds max: $payloadLen');
+      }
+      if (requiresSignature(type)) {
+        throw FormatException('Missing mandatory 64B Ed25519 signature for $type');
+      }
+    } else {
+      throw FormatException(
+        'Payload length mismatch: payloadLen=$payloadLen vs packetBytes=${bytes.length}',
+      );
+    }
+
+    return WireMeshPacket(
+      version: version,
+      type: type,
+      priority: priority,
+      ttl: bytes[2] & 0x0F,
+      hopCount: bytes[3] & 0x0F,
+      msgIdBytes: Uint8List.fromList(bytes.sublist(4, 12)),
+      senderKeyId: Uint8List.fromList(bytes.sublist(12, 16)),
+      timestampSec: bd.getUint32(16, Endian.big),
+      geoHint: GeoDelta4(
+        dx: bd.getInt16(20, Endian.big),
+        dy: bd.getInt16(22, Endian.big),
+      ),
+      payload: Uint8List.fromList(bytes.sublist(25, 25 + payloadLen)),
+      signature: sig,
+    );
+  }
+}
+
+/// Compact payload codecs keeping payloads within the 91B / 127B BLE wire budget.
+class WireCodec {
+  static String bytesToHex(Uint8List bytes) => bytes
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
+
+  static Uint8List hexToBytes(String hex) {
+    final clean = hex.trim();
+    if (clean.length.isOdd) {
+      throw FormatException('Odd hex string length: ${clean.length}');
+    }
+    final out = Uint8List(clean.length ~/ 2);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = int.parse(clean.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return out;
+  }
+
+  /// Truncates UTF-8 text cleanly without splitting multi-byte code points.
+  static Uint8List encodeUtf8Bounded(String text, int maxBytes) {
+    final encoded = utf8.encode(text);
+    if (encoded.length <= maxBytes) {
+      return Uint8List.fromList(encoded);
+    }
+    var end = maxBytes;
+    while (end > 0 && (encoded[end] & 0xC0) == 0x80) {
+      end--;
+    }
+    return Uint8List.fromList(encoded.sublist(0, end));
+  }
+
+  /// Encodes chat / meeting / status payload: `[convLen(1B), convId, kind(1B), text]`.
+  static Uint8List encodeSquadPlaintext({
+    required String conversationId,
+    required int subtype, // 0=chat, 1=meeting, 2=quickStatus
+    required String text,
+    int maxPlaintextBytes = 127, // 127 + 28 (nonce+tag) = 155 max unsigned
+  }) {
+    final convBytes = encodeUtf8Bounded(conversationId, 32);
+    final headerLen = 2 + convBytes.length;
+    final textBytes = encodeUtf8Bounded(text, maxPlaintextBytes - headerLen);
+    final out = Uint8List(headerLen + textBytes.length);
+    out[0] = convBytes.length;
+    out.setRange(1, 1 + convBytes.length, convBytes);
+    out[1 + convBytes.length] = subtype & 0xFF;
+    out.setRange(headerLen, out.length, textBytes);
+    return out;
+  }
+
+  static ({String conversationId, int subtype, String text}) decodeSquadPlaintext(
+    Uint8List plain,
+  ) {
+    if (plain.length < 2) {
+      throw const FormatException('Squad plaintext too short');
+    }
+    final convLen = plain[0];
+    if (2 + convLen > plain.length) {
+      throw const FormatException('Corrupt squad plaintext header');
+    }
+    final convId = utf8.decode(plain.sublist(1, 1 + convLen), allowMalformed: true);
+    final subtype = plain[1 + convLen];
+    final text = utf8.decode(plain.sublist(2 + convLen), allowMalformed: true);
+    return (conversationId: convId, subtype: subtype, text: text);
+  }
+
+  /// Encodes signed SOS payload inside <= 91 bytes.
+  static Uint8List encodeSosPayload({
+    required String senderName,
+    required String bloodType,
+    required String allergies,
+    required String emergencyNote,
+  }) {
+    final combined = '$senderName|$bloodType|$allergies|$emergencyNote';
+    return encodeUtf8Bounded(combined, kMaxSignedPayloadBytes);
+  }
+
+  static ({
+    String senderName,
+    String bloodType,
+    String allergies,
+    String emergencyNote,
+  }) decodeSosPayload(Uint8List bytes) {
+    final raw = utf8.decode(bytes, allowMalformed: true);
+    final parts = raw.split('|');
+    return (
+      senderName: parts.isNotEmpty ? parts[0] : 'SOS',
+      bloodType: parts.length > 1 ? parts[1] : '?',
+      allergies: parts.length > 2 ? parts[2] : '',
+      emergencyNote: parts.length > 3 ? parts.sublist(3).join('|') : '',
+    );
+  }
+
+  /// Encodes signed Official Alert / Lost&Found payload inside <= 91 bytes.
+  static Uint8List encodeOfficialPayload({
+    required int subtype, // 0=emergency, 1=lostFoundByName
+    required String text,
+  }) {
+    final textBytes = encodeUtf8Bounded(text, kMaxSignedPayloadBytes - 1);
+    final out = Uint8List(1 + textBytes.length);
+    out[0] = subtype & 0xFF;
+    out.setRange(1, out.length, textBytes);
+    return out;
+  }
+
+  static ({int subtype, String text}) decodeOfficialPayload(Uint8List bytes) {
+    if (bytes.isEmpty) {
+      return (subtype: 0, text: '');
+    }
+    return (
+      subtype: bytes[0],
+      text: utf8.decode(bytes.sublist(1), allowMalformed: true),
+    );
+  }
+
+  /// Encodes anonymous `ZonePulse` (3 bytes).
+  static Uint8List encodeZonePulse({
+    required int zoneId,
+    required bool isHype,
+    required int neighborCount,
+  }) {
+    return Uint8List.fromList([
+      zoneId.clamp(0, 255),
+      isHype ? 1 : 0,
+      neighborCount.clamp(0, 255),
+    ]);
+  }
+
+  static ({int zoneId, bool isHype, int neighborCount}) decodeZonePulse(
+    Uint8List bytes,
+  ) {
+    if (bytes.length < 3) {
+      throw const FormatException('ZonePulse requires 3 bytes');
+    }
+    return (
+      zoneId: bytes[0],
+      isHype: bytes[1] == 1,
+      neighborCount: bytes[2],
+    );
+  }
+
+  /// Encodes signed `LostPhone` private AirTag report (9 bytes).
+  static Uint8List encodeLostPhonePayload({
+    required bool isLost,
+    required Uint8List targetKeyId, // 4 bytes
+    required GeoDelta4 delta,
+  }) {
+    final out = Uint8List(9);
+    final bd = ByteData.sublistView(out);
+    out[0] = isLost ? 1 : 0;
+    out.setRange(1, 5, targetKeyId.sublist(0, 4));
+    bd.setInt16(5, delta.dx.clamp(-32768, 32767), Endian.big);
+    bd.setInt16(7, delta.dy.clamp(-32768, 32767), Endian.big);
+    return out;
+  }
+
+  static ({bool isLost, Uint8List targetKeyId, GeoDelta4 delta})
+      decodeLostPhonePayload(Uint8List bytes) {
+    if (bytes.length < 9) {
+      throw const FormatException('LostPhone payload requires 9 bytes');
+    }
+    final bd = ByteData.sublistView(bytes);
+    return (
+      isLost: bytes[0] == 1,
+      targetKeyId: Uint8List.fromList(bytes.sublist(1, 5)),
+      delta: GeoDelta4(
+        dx: bd.getInt16(5, Endian.big),
+        dy: bd.getInt16(7, Endian.big),
+      ),
+    );
+  }
+}

@@ -1,0 +1,1614 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
+import '../domain/geo.dart';
+import '../domain/l10n.dart';
+import '../domain/models.dart';
+import '../services/local_push_bridge.dart';
+import '../services/mesh_service.dart';
+import 'crypto/mesh_crypto.dart';
+import 'protocol/wire_codec.dart';
+import 'routing/mesh_router.dart';
+import 'storage/local_store.dart';
+import 'storage/local_store_factory.dart';
+import 'transport/loopback_sim_transport.dart';
+import 'transport/mesh_transport.dart';
+
+/// Default demo squad root key (32B). Replaced per-squad via offline QR key exchange.
+final Uint8List kDefaultSquadRootKey = Uint8List.fromList(
+  List<int>.generate(32, (i) => (0x7C + i * 3) & 0xFF),
+);
+
+/// Offline-first Local Mini-Backend implementing `MeshService`:
+/// - Local SQLite Store-and-Forward database (`SqliteMeshStore` / `InMemoryMeshStore`)
+/// - Real Ed25519 + AES-256-GCM + HKDF-SHA256 (`MeshCrypto`)
+/// - Binary 18B BeaconFrame + <=180B MeshPacket wire engine (`WireCodec`)
+/// - QoS P0..P3 + LRU dedup + token-bucket rate-limiter (`MeshRouter`)
+/// - Native Android (Nearby/BLE) & iOS (Multipeer/CoreBluetooth) transport bridge,
+///   with wire-faithful `LoopbackSimTransport` on Web / desktop / tests.
+class LocalMeshService extends MeshService {
+  final MeshCrypto _crypto;
+  final MeshRouter _router;
+  final Future<LocalMeshStore> Function()? _storeFactory;
+  final MeshTransport? _injectedTransport;
+  final bool _autoTick;
+
+  late LocalMeshStore _store;
+  late MeshTransport _transport;
+  SimpleKeyPair? _myKeyPair;
+  Uint8List _myIdentitySeed = Uint8List(32);
+  Uint8List _myPubKey = Uint8List(32);
+  Uint8List _mySenderKeyId = Uint8List(4);
+  Uint8List _squadRootKey = Uint8List.fromList(kDefaultSquadRootKey);
+  Uint8List _organizerPubKey = Uint8List(32);
+  final Map<String, Uint8List> _friendPubKeys = {};
+
+  final List<StreamSubscription<dynamic>> _subs = [];
+  Timer? _flushTimer;
+  Timer? _bannerTimer;
+  Future<void>? _initFuture;
+  bool _initialized = false;
+  bool _disposed = false;
+
+  late MeshSnapshot _snapshot;
+
+  LocalMeshService({
+    MeshCrypto? crypto,
+    MeshRouter? router,
+    Future<LocalMeshStore> Function()? storeFactory,
+    MeshTransport? transport,
+    bool autoTick = true,
+  })  : _crypto = crypto ?? MeshCrypto(),
+        _router = router ?? MeshRouter(),
+        _storeFactory = storeFactory,
+        _injectedTransport = transport,
+        _autoTick = autoTick {
+    _snapshot = _buildInitialSeedSnapshot();
+    unawaited(initialize());
+  }
+
+  @override
+  MeshSnapshot get snapshot => _snapshot;
+
+  bool get isInitialized => _initialized;
+  MeshRouter get router => _router;
+  MeshCrypto get crypto => _crypto;
+
+  Future<void> initialize() {
+    if (_disposed) return Future.value();
+    return _initFuture ??= _doInitialize();
+  }
+
+  Future<void> _doInitialize() async {
+    if (_initialized || _disposed) return;
+
+    _store = await (_storeFactory != null
+        ? _storeFactory()
+        : createPlatformLocalStore());
+    await _store.init();
+
+    // Load organizer public key (pinned in binary for Ed25519 Official & SOS verification).
+    final orgKp = await _crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
+    _organizerPubKey = await _crypto.publicKeyBytes(orgKp);
+
+    var identity = await _store.loadIdentity();
+    if (identity == null) {
+      final seed = _crypto.randomBytes(32);
+      final kp = await _crypto.keyPairFromSeed(seed);
+      final pub = await _crypto.publicKeyBytes(kp);
+      final keyId = await _crypto.computeSenderKeyId(pub);
+      identity = StoredIdentity(
+        userId: 'me-${WireCodec.bytesToHex(keyId)}',
+        identitySeed: seed,
+        signingPubKey: pub,
+        squadRootKey: Uint8List.fromList(kDefaultSquadRootKey),
+        squadId: 'BP26-NEON-${WireCodec.bytesToHex(keyId.sublist(0, 2)).toUpperCase()}',
+        firstName: _snapshot.me.firstName,
+        lastName: _snapshot.me.lastName,
+        language: _snapshot.me.language,
+        ghostMode: _snapshot.me.ghostMode,
+        autoBatterySaver: _snapshot.me.autoBatterySaver,
+        notificationsEnabled: _snapshot.me.notificationsEnabled,
+        medicalCard: _snapshot.me.medicalCard,
+      );
+      await _store.saveIdentity(identity);
+
+      for (final f in _snapshot.friends) {
+        await _store.upsertFriend(f);
+      }
+      for (final c in _snapshot.conversations) {
+        await _store.upsertConversation(c);
+      }
+      for (final m in _snapshot.messages) {
+        await _store.saveMessage(m);
+        await _store.recordSeenMsgId(m.msgId, m.timestamp.millisecondsSinceEpoch);
+      }
+      for (final n in _snapshot.notifications) {
+        await _store.saveNotification(n);
+      }
+    }
+
+    _myIdentitySeed = identity.identitySeed;
+    _myKeyPair = await _crypto.keyPairFromSeed(_myIdentitySeed);
+    _myPubKey = identity.signingPubKey;
+    _mySenderKeyId = await _crypto.computeSenderKeyId(_myPubKey);
+    _squadRootKey = identity.squadRootKey;
+
+    final storedFriends = await _store.loadFriends();
+    final storedConvs = await _store.loadConversations();
+    final storedMsgs = await _store.loadMessages();
+    final storedNotifs = await _store.loadNotifications();
+    final seenIds = await _store.loadSeenMsgIds();
+    _router.seedSeenIds(seenIds);
+    _friendPubKeys.addAll(await _store.loadFriendPubKeys());
+
+    // Restore pending Store-and-Forward packets from SQLite.
+    final pendingPackets = await _store.loadOutboundQueue();
+    for (final p in pendingPackets) {
+      try {
+        _router.enqueueOutbound(WireMeshPacket.decode(p.rawBytes), markAsSeen: false);
+      } catch (_) {}
+    }
+
+    final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final ephem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec);
+
+    _snapshot = _copySnapshot(
+      me: LocalUserState(
+        id: identity.userId,
+        firstName: identity.firstName,
+        lastName: identity.lastName,
+        delta: _snapshot.me.delta,
+        headingDeg: _snapshot.me.headingDeg,
+        ghostMode: identity.ghostMode,
+        autoBatterySaver: identity.autoBatterySaver,
+        notificationsEnabled: identity.notificationsEnabled,
+        language: identity.language,
+        flashSyncActive: _snapshot.me.flashSyncActive,
+        flashHue: _snapshot.me.flashHue,
+        squadCode: identity.squadId,
+        medicalCard: identity.medicalCard,
+      ),
+      friends: storedFriends.isNotEmpty ? storedFriends : _snapshot.friends,
+      conversations: storedConvs.isNotEmpty ? storedConvs : _snapshot.conversations,
+      messages: storedMsgs.isNotEmpty ? storedMsgs : _snapshot.messages,
+      notifications: storedNotifs,
+      telemetry: _snapshot.telemetry.copyWith(
+        ephemeralIdHex: WireCodec.bytesToHex(ephem),
+        seenCacheSize: _router.seenCacheSize,
+      ),
+    );
+
+    _transport = _injectedTransport ??
+        (!kIsWeb &&
+                (defaultTargetPlatform == TargetPlatform.android ||
+                    defaultTargetPlatform == TargetPlatform.iOS)
+            ? NativePlatformMeshTransport()
+            : LoopbackSimTransport(
+                crypto: _crypto,
+                squadRootKey: _squadRootKey,
+                autoTick: _autoTick,
+              ));
+
+    _subs.add(_transport.inboundBeacons.listen(_onInboundBeacon));
+    _subs.add(_transport.inboundPackets.listen((e) => unawaited(_onInboundPacket(e))));
+    _subs.add(_transport.peerCountStream.listen(_onPeerCountChanged));
+    _subs.add(_transport.gnssDeltaStream.listen((d) => setMyDelta(d)));
+
+    await _transport.start(displayName: _snapshot.me.fullName);
+    await _publishLocalBeacon();
+
+    if (_autoTick) {
+      _flushTimer = Timer.periodic(
+        const Duration(milliseconds: 1200),
+        (_) => unawaited(_flushOutboundQueue()),
+      );
+    }
+
+    _initialized = true;
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  /// Generates an offline QR invite string carrying our Ed25519 public key + Squad key.
+  String buildQrInviteUri() => _crypto.buildQrInviteUri(
+        squadId: _snapshot.me.squadCode,
+        squadRootKey: _squadRootKey,
+        mySigningPubKey: _myPubKey,
+        myName: _snapshot.me.fullName,
+      );
+
+  /// Joins or adds a friend offline by scanning their QR invite URI.
+  Future<bool> acceptQrInvite(String uriString) async {
+    final parsed = _crypto.parseQrInviteUri(uriString);
+    if (parsed == null) return false;
+    final keyId = await _crypto.computeSenderKeyId(parsed.peerSigningPubKey);
+    final keyIdHex = WireCodec.bytesToHex(keyId);
+    _friendPubKeys[keyIdHex] = parsed.peerSigningPubKey;
+    await _store.saveFriendPubKey(keyIdHex, parsed.peerSigningPubKey);
+
+    final friendId = 'f-$keyIdHex';
+    if (!_snapshot.friends.any((f) => f.id == friendId)) {
+      final friend = FriendNode(
+        id: friendId,
+        name: parsed.peerName,
+        ephemeralIdHex: keyIdHex,
+        delta: _snapshot.me.delta,
+        batteryPct: 80,
+        lastSeenAt: DateTime.now(),
+        hops: 1,
+        rssi: -52,
+        isLostPhone: false,
+        flashSyncActive: false,
+        flashHue: _snapshot.me.flashHue,
+        quickStatus: 'QR adăugat · E2EE',
+      );
+      await _store.upsertFriend(friend);
+      final conv = Conversation(
+        id: 'dm:$friendId',
+        kind: ConversationKind.dm,
+        title: parsed.peerName,
+        subtitle: 'DM · E2EE',
+        avatarText: parsed.peerName.length >= 2
+            ? parsed.peerName.substring(0, 2).toUpperCase()
+            : parsed.peerName.toUpperCase(),
+        unreadCount: 0,
+        friendId: friendId,
+      );
+      await _store.upsertConversation(conv);
+      _snapshot = _copySnapshot(
+        friends: [..._snapshot.friends, friend],
+        conversations: [..._snapshot.conversations, conv],
+      );
+      notifyListeners();
+    }
+    return true;
+  }
+
+  void _onPeerCountChanged(int count) {
+    if (_disposed) return;
+    _snapshot = _copySnapshot(
+      telemetry: _snapshot.telemetry.copyWith(activeBlePeers: count),
+    );
+    notifyListeners();
+  }
+
+  void _onInboundBeacon(InboundBeaconEvent event) {
+    if (_disposed) return;
+    final frame = event.frame;
+    final now = DateTime.now();
+
+    var changed = false;
+    final updatedFriends = _snapshot.friends.map((f) {
+      if (f.id == event.peerId || f.ephemeralIdHex == frame.ephemeralIdHex) {
+        changed = true;
+        final nextDelta = frame.isGhostLocation ? f.delta : frame.geoDelta;
+        return f.copyWith(
+          delta: nextDelta,
+          batteryPct: frame.estimatedBatteryPct,
+          lastSeenAt: now,
+          rssi: event.rssi,
+          isLostPhone: f.isLostPhone || frame.isLostPhone,
+          flashSyncActive: frame.flashSyncActive,
+        );
+      }
+      return f;
+    }).toList();
+
+    // Update nearby zone density passively from beacon frames.
+    final updatedZones = _snapshot.zones.map((z) {
+      if (z.id == frame.zoneId && frame.neighborCount > 0) {
+        final blended = ((z.neighborDensity * 3 + frame.neighborCount) / 4).round();
+        return FestivalZone(
+          id: z.id,
+          name: z.name,
+          kind: z.kind,
+          delta: z.delta,
+          neighborDensity: blended,
+          estimatedWaitMin: z.estimatedWaitMin,
+          hypeVotes: z.hypeVotes,
+          crowdedVotes: z.crowdedVotes,
+          hasAnchorBeacon: z.hasAnchorBeacon,
+        );
+      }
+      return z;
+    }).toList();
+
+    if (changed) {
+      _snapshot = _copySnapshot(friends: updatedFriends, zones: updatedZones);
+      notifyListeners();
+    }
+  }
+
+  Future<void> _onInboundPacket(InboundPacketEvent event) async {
+    if (_disposed) return;
+    WireMeshPacket packet;
+    try {
+      packet = WireMeshPacket.decode(event.rawPacket);
+    } catch (_) {
+      return;
+    }
+
+    var signatureVerified = false;
+    if (WireMeshPacket.requiresSignature(packet.type)) {
+      if (packet.type == PacketType.officialAlert) {
+        signatureVerified =
+            await _crypto.verifyPacketSignature(packet, _organizerPubKey);
+      } else {
+        final pub = _friendPubKeys[packet.senderKeyIdHex] ?? _myPubKey;
+        signatureVerified = await _crypto.verifyPacketSignature(packet, pub);
+      }
+    }
+
+    final decision = _router.evaluateInbound(
+      packet: packet,
+      signatureVerified: signatureVerified,
+      relayRole: _snapshot.telemetry.relayRole,
+      batteryPct: _snapshot.telemetry.batteryPct,
+      isCharging: _snapshot.telemetry.isCharging,
+    );
+
+    if (decision == IngressDecision.dropDuplicate ||
+        decision == IngressDecision.dropInvalidSignature ||
+        decision == IngressDecision.dropRateLimited) {
+      _snapshot = _copySnapshot(
+        telemetry: _snapshot.telemetry.copyWith(
+          packetsDeduped: _router.packetsDeduped,
+          packetsRateLimited: _router.packetsRateLimited,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
+
+    await _store.recordSeenMsgId(
+      packet.msgIdHex,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+
+    await _applyDecodedPacketToState(
+      packet: packet,
+      signatureVerified: signatureVerified,
+      peerId: event.peerId,
+    );
+
+    if (decision == IngressDecision.acceptLocalAndForward) {
+      await _flushOutboundQueue();
+    }
+  }
+
+  Future<void> _applyDecodedPacketToState({
+    required WireMeshPacket packet,
+    required bool signatureVerified,
+    required String peerId,
+  }) async {
+    final ts = DateTime.fromMillisecondsSinceEpoch(packet.timestampSec * 1000);
+
+    switch (packet.type) {
+      case PacketType.squadChat:
+      case PacketType.squadLocation:
+        final plain = await _crypto.decryptSquadPayload(
+          squadRootKey: _squadRootKey,
+          payload: packet.payload,
+          aad: packet.aeadAad(),
+        );
+        if (plain == null) return;
+        final decoded = WireCodec.decodeSquadPlaintext(plain);
+        final senderName = _resolvePeerName(peerId, packet.senderKeyIdHex);
+        await _appendUiMessage(
+          MeshMessage(
+            msgId: packet.msgIdHex,
+            conversationId: decoded.conversationId,
+            type: packet.type,
+            priority: packet.priority,
+            ttl: packet.ttl,
+            hopCount: packet.hopCount,
+            senderId: peerId,
+            senderName: senderName,
+            text: decoded.text,
+            timestamp: ts,
+            verifiedEd25519: signatureVerified,
+            encryptedE2EE: true,
+            hopTrace: [senderName, 'BLE/Nearby', 'Tu'],
+          ),
+        );
+        break;
+
+      case PacketType.officialAlert:
+        final alert = WireCodec.decodeOfficialPayload(packet.payload);
+        await _appendUiMessage(
+          MeshMessage(
+            msgId: packet.msgIdHex,
+            conversationId: 'channel:official',
+            type: PacketType.officialAlert,
+            priority: packet.priority,
+            ttl: packet.ttl,
+            hopCount: packet.hopCount,
+            senderId: 'org-bp-root',
+            senderName: 'Beach, Please! Official & SOS',
+            text: alert.text,
+            timestamp: ts,
+            verifiedEd25519: signatureVerified,
+            encryptedE2EE: false,
+            hopTrace: const ['Organizer Key (Ed25519)', 'Mesh Relay', 'Tu'],
+          ),
+        );
+        break;
+
+      case PacketType.sos:
+        final sos = WireCodec.decodeSosPayload(packet.payload);
+        await _appendUiMessage(
+          MeshMessage(
+            msgId: packet.msgIdHex,
+            conversationId: 'group:squad-bp42',
+            type: PacketType.sos,
+            priority: QoSPriority.criticalP0,
+            ttl: packet.ttl,
+            hopCount: packet.hopCount,
+            senderId: peerId,
+            senderName: 'SOS URGENT (${sos.senderName})',
+            text: 'SOS • Grupa ${sos.bloodType} • ${sos.allergies}',
+            timestamp: ts,
+            verifiedEd25519: signatureVerified,
+            encryptedE2EE: false,
+            hopTrace: [sos.senderName, 'P0 Critical', 'Tu'],
+          ),
+        );
+        break;
+
+      case PacketType.zonePulse:
+        final zp = WireCodec.decodeZonePulse(packet.payload);
+        reportZoneVibe(zp.zoneId, isHype: zp.isHype);
+        break;
+
+      case PacketType.lostPhone:
+        final lp = WireCodec.decodeLostPhonePayload(packet.payload);
+        final targetHex = WireCodec.bytesToHex(lp.targetKeyId);
+        final updatedFriends = _snapshot.friends
+            .map(
+              (f) => f.ephemeralIdHex == targetHex
+                  ? f.copyWith(isLostPhone: lp.isLost, delta: lp.delta)
+                  : f,
+            )
+            .toList();
+        _snapshot = _copySnapshot(friends: updatedFriends);
+        notifyListeners();
+        break;
+    }
+  }
+
+  String _resolvePeerName(String peerId, String senderKeyIdHex) {
+    for (final f in _snapshot.friends) {
+      if (f.id == peerId || f.ephemeralIdHex == senderKeyIdHex) return f.name;
+    }
+    return 'Node-$senderKeyIdHex';
+  }
+
+  Future<void> _publishLocalBeacon() async {
+    if (_disposed) return;
+    final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final ephem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec);
+    final squadTag = await _crypto.computeSquadTag(_squadRootKey, ephem);
+    final delta = _snapshot.me.ghostMode
+        ? const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel)
+        : _snapshot.me.delta;
+
+    final frame = BeaconFrame(
+      isSos: _snapshot.sos.active,
+      isLostPhone: false,
+      isRelayEligible: _snapshot.telemetry.relayRole == RelayRole.relay,
+      flashSyncActive: _snapshot.me.flashSyncActive,
+      isCharging: _snapshot.telemetry.isCharging,
+      batteryBucket: BeaconFrame.batteryPctToBucket(_snapshot.telemetry.batteryPct),
+      zoneId: 1,
+      ephemeralNodeId: ephem,
+      geoDelta: delta,
+      neighborCount: _snapshot.telemetry.activeBlePeers.clamp(0, 255),
+      flashColorHue: (_snapshot.me.flashHue * 255 / 360).round().clamp(0, 255),
+      squadTag: squadTag,
+    );
+    await _transport.updateLocalBeacon(frame.encode());
+  }
+
+  Future<void> _queueAndSendWirePacket(WireMeshPacket packet) async {
+    final raw = packet.encode();
+    _router.enqueueOutbound(packet);
+    await _store.recordSeenMsgId(
+      packet.msgIdHex,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    await _store.enqueueOutboundPacket(
+      StoredOutboundPacket(
+        msgIdHex: packet.msgIdHex,
+        priority: packet.priority,
+        rawBytes: raw,
+        createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    await _flushOutboundQueue();
+  }
+
+  Future<void> _flushOutboundQueue() async {
+    if (_disposed || !_initialized) return;
+    final batch = _router.drainOutbound(maxCount: 6);
+    if (batch.isEmpty) return;
+
+    final peers = _snapshot.friends
+        .map(
+          (f) => PeerRouteHint(
+            peerId: f.id,
+            delta: f.delta,
+            isRelayEligible: f.batteryPct >= 30,
+          ),
+        )
+        .toList();
+
+    for (final pkt in batch) {
+      final raw = pkt.encode();
+      final selectedPeers = _router.selectForwardPeers(
+        packet: pkt,
+        myDelta: _snapshot.me.delta,
+        peers: peers,
+      );
+      if (selectedPeers.isEmpty) {
+        await _transport.broadcastPacket(raw);
+      } else {
+        await _transport.broadcastPacket(raw);
+      }
+      await _store.deleteOutboundPacket(pkt.msgIdHex);
+    }
+
+    _snapshot = _copySnapshot(
+      telemetry: _snapshot.telemetry.copyWith(
+        seenCacheSize: _router.seenCacheSize,
+        packetsForwarded: _router.packetsForwarded,
+        packetsDeduped: _router.packetsDeduped,
+        packetsRateLimited: _router.packetsRateLimited,
+      ),
+    );
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> _appendUiMessage(MeshMessage msg, {bool triggerNotify = true}) async {
+    if (_snapshot.messages.any((m) => m.msgId == msg.msgId)) return;
+    final updated = [..._snapshot.messages, msg]..sort((a, b) {
+        if (a.priority != b.priority &&
+            (a.priority == QoSPriority.criticalP0 ||
+                b.priority == QoSPriority.criticalP0)) {
+          return a.priority.index.compareTo(b.priority.index);
+        }
+        return a.timestamp.compareTo(b.timestamp);
+      });
+
+    await _store.saveMessage(msg);
+
+    final fromOther = msg.senderId != _snapshot.me.id;
+    final updatedConvs = _snapshot.conversations.map((c) {
+      if (c.id == msg.conversationId && fromOther) {
+        final nextC = c.copyWith(unreadCount: c.unreadCount + 1);
+        unawaited(_store.upsertConversation(nextC));
+        return nextC;
+      }
+      return c;
+    }).toList();
+
+    AppNotification? nextBanner = _snapshot.activeBanner;
+    var nextNotifications = _snapshot.notifications;
+    if (fromOther && triggerNotify && _snapshot.me.notificationsEnabled) {
+      final notif = AppNotification(
+        id: 'notif-${msg.msgId}',
+        title: msg.senderName,
+        body: msg.text,
+        conversationId: msg.conversationId,
+        isOfficial: msg.type == PacketType.officialAlert,
+        isSos: msg.type == PacketType.sos,
+        createdAt: DateTime.now(),
+        read: false,
+      );
+      nextBanner = notif;
+      nextNotifications = [notif, ..._snapshot.notifications];
+      await _store.saveNotification(notif);
+      _scheduleBannerDismiss();
+      LocalPushBridge.showPush(title: notif.title, body: notif.body);
+    }
+
+    _snapshot = _copySnapshot(
+      conversations: updatedConvs,
+      messages: updated,
+      activeBanner: nextBanner,
+      notifications: nextNotifications,
+      telemetry: _snapshot.telemetry.copyWith(seenCacheSize: _router.seenCacheSize),
+    );
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  void _scheduleBannerDismiss() {
+    _bannerTimer?.cancel();
+    if (!_autoTick) return;
+    _bannerTimer = Timer(const Duration(milliseconds: 4500), dismissNotificationBanner);
+  }
+
+  @override
+  void sendMessage(String conversationId, String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    final convIdx =
+        _snapshot.conversations.indexWhere((c) => c.id == conversationId);
+    if (convIdx != -1 && _snapshot.conversations[convIdx].readOnly) return;
+
+    unawaited(_sendEncryptedChatAsync(conversationId, trimmed, subtype: 0));
+  }
+
+  Future<void> _sendEncryptedChatAsync(
+    String conversationId,
+    String text, {
+    required int subtype,
+  }) async {
+    final msgIdBytes = _crypto.randomBytes(8);
+    final msgIdHex = WireCodec.bytesToHex(msgIdBytes);
+    final packetType =
+        subtype == 1 ? PacketType.squadLocation : PacketType.squadChat;
+
+    await _appendUiMessage(
+      MeshMessage(
+        msgId: msgIdHex,
+        conversationId: conversationId,
+        type: packetType,
+        priority: QoSPriority.normalP2,
+        ttl: 6,
+        hopCount: 0,
+        senderId: _snapshot.me.id,
+        senderName: 'Tu',
+        text: text,
+        timestamp: DateTime.now(),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: [
+          subtype == 1 ? 'Tu (Smart Meeting)' : 'Tu (AES-256-GCM)',
+          '${_snapshot.telemetry.activeBlePeers} peers',
+        ],
+      ),
+    );
+
+    if (!_initialized) return;
+    final plain = WireCodec.encodeSquadPlaintext(
+      conversationId: conversationId,
+      subtype: subtype,
+      text: text,
+    );
+    final stub = WireMeshPacket(
+      type: packetType,
+      priority: QoSPriority.normalP2,
+      ttl: 6,
+      hopCount: 0,
+      msgIdBytes: msgIdBytes,
+      senderKeyId: _mySenderKeyId,
+      timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      geoHint: _snapshot.me.delta,
+      payload: Uint8List(0),
+    );
+    final enc = await _crypto.encryptSquadPayload(
+      squadRootKey: _squadRootKey,
+      plaintext: plain,
+      aad: stub.aeadAad(),
+    );
+    await _queueAndSendWirePacket(
+      WireMeshPacket(
+        type: stub.type,
+        priority: stub.priority,
+        ttl: stub.ttl,
+        hopCount: stub.hopCount,
+        msgIdBytes: stub.msgIdBytes,
+        senderKeyId: stub.senderKeyId,
+        timestampSec: stub.timestampSec,
+        geoHint: stub.geoHint,
+        payload: enc,
+      ),
+    );
+  }
+
+  @override
+  void sendSquadMessage(String text) => sendMessage('group:squad-bp42', text);
+
+  @override
+  void sendQuickStatus(String conversationId, String status) =>
+      sendMessage(conversationId, status);
+
+  @override
+  void markConversationRead(String conversationId) {
+    _snapshot = _copySnapshot(
+      conversations: _snapshot.conversations
+          .map((c) => c.id == conversationId ? c.copyWith(unreadCount: 0) : c)
+          .toList(),
+      notifications: _snapshot.notifications
+          .map((n) => n.conversationId == conversationId
+              ? n.copyWith(read: true)
+              : n)
+          .toList(),
+    );
+    notifyListeners();
+    if (_initialized) {
+      for (final c in _snapshot.conversations) {
+        if (c.id == conversationId) {
+          unawaited(_store.upsertConversation(c));
+        }
+      }
+      unawaited(_store.markConversationNotificationsRead(conversationId));
+    }
+  }
+
+  @override
+  String createGroup(String title) {
+    final clean = title.trim().isEmpty ? 'Grup Nou' : title.trim();
+    final id = 'group:${WireCodec.bytesToHex(_crypto.randomBytes(3))}';
+    final newConv = Conversation(
+      id: id,
+      kind: ConversationKind.group,
+      title: clean,
+      subtitle: 'Grup privat · E2EE',
+      avatarText: clean.length >= 2
+          ? clean.substring(0, 2).toUpperCase()
+          : clean.toUpperCase(),
+      unreadCount: 0,
+    );
+    _snapshot = _copySnapshot(conversations: [newConv, ..._snapshot.conversations]);
+    notifyListeners();
+    if (_initialized) {
+      unawaited(_store.upsertConversation(newConv));
+    }
+    return id;
+  }
+
+  @override
+  void triggerSos() {
+    final medZones = _snapshot.zones
+        .where((z) => z.kind == ZoneKind.medical || z.kind == ZoneKind.lostFound)
+        .toList();
+    var nearest = medZones.first;
+    var bestDist = 1 << 30;
+    for (final z in medZones) {
+      final d = distanceMeters(_snapshot.me.delta, z.delta);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = z;
+      }
+    }
+
+    final delta = _snapshot.me.delta;
+    final card = _snapshot.me.medicalCard;
+    final msgIdBytes = _crypto.randomBytes(8);
+    final sosId = 'sos-${WireCodec.bytesToHex(msgIdBytes.sublist(0, 4))}';
+    final dxStr = delta.dx >= 0 ? '+${delta.dx}' : '${delta.dx}';
+    final dyStr = delta.dy >= 0 ? '+${delta.dy}' : '${delta.dy}';
+
+    final sosNotif = AppNotification(
+      id: 'notif-$sosId',
+      title: 'SOS trimis către ${nearest.name}',
+      body: 'Echipajul de prim ajutor (${bestDist}m) și prietenii tăi au primit poziția.',
+      conversationId: 'group:squad-bp42',
+      isOfficial: false,
+      isSos: true,
+      createdAt: DateTime.now(),
+      read: false,
+    );
+
+    _snapshot = _copySnapshot(
+      activeBanner: _snapshot.me.notificationsEnabled ? sosNotif : null,
+      notifications: [sosNotif, ..._snapshot.notifications],
+      sos: SosState(
+        active: true,
+        sentAt: DateTime.now(),
+        lastPacketId: sosId,
+        nearestSecurityZone: nearest.name,
+        nearestSecurityDistM: bestDist,
+        hopsToGateway: 2,
+      ),
+    );
+    if (_snapshot.me.notificationsEnabled) {
+      _scheduleBannerDismiss();
+      LocalPushBridge.showPush(title: sosNotif.title, body: sosNotif.body);
+    }
+
+    unawaited(
+      _appendUiMessage(
+        MeshMessage(
+          msgId: sosId,
+          conversationId: 'group:squad-bp42',
+          type: PacketType.sos,
+          priority: QoSPriority.criticalP0,
+          ttl: 12,
+          hopCount: 0,
+          senderId: _snapshot.me.id,
+          senderName: 'SOS URGENT (Tu)',
+          text:
+              'SOS @ (${dxStr}m, ${dyStr}m) • Grupa ${card.bloodType} • Alergii: ${card.allergies.isEmpty ? 'niciuna' : card.allergies}',
+          timestamp: DateTime.now(),
+          verifiedEd25519: true,
+          encryptedE2EE: false,
+          hopTrace: ['Tu (P0 Critical)', 'Ed25519 Signed', nearest.name],
+        ),
+        triggerNotify: false,
+      ),
+    );
+
+    if (_initialized && _myKeyPair != null) {
+      unawaited(_broadcastSignedSos(msgIdBytes, nearest));
+    }
+  }
+
+  Future<void> _broadcastSignedSos(Uint8List msgIdBytes, FestivalZone nearest) async {
+    final payload = WireCodec.encodeSosPayload(
+      senderName: _snapshot.me.fullName,
+      bloodType: _snapshot.me.medicalCard.bloodType,
+      allergies: _snapshot.me.medicalCard.allergies,
+      emergencyNote: _snapshot.me.medicalCard.conditions,
+    );
+    final unsigned = WireMeshPacket(
+      type: PacketType.sos,
+      priority: QoSPriority.criticalP0,
+      ttl: 12,
+      hopCount: 0,
+      msgIdBytes: msgIdBytes,
+      senderKeyId: _mySenderKeyId,
+      timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      geoHint: nearest.delta,
+      payload: payload,
+      signature: Uint8List(kEd25519SignatureBytes),
+    );
+    final signed = await _crypto.signPacket(unsigned, _myKeyPair!);
+    await _queueAndSendWirePacket(signed);
+    await _publishLocalBeacon();
+  }
+
+  @override
+  void cancelSos() {
+    _snapshot = _copySnapshot(sos: const SosState(active: false));
+    notifyListeners();
+    if (_initialized) {
+      unawaited(_publishLocalBeacon());
+    }
+  }
+
+  @override
+  void toggleFindMeFlash([String? targetFriendId]) {
+    final nextActive = !_snapshot.me.flashSyncActive;
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(flashSyncActive: nextActive),
+      friends: _snapshot.friends
+          .map((f) => targetFriendId == null || f.id == targetFriendId
+              ? f.copyWith(flashSyncActive: nextActive)
+              : f)
+          .toList(),
+    );
+    notifyListeners();
+    if (_initialized) {
+      unawaited(_publishLocalBeacon());
+    }
+  }
+
+  @override
+  void toggleGhostMode() {
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(ghostMode: !_snapshot.me.ghostMode),
+    );
+    notifyListeners();
+    if (_initialized) {
+      unawaited(_persistIdentity());
+      unawaited(_publishLocalBeacon());
+    }
+  }
+
+  @override
+  void toggleAutoBatterySaver() {
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(autoBatterySaver: !_snapshot.me.autoBatterySaver),
+    );
+    notifyListeners();
+    if (_initialized) unawaited(_persistIdentity());
+  }
+
+  @override
+  void toggleNotifications() {
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(
+        notificationsEnabled: !_snapshot.me.notificationsEnabled,
+      ),
+    );
+    notifyListeners();
+    if (_initialized) unawaited(_persistIdentity());
+  }
+
+  @override
+  void setLanguage(AppLanguage language) {
+    if (_snapshot.me.language == language) return;
+    _snapshot = _copySnapshot(me: _snapshot.me.copyWith(language: language));
+    notifyListeners();
+    if (_initialized) unawaited(_persistIdentity());
+  }
+
+  @override
+  void dismissNotificationBanner() {
+    if (_snapshot.activeBanner == null) return;
+    _bannerTimer?.cancel();
+    _snapshot = _copySnapshot(clearBanner: true);
+    notifyListeners();
+  }
+
+  @override
+  void markAllNotificationsRead() {
+    _snapshot = _copySnapshot(
+      notifications:
+          _snapshot.notifications.map((n) => n.copyWith(read: true)).toList(),
+    );
+    notifyListeners();
+    if (_initialized) unawaited(_store.markAllNotificationsRead());
+  }
+
+  @override
+  void simulateIncomingMessage() {
+    if (_initialized && _transport is LoopbackSimTransport) {
+      final sim = _transport as LoopbackSimTransport;
+      unawaited(
+        sim.emitEncryptedSquadChat(
+          peerIndex: 0,
+          conversationId: 'dm:f-alex',
+          text: 'Suntem pe stânga la Main Stage, hai încoace!',
+        ),
+      );
+      return;
+    }
+    unawaited(
+      _appendUiMessage(
+        MeshMessage(
+          msgId: 'in-${WireCodec.bytesToHex(_crypto.randomBytes(4))}',
+          conversationId: 'dm:f-alex',
+          type: PacketType.squadChat,
+          priority: QoSPriority.normalP2,
+          ttl: 5,
+          hopCount: 2,
+          senderId: 'f-alex',
+          senderName: 'Alex',
+          text: 'Suntem pe stânga la Main Stage, hai încoace!',
+          timestamp: DateTime.now(),
+          verifiedEd25519: false,
+          encryptedE2EE: true,
+          hopTrace: const ['Alex', 'Tu'],
+        ),
+      ),
+    );
+  }
+
+  @override
+  void proposeSmartMeeting(String conversationId, MeetingRecommendation rec) {
+    final l10n = L10n(_snapshot.me.language);
+    final meeting = ActiveMeeting(
+      zoneName: rec.zoneName,
+      delta: rec.delta,
+      proposedBy: _snapshot.me.fullName,
+      createdAt: DateTime.now(),
+    );
+    _snapshot = _copySnapshot(activeMeeting: meeting);
+    notifyListeners();
+    unawaited(
+      _sendEncryptedChatAsync(
+        conversationId,
+        l10n.meetingProposedMsg(rec.zoneName, rec.avgDistM),
+        subtype: 1,
+      ),
+    );
+  }
+
+  @override
+  void clearActiveMeeting() {
+    _snapshot = _copySnapshot(clearMeeting: true);
+    notifyListeners();
+  }
+
+  @override
+  void updateProfile({required String firstName, required String lastName}) {
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(
+        firstName: firstName.trim().isEmpty
+            ? _snapshot.me.firstName
+            : firstName.trim(),
+        lastName: lastName.trim().isEmpty
+            ? _snapshot.me.lastName
+            : lastName.trim(),
+      ),
+    );
+    notifyListeners();
+    if (_initialized) unawaited(_persistIdentity());
+  }
+
+  @override
+  void notifyLostItemFoundByName() {
+    final full = _snapshot.me.fullName;
+    final text =
+        '$full, un obiect pierdut pe numele tău (portofel / act) a fost predat la cortul Lost & Found (lângă Intrare). Te așteptăm cu buletinul!';
+    if (_initialized && _transport is LoopbackSimTransport) {
+      unawaited(
+        (_transport as LoopbackSimTransport).emitOfficialAlertPacket(
+          text: text,
+          subtype: 1,
+        ),
+      );
+      return;
+    }
+    injectOfficialAlert(text);
+  }
+
+  @override
+  void toggleLostPhone(String friendId) {
+    final idx = _snapshot.friends.indexWhere((f) => f.id == friendId);
+    if (idx == -1) return;
+    final target = _snapshot.friends[idx];
+    final nextLost = !target.isLostPhone;
+
+    // Private AirTag BLE status: never broadcast to Squad group chat.
+    _snapshot = _copySnapshot(
+      friends: _snapshot.friends
+          .map((f) => f.id == friendId ? f.copyWith(isLostPhone: nextLost) : f)
+          .toList(),
+    );
+    notifyListeners();
+    if (_initialized) {
+      unawaited(_store.upsertFriend(_snapshot.friends[idx]));
+    }
+  }
+
+  @override
+  void reportZoneVibe(int zoneId, {required bool isHype}) {
+    final idx = _snapshot.zones.indexWhere((z) => z.id == zoneId);
+    if (idx == -1) return;
+    _snapshot = _copySnapshot(
+      zones: _snapshot.zones
+          .map(
+            (z) => z.id == zoneId
+                ? z.copyWith(
+                    hypeVotes: isHype ? z.hypeVotes + 1 : z.hypeVotes,
+                    crowdedVotes: isHype ? z.crowdedVotes : z.crowdedVotes + 1,
+                    estimatedWaitMin:
+                        isHype ? z.estimatedWaitMin : z.estimatedWaitMin + 2,
+                  )
+                : z,
+          )
+          .toList(),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void updateMedicalCard(MedicalCard card) {
+    _snapshot = _copySnapshot(me: _snapshot.me.copyWith(medicalCard: card));
+    notifyListeners();
+    if (_initialized) unawaited(_persistIdentity());
+  }
+
+  @override
+  void setBatteryPct(int pct) {
+    final clamped = pct.clamp(0, 100);
+    final nextRole = _snapshot.me.autoBatterySaver
+        ? computeRelayRole(
+            clamped,
+            _snapshot.telemetry.isCharging,
+            _snapshot.telemetry.relayRole,
+          )
+        : RelayRole.relay;
+    _snapshot = _copySnapshot(
+      telemetry: _snapshot.telemetry.copyWith(
+        batteryPct: clamped,
+        relayRole: nextRole,
+      ),
+    );
+    notifyListeners();
+    if (_initialized) unawaited(_publishLocalBeacon());
+  }
+
+  @override
+  void setCharging(bool charging) {
+    final nextRole = _snapshot.me.autoBatterySaver
+        ? computeRelayRole(
+            _snapshot.telemetry.batteryPct,
+            charging,
+            _snapshot.telemetry.relayRole,
+          )
+        : RelayRole.relay;
+    _snapshot = _copySnapshot(
+      telemetry: _snapshot.telemetry.copyWith(
+        isCharging: charging,
+        relayRole: nextRole,
+      ),
+    );
+    notifyListeners();
+    if (_initialized) unawaited(_publishLocalBeacon());
+  }
+
+  @override
+  void setHeadingDeg(double deg) {
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(headingDeg: (deg % 360 + 360) % 360),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void setMyDelta(GeoDelta4 delta) {
+    final clamped = clampGeoDelta4(delta.dx, delta.dy);
+    String? nearestAnchorName;
+    var bestAnchorDist = 45;
+    for (final z in _snapshot.zones) {
+      if (!z.hasAnchorBeacon) continue;
+      final d = distanceMeters(clamped, z.delta);
+      if (d < bestAnchorDist) {
+        bestAnchorDist = d;
+        nearestAnchorName = '${z.name} Beacon';
+      }
+    }
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(delta: clamped),
+      telemetry: _snapshot.telemetry.copyWith(
+        anchorCorrected: nearestAnchorName != null,
+        nearestAnchorName: nearestAnchorName,
+        clearAnchorName: nearestAnchorName == null,
+      ),
+    );
+    notifyListeners();
+    if (_initialized) unawaited(_publishLocalBeacon());
+  }
+
+  @override
+  void setNetworkMode(NetworkMode mode) {
+    _snapshot = _copySnapshot(
+      telemetry: _snapshot.telemetry.copyWith(networkMode: mode),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void injectOfficialAlert(String text, {bool spoofed = false}) {
+    unawaited(_injectOfficialAlertAsync(text, spoofed: spoofed));
+  }
+
+  Future<void> _injectOfficialAlertAsync(String text, {bool spoofed = false}) async {
+    if (_initialized && _transport is LoopbackSimTransport) {
+      await (_transport as LoopbackSimTransport).emitOfficialAlertPacket(
+        text: text,
+        spoofed: spoofed,
+      );
+      return;
+    }
+
+    if (spoofed) {
+      _router.packetsRateLimited++;
+      _snapshot = _copySnapshot(
+        telemetry: _snapshot.telemetry.copyWith(
+          packetsRateLimited: _router.packetsRateLimited,
+        ),
+      );
+      notifyListeners();
+      return;
+    }
+
+    await _appendUiMessage(
+      MeshMessage(
+        msgId: 'org-${WireCodec.bytesToHex(_crypto.randomBytes(4))}',
+        conversationId: 'channel:official',
+        type: PacketType.officialAlert,
+        priority: QoSPriority.highP1,
+        ttl: 10,
+        hopCount: 1,
+        senderId: 'org-bp-root',
+        senderName: 'Beach, Please! Official & SOS',
+        text: text,
+        timestamp: DateTime.now(),
+        verifiedEd25519: true,
+        encryptedE2EE: false,
+        hopTrace: const ['Organizer Key (Ed25519)', 'Gateway-Stage', 'Tu'],
+      ),
+    );
+  }
+
+  @override
+  void stepSimulation() {
+    if (_initialized && _transport is LoopbackSimTransport) {
+      unawaited((_transport as LoopbackSimTransport).emitBeaconWave());
+      return;
+    }
+    final now = DateTime.now();
+    final movedFriends = <FriendNode>[];
+    for (var i = 0; i < _snapshot.friends.length; i++) {
+      final f = _snapshot.friends[i];
+      if (f.isLostPhone || f.batteryPct <= 10) {
+        movedFriends.add(f);
+        continue;
+      }
+      final angle = i * 2.1 + now.second * 0.4;
+      movedFriends.add(
+        f.copyWith(
+          delta: clampGeoDelta4(
+            f.delta.dx + (math.cos(angle) * 3).round(),
+            f.delta.dy + (math.sin(angle) * 3).round(),
+          ),
+          lastSeenAt: now.subtract(Duration(seconds: (i + 1) * 2)),
+        ),
+      );
+    }
+    _snapshot = _copySnapshot(friends: movedFriends);
+    notifyListeners();
+  }
+
+  Future<void> _persistIdentity() async {
+    if (!_initialized) return;
+    await _store.saveIdentity(
+      StoredIdentity(
+        userId: _snapshot.me.id,
+        identitySeed: _myIdentitySeed,
+        signingPubKey: _myPubKey,
+        squadRootKey: _squadRootKey,
+        squadId: _snapshot.me.squadCode,
+        firstName: _snapshot.me.firstName,
+        lastName: _snapshot.me.lastName,
+        language: _snapshot.me.language,
+        ghostMode: _snapshot.me.ghostMode,
+        autoBatterySaver: _snapshot.me.autoBatterySaver,
+        notificationsEnabled: _snapshot.me.notificationsEnabled,
+        medicalCard: _snapshot.me.medicalCard,
+      ),
+    );
+  }
+
+  MeshSnapshot _copySnapshot({
+    LocalUserState? me,
+    List<FriendNode>? friends,
+    List<FestivalZone>? zones,
+    List<Conversation>? conversations,
+    List<MeshMessage>? messages,
+    AppNotification? activeBanner,
+    bool clearBanner = false,
+    List<AppNotification>? notifications,
+    ActiveMeeting? activeMeeting,
+    bool clearMeeting = false,
+    SosState? sos,
+    MeshTelemetry? telemetry,
+  }) {
+    return MeshSnapshot(
+      me: me ?? _snapshot.me,
+      friends: friends ?? _snapshot.friends,
+      zones: zones ?? _snapshot.zones,
+      conversations: conversations ?? _snapshot.conversations,
+      messages: messages ?? _snapshot.messages,
+      activeBanner:
+          clearBanner ? null : (activeBanner ?? _snapshot.activeBanner),
+      notifications: notifications ?? _snapshot.notifications,
+      activeMeeting:
+          clearMeeting ? null : (activeMeeting ?? _snapshot.activeMeeting),
+      sos: sos ?? _snapshot.sos,
+      telemetry: telemetry ?? _snapshot.telemetry,
+    );
+  }
+
+  MeshSnapshot _buildInitialSeedSnapshot() {
+    final now = DateTime.now();
+    final initialMessages = <MeshMessage>[
+      MeshMessage(
+        msgId: 'official-01',
+        conversationId: 'channel:official',
+        type: PacketType.officialAlert,
+        priority: QoSPriority.highP1,
+        ttl: 8,
+        hopCount: 2,
+        senderId: 'org-bp-root',
+        senderName: 'Beach, Please! Official & SOS',
+        text:
+            'Alertă meteo: rafale de vânt dinspre mare în următoarele 20 min. Evitați structurile înalte și urmați indicațiile echipelor de siguranță.',
+        timestamp: now.subtract(const Duration(minutes: 3)),
+        verifiedEd25519: true,
+        encryptedE2EE: false,
+        hopTrace: const ['Gateway-Main', 'Relay-7f02', 'Tu'],
+      ),
+      MeshMessage(
+        msgId: 'chat-01',
+        conversationId: 'group:squad-bp42',
+        type: PacketType.squadChat,
+        priority: QoSPriority.normalP2,
+        ttl: 5,
+        hopCount: 2,
+        senderId: 'f-alex',
+        senderName: 'Alex',
+        text: 'Suntem în fața turnului stânga, lângă luminile neon.',
+        timestamp: now.subtract(const Duration(seconds: 75)),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: const ['Alex', 'Relay-c812', 'Tu'],
+      ),
+      MeshMessage(
+        msgId: 'chat-02',
+        conversationId: 'group:squad-bp42',
+        type: PacketType.squadChat,
+        priority: QoSPriority.normalP2,
+        ttl: 5,
+        hopCount: 3,
+        senderId: 'f-mara',
+        senderName: 'Mara',
+        text: 'Nu veniți la Bar #1 (coadă ~26m). La Bar #4 merge în 3 minute.',
+        timestamp: now.subtract(const Duration(seconds: 35)),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: const ['Mara', 'Relay-11aa', 'Relay-7f02', 'Tu'],
+      ),
+      MeshMessage(
+        msgId: 'dm-alex-1',
+        conversationId: 'dm:f-alex',
+        type: PacketType.squadChat,
+        priority: QoSPriority.normalP2,
+        ttl: 5,
+        hopCount: 1,
+        senderId: 'f-alex',
+        senderName: 'Alex',
+        text: 'Îți țin loc lângă gard, dă-mi ping când vii!',
+        timestamp: now.subtract(const Duration(seconds: 48)),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: const ['Alex', 'Tu'],
+      ),
+      MeshMessage(
+        msgId: 'dm-mara-1',
+        conversationId: 'dm:f-mara',
+        type: PacketType.squadChat,
+        priority: QoSPriority.normalP2,
+        ttl: 5,
+        hopCount: 2,
+        senderId: 'me-local',
+        senderName: 'Tu',
+        text: 'Ia-mi și mie o apă dacă e liber la Bar #4 🙏',
+        timestamp: now.subtract(const Duration(seconds: 95)),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: const ['Tu', 'Mara'],
+      ),
+    ];
+
+    return MeshSnapshot(
+      me: const LocalUserState(
+        id: 'me-local',
+        firstName: 'Andrei',
+        lastName: 'Popescu',
+        delta: GeoDelta4(dx: -35, dy: -15),
+        headingDeg: 18,
+        ghostMode: false,
+        autoBatterySaver: true,
+        notificationsEnabled: true,
+        language: AppLanguage.ro,
+        flashSyncActive: false,
+        flashHue: 155,
+        squadCode: 'BP26-NEON-7C4D',
+        medicalCard: MedicalCard(
+          bloodType: 'A+',
+          allergies: 'Penicilină',
+          conditions: 'Astm ușor (inhalator în rucsac)',
+          emergencyContact: 'Alex (+40 722 000 112)',
+        ),
+      ),
+      friends: [
+        FriendNode(
+          id: 'f-alex',
+          name: 'Alex',
+          ephemeralIdHex: 'a94f12c0',
+          delta: const GeoDelta4(dx: -115, dy: -65),
+          batteryPct: 64,
+          lastSeenAt: now.subtract(const Duration(seconds: 4)),
+          hops: 2,
+          rssi: -71,
+          isLostPhone: false,
+          flashSyncActive: false,
+          flashHue: 155,
+          quickStatus: 'Față Main Stage — stânga',
+        ),
+        FriendNode(
+          id: 'f-mara',
+          name: 'Mara',
+          ephemeralIdHex: '3b81e704',
+          delta: const GeoDelta4(dx: 135, dy: 85),
+          batteryPct: 48,
+          lastSeenAt: now.subtract(const Duration(seconds: 11)),
+          hops: 3,
+          rssi: -82,
+          isLostPhone: false,
+          flashSyncActive: false,
+          flashHue: 155,
+          quickStatus: 'La Bar #4, e liber!',
+        ),
+        FriendNode(
+          id: 'f-vlad',
+          name: 'Vlad',
+          ephemeralIdHex: '7f02c9d1',
+          delta: const GeoDelta4(dx: 20, dy: 15),
+          batteryPct: 12,
+          lastSeenAt: now.subtract(const Duration(seconds: 28)),
+          hops: 1,
+          rssi: -63,
+          isLostPhone: false,
+          flashSyncActive: false,
+          flashHue: 155,
+          quickStatus: 'Baterie critică (12%)',
+          lastBreathNote: 'Lângă turnul de sunet',
+        ),
+      ],
+      zones: const [
+        FestivalZone(
+          id: 1,
+          name: 'Main Stage',
+          kind: ZoneKind.stage,
+          delta: GeoDelta4(dx: -135, dy: -75),
+          neighborDensity: 242,
+          estimatedWaitMin: 0,
+          hypeVotes: 184,
+          crowdedVotes: 61,
+          hasAnchorBeacon: true,
+        ),
+        FestivalZone(
+          id: 2,
+          name: 'Essence Stage',
+          kind: ZoneKind.stage,
+          delta: GeoDelta4(dx: -30, dy: 165),
+          neighborDensity: 138,
+          estimatedWaitMin: 0,
+          hypeVotes: 92,
+          crowdedVotes: 14,
+          hasAnchorBeacon: true,
+        ),
+        FestivalZone(
+          id: 3,
+          name: 'Bar Central #1',
+          kind: ZoneKind.bar,
+          delta: GeoDelta4(dx: 25, dy: 25),
+          neighborDensity: 175,
+          estimatedWaitMin: 26,
+          hypeVotes: 11,
+          crowdedVotes: 48,
+          hasAnchorBeacon: true,
+        ),
+        FestivalZone(
+          id: 4,
+          name: 'Bar Nord #4',
+          kind: ZoneKind.bar,
+          delta: GeoDelta4(dx: 145, dy: 95),
+          neighborDensity: 34,
+          estimatedWaitMin: 3,
+          hypeVotes: 29,
+          crowdedVotes: 4,
+          hasAnchorBeacon: true,
+        ),
+        FestivalZone(
+          id: 5,
+          name: 'Cort Prim Ajutor',
+          kind: ZoneKind.medical,
+          delta: GeoDelta4(dx: -175, dy: 55),
+          neighborDensity: 19,
+          estimatedWaitMin: 2,
+          hypeVotes: 0,
+          crowdedVotes: 0,
+          hasAnchorBeacon: true,
+        ),
+        FestivalZone(
+          id: 6,
+          name: 'Intrare / Lost & Found',
+          kind: ZoneKind.lostFound,
+          delta: GeoDelta4(dx: 220, dy: -35),
+          neighborDensity: 68,
+          estimatedWaitMin: 5,
+          hypeVotes: 4,
+          crowdedVotes: 9,
+          hasAnchorBeacon: true,
+        ),
+      ],
+      conversations: const [
+        Conversation(
+          id: 'channel:official',
+          kind: ConversationKind.channel,
+          title: 'Beach, Please! Official & SOS',
+          subtitle: 'Urgențe SOS & obiecte găsite · doar citire',
+          avatarText: 'BP',
+          verified: true,
+          readOnly: true,
+          unreadCount: 1,
+        ),
+        Conversation(
+          id: 'group:squad-bp42',
+          kind: ConversationKind.group,
+          title: 'Squad #BP42',
+          subtitle: 'Grup privat · Tu, Alex, Mara, Vlad',
+          avatarText: 'SQ',
+          unreadCount: 2,
+        ),
+        Conversation(
+          id: 'dm:f-alex',
+          kind: ConversationKind.dm,
+          title: 'Alex',
+          subtitle: 'DM · E2EE',
+          avatarText: 'AL',
+          unreadCount: 1,
+          friendId: 'f-alex',
+        ),
+        Conversation(
+          id: 'dm:f-mara',
+          kind: ConversationKind.dm,
+          title: 'Mara',
+          subtitle: 'DM · E2EE',
+          avatarText: 'MA',
+          unreadCount: 0,
+          friendId: 'f-mara',
+        ),
+        Conversation(
+          id: 'dm:f-vlad',
+          kind: ConversationKind.dm,
+          title: 'Vlad',
+          subtitle: 'Baterie scăzută (12%)',
+          avatarText: 'VL',
+          unreadCount: 0,
+          friendId: 'f-vlad',
+        ),
+      ],
+      messages: initialMessages,
+      notifications: [
+        AppNotification(
+          id: 'notif-init-1',
+          title: 'Beach, Please! Official & SOS',
+          body: 'Alertă meteo: rafale de vânt dinspre mare în 20 min.',
+          conversationId: 'channel:official',
+          isOfficial: true,
+          isSos: false,
+          createdAt: now.subtract(const Duration(minutes: 3)),
+          read: false,
+        ),
+        AppNotification(
+          id: 'notif-init-2',
+          title: 'Alex',
+          body: 'Îți țin loc lângă gard, dă-mi ping când vii!',
+          conversationId: 'dm:f-alex',
+          isOfficial: false,
+          isSos: false,
+          createdAt: now.subtract(const Duration(seconds: 48)),
+          read: false,
+        ),
+      ],
+      sos: const SosState(active: false),
+      telemetry: const MeshTelemetry(
+        batteryPct: 68,
+        isCharging: false,
+        relayRole: RelayRole.relay,
+        networkMode: NetworkMode.meshOffline,
+        activeBlePeers: 19,
+        seenCacheSize: 5,
+        packetsForwarded: 0,
+        packetsDeduped: 0,
+        packetsRateLimited: 0,
+        ephemeralIdHex: '5e29a1b8',
+        gnssSyncAccuracyMs: 24,
+        anchorCorrected: true,
+        nearestAnchorName: 'Main Stage Beacon',
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _flushTimer?.cancel();
+    _bannerTimer?.cancel();
+    for (final s in _subs) {
+      unawaited(s.cancel());
+    }
+    if (_initialized) {
+      _transport.dispose();
+      unawaited(_store.close());
+    }
+    super.dispose();
+  }
+}

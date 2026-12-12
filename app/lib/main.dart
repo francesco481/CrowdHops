@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'backend/local_mesh_service.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
 import 'services/mesh_service.dart';
-import 'services/mock_mesh_service.dart';
 import 'ui/screens/chat_screen.dart';
 import 'ui/screens/map_screen.dart';
 import 'ui/screens/radar_screen.dart';
@@ -37,7 +37,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   void initState() {
     super.initState();
     _ownsService = widget.service == null;
-    _service = widget.service ?? MockMeshService();
+    _service = widget.service ?? LocalMeshService();
   }
 
   @override
