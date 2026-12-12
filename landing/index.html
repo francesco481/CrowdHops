@@ -3,59 +3,58 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CrowdHops la festival</title>
-<meta name="claude:search" content="Pagina de prezentare CrowdHops, aplicația care îți arată prietenii la festival fără semnal. Are o mulțime interactivă văzută de sus, în care oprești telefoane și vezi cum se mută drumul semnalului, un radar de rotit, un afiș transformat în program, criptare reală în browser și o simulare pentru organizatori. Landing page, mesh, festival, noapte.">
+<title>CrowdHops la NIBIRU</title>
+<meta name="claude:search" content="Pagina de prezentare CrowdHops, aplicația care îți arată prietenii pe litoral, la NIBIRU, chiar și fără semnal. Are o mulțime interactivă văzută de sus, un cod QR de grup generat pe loc, un radar de rotit, un afiș transformat în program și o simulare pentru organizatori. Landing page alb, roz și violet, cu planete, mesh, festival.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap">
 <style>
-:root{color-scheme:dark;--night:#0d2620;--field:#163a2f;--field2:#1f4a3c;--hay:#f4eeca;--ink:#10241e;--flare:#ff5a3d;--soft:#b9cdbb;--r:14px}
+:root{color-scheme:light;--r:18px;--night:#140c22;--deep:#0a0612;--field:#2a1a4a;--field2:#4b2f86;--hay:#ffffff;--cream:#f7ede2;--shade:#ead6c2;--ink:#0c0a10;--flare:#ffa0d1;--fdark:#e57fb6;--blue:#a5dcff;--soft:#d3c8ea;--line:#7a63b0;--ground:#22143d;--path:#35205c;--on:#ffffff;--sig:#ffa0d1}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:64px;scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--night);color:var(--hay);font:17px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3,.big{font-family:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;font-weight:900;line-height:1;margin:0;text-wrap:balance}
-h1{font-size:clamp(44px,6.2vw,80px);line-height:1.05}
-h2{font-size:clamp(38px,5vw,64px);line-height:1.07}
-h3{font-size:27px;font-weight:800}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.55 "Inter Tight","Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-weight:700;line-height:1.1;letter-spacing:-.03em;margin:0;text-wrap:balance}
+h1,h2{text-transform:uppercase}
+h1{font-size:clamp(34px,4.5vw,60px);line-height:1.14}
+h2{font-size:clamp(30px,3.9vw,50px);line-height:1.14}
+h3{font-size:22px;letter-spacing:-.02em}
 p{margin:0;max-width:62ch}
 a{color:inherit}
 button,input{font:inherit;color:inherit}
-:focus-visible{outline:3px solid var(--flare);outline-offset:3px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#tu:focus-visible,.scr :focus-visible,.plan :focus-visible,#organizatori :focus-visible{outline-color:var(--blue)}
 .band{padding:clamp(56px,8vw,112px) max(5vw,16px)}
 .in{max-width:1240px;margin:auto}
-.hay{background:var(--hay);color:var(--ink)}
-.hay :focus-visible{outline-color:#c2321a}
-.flare{background:var(--flare);color:var(--ink)}
-.flare :focus-visible{outline-color:var(--ink)}
+.hay{background:var(--cream)}
+.flare{background:var(--flare)}
 .lead{font-size:19px;margin-top:18px}
 .note{font-size:14px;opacity:.82;margin-top:14px}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 20px;border:2px solid transparent;border-radius:99px;background:var(--flare);color:var(--ink);font-weight:700;cursor:pointer;text-decoration:none;line-height:1.2}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 20px;border:1px solid var(--ink);border-radius:99px;background:var(--flare);color:var(--ink);font-weight:600;cursor:pointer;text-decoration:none;line-height:1.2}
 .btn.alt{background:transparent;border-color:currentColor;color:inherit}
 .btn:active{transform:translateY(1px)}
 .row{display:flex;flex-wrap:wrap;gap:10px}
 
 /* Bara de sus: fiecare secțiune e un telefon, semnalul sare la cea curentă */
-header{position:sticky;top:0;z-index:20;background:var(--night);padding:0 max(5vw,16px)}
+header{position:sticky;top:0;z-index:20;background:#fff;padding:0 max(5vw,16px)}
 header .in{display:flex;align-items:center;justify-content:space-between;height:58px;gap:18px}
-.logo{font:900 27px/1 "Big Shoulders Display","Arial Narrow",sans-serif;text-decoration:none;display:flex;gap:9px;align-items:center}
+.logo{font:800 22px/1 "Inter Tight","Helvetica Neue",Arial,sans-serif;text-decoration:none;display:flex;gap:9px;align-items:center}
 nav{display:flex;gap:4px}
-nav a{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 11px;text-decoration:none;font-size:15px;font-weight:600;color:var(--soft)}
+nav a{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 11px;text-decoration:none;font-size:15px;font-weight:600;color:#5c5666}
 nav i{width:9px;height:14px;border-radius:3px;border:2px solid currentColor;transition:background .2s,transform .3s}
-nav a.on{color:var(--hay)}
-nav a.on i{background:var(--flare);border-color:var(--flare);transform:translateY(-3px)}
+nav a.on{color:var(--ink)}
+nav a.on i{background:var(--flare);border-color:var(--ink);transform:translateY(-3px)}
 @media(max-width:760px){nav a span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}nav a{padding:0 13px}nav i{width:12px;height:19px}}
 
 /* Hero */
-#camp{position:relative;background:var(--field);min-height:min(calc(100svh - 58px),860px);display:flex;flex-direction:column;justify-content:space-between;padding:clamp(28px,4vw,52px) max(5vw,16px) clamp(20px,3vw,36px);overflow:hidden;isolation:isolate}
+#camp{position:relative;background:var(--ground);margin:0 clamp(8px,1.2vw,18px);border-radius:32px;min-height:min(calc(100svh - 74px),860px);display:flex;flex-direction:column;justify-content:space-between;padding:clamp(28px,4vw,52px) clamp(14px,4vw,56px) clamp(14px,3vw,36px);overflow:hidden;isolation:isolate}
 #camp canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1;cursor:pointer}
-#copy{width:min(560px,100%);pointer-events:none}
-#copy p{font-size:19px;margin-top:16px;max-width:44ch}
+#copy{color:var(--on);width:min(560px,100%);pointer-events:none}
 #gol{flex:1;min-height:60px;pointer-events:none}
-#card{width:min(400px,100%);background:var(--night);border-radius:20px;padding:16px 18px 18px;box-shadow:-6px 8px 0 #0a1d18}
+#card{width:min(400px,100%);background:#fff;border-radius:26px;padding:18px 20px 20px}
 #card .top{display:flex;align-items:center;gap:14px}
 #card svg{width:52px;height:52px;flex:none}
-#card .big{font-size:34px}
-#stare{font-size:15px;color:var(--soft);margin:10px 0 14px;min-height:3.1em}
+#card .big{font-size:28px}
+#stare{font-size:15px;color:#4d4657;margin:10px 0 14px;min-height:3.1em}
 #card .btn{font-size:15px;padding:8px 15px;min-height:44px}
 #tu{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;border:0;border-radius:50%;background:none;cursor:grab;touch-action:none;padding:0}
 #tu:active{cursor:grabbing}
@@ -66,61 +65,71 @@ nav a.on i{background:var(--flare);border-color:var(--flare);transform:translate
 @media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
 #pasi{list-style:none;margin:32px 0 0;padding:0;display:grid;gap:6px}
 #pasi li{padding:14px 18px;border-radius:var(--r);transition:background .25s}
-#pasi li.on{background:var(--flare)}
+#pasi li{border:1px solid transparent}#pasi li.on{background:var(--blue);border-color:var(--ink)}
 #pasi p{font-size:16px;margin-top:4px}
-.phone{width:min(360px,100%);margin:auto;background:#0a1d18;border-radius:46px;padding:12px;box-shadow:-12px 16px 0 #d9d19f;color:var(--hay)}
+.phone{width:min(360px,100%);margin:auto;background:var(--deep);border-radius:46px;padding:12px;box-shadow:-12px 16px 0 var(--shade);color:var(--hay)}
 .scr{background:var(--night);border-radius:35px;padding:22px 18px 20px;text-align:center}
 #dial{display:block;width:100%;touch-action:pan-y;cursor:grab;user-select:none}
-#dist{font-size:64px;font-variant-numeric:tabular-nums}
+#dist{font-size:54px;font-variant-numeric:tabular-nums}
 #sub{font-size:15px;color:var(--soft);min-height:1.6em}
 #merg{width:100%;margin-top:12px;touch-action:none;user-select:none;-webkit-user-select:none}
 input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;background:none;margin:0;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:9px;background:var(--trk,#3d6656)}
-input[type=range]::-moz-range-track{height:6px;border-radius:9px;background:var(--trk,#3d6656)}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:9px;background:var(--trk,var(--line))}
+input[type=range]::-moz-range-track{height:6px;border-radius:9px;background:var(--trk,var(--line))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;border-radius:50%;background:var(--flare);border:0}
 input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:var(--flare);border:0}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
+/* Grup și cod QR */
+.fld{margin:28px 0 16px;max-width:400px}.fld label{font-weight:600}
+input[type=text]{width:100%;min-height:50px;border-radius:12px;border:1px solid var(--ink);background:#fff;padding:8px 16px;font-size:18px;margin-top:6px}
+#qs{margin-top:18px;min-height:3.1em;font-weight:600}
+#masa{position:relative;height:540px;width:min(480px,100%);margin:auto}
+#qp{position:absolute;left:0;top:0;width:min(300px,78%);margin:0;box-shadow:-12px 16px 0 var(--blue)}
+#qp .scr{background:#fbe3f0;color:var(--ink);padding:26px 16px 20px;min-height:490px;display:flex;flex-direction:column;gap:16px}
+#qn{font-size:24px;overflow-wrap:anywhere;min-height:1em}
+#qr{background:#fff;border-radius:16px;padding:6px}#qr svg{display:block;width:100%}
+#qm{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#qm b{background:var(--night);color:var(--hay);border-radius:99px;padding:5px 14px;font-size:16px;font-weight:600}
+#qm b:first-child{background:var(--flare);color:var(--ink)}
+#qm b.nou{animation:pop .45s cubic-bezier(.3,1.6,.5,1)}@keyframes pop{from{transform:scale(0)}}
+#cam{position:absolute;right:0;bottom:0;width:190px;height:310px;border:9px solid var(--ink);border-radius:34px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;flex-direction:column;overflow:hidden;background:rgba(255,160,209,.18);rotate:5deg;transition:translate .45s,rotate .3s,opacity .3s}
+#cam.drag{cursor:grabbing;transition:rotate .3s;rotate:0deg}#cam.scan{rotate:0deg}#cam.gata{opacity:0;pointer-events:none}
+#cl{background:var(--flare);color:var(--ink);font-weight:700;text-align:center;padding:9px 6px 5px;font-size:16px}
+#vf{flex:1;margin:22px 16px;position:relative;overflow:hidden;border-radius:14px;--c:#e0218a;background:linear-gradient(var(--c),var(--c)) 0 0/30px 5px,linear-gradient(var(--c),var(--c)) 0 0/5px 30px,linear-gradient(var(--c),var(--c)) 100% 0/30px 5px,linear-gradient(var(--c),var(--c)) 100% 0/5px 30px,linear-gradient(var(--c),var(--c)) 0 100%/30px 5px,linear-gradient(var(--c),var(--c)) 0 100%/5px 30px,linear-gradient(var(--c),var(--c)) 100% 100%/30px 5px,linear-gradient(var(--c),var(--c)) 100% 100%/5px 30px;background-repeat:no-repeat}
+#vf i{position:absolute;left:0;right:0;top:0;height:5px;background:#e0218a;opacity:0}
+.scan #vf i{opacity:1;animation:scan .8s ease-in-out}@keyframes scan{from{top:0}50%{top:calc(100% - 5px)}to{top:0}}
+@media(prefers-reduced-motion:reduce){#qm b.nou,.scan #vf i{animation:none}}
+
 /* Afiș și program */
 .ai{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,72px);align-items:start;margin-top:40px}
 @media(max-width:820px){.ai{grid-template-columns:minmax(0,1fr)}}
-#afis{position:relative;background:var(--field);color:var(--hay);padding:30px 22px 24px;text-align:center;overflow:hidden;transform:rotate(-1.5deg);box-shadow:-10px 14px 0 #d63f25}
+#afis{position:relative;background:var(--field);color:var(--hay);padding:30px 22px 24px;text-align:center;overflow:hidden;transform:rotate(-1.5deg);box-shadow:-10px 14px 0 var(--fdark)}
 #afis svg{display:block;width:calc(100% + 44px);margin:-30px -22px 14px}
-#afis .big{font-size:clamp(40px,5vw,58px)}
+#afis .big{font-size:clamp(30px,3.6vw,44px);text-transform:uppercase}
 #afis ul{list-style:none;margin:16px 0 0;padding:0}
-#afis li{font:800 clamp(23px,2.6vw,31px)/1.12 "Big Shoulders Display","Arial Narrow",sans-serif;padding:3px 0;transition:color .2s}
-#afis li small{display:block;font:500 14px/1.4 Figtree,sans-serif;color:var(--soft)}
+#afis li{font:700 clamp(19px,2vw,25px)/1.2 "Inter Tight","Helvetica Neue",Arial,sans-serif;text-transform:uppercase;letter-spacing:-.02em;padding:3px 0;transition:color .2s}
+#afis li small{display:block;font:500 14px/1.4 "Inter Tight",sans-serif;text-transform:none;letter-spacing:0;color:var(--soft)}
 #afis li.hit{color:var(--flare)}
 #scan{position:absolute;left:0;right:0;top:0;height:5px;background:var(--flare);opacity:0}
-.plan{background:var(--ink);color:var(--hay);border-radius:22px;padding:20px clamp(12px,2vw,24px) 22px}
+.plan{background:var(--night);color:var(--hay);border-radius:22px;padding:20px clamp(12px,2vw,24px) 22px}
 .lanes{display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;font-weight:700;font-size:15px;padding-bottom:10px}
 #grid{position:relative;height:560px}
 @media(max-width:820px){#grid{height:430px}}
-#grid .h{position:absolute;left:0;right:0;border-top:1px solid #2d4d41;font-size:13px;color:var(--soft);line-height:1;padding-top:5px;pointer-events:none}
-#grid button{position:absolute;border:2px solid #3d6656;background:var(--field);border-radius:12px;padding:8px 10px;text-align:left;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;line-height:1.15;font-weight:700;font-size:15px;transition:opacity .3s,background .2s,color .2s}
-#grid button.win{background:var(--hay);color:var(--ink);border-color:var(--hay)}
+#grid .h{position:absolute;left:0;right:0;border-top:1px solid var(--line);font-size:13px;color:var(--soft);line-height:1;padding-top:5px;pointer-events:none}
+#grid button{position:absolute;border:2px solid var(--line);background:var(--field);border-radius:12px;padding:8px 10px;text-align:left;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;line-height:1.15;font-weight:700;font-size:15px;transition:opacity .3s,background .2s,color .2s}
+#grid button.win{background:var(--blue);color:var(--ink);border-color:var(--blue)}
+#grid button.win .v b:not(.eu){background:var(--night)}
 #grid button.wait{opacity:.12}
 #grid .v{display:flex;flex-wrap:wrap;gap:4px;font-size:13px;font-weight:600}
-#grid .v b{border-radius:99px;padding:1px 8px;background:#3d6656;color:var(--hay);font-weight:600}
+#grid .v b{border-radius:99px;padding:1px 8px;background:var(--line);color:var(--hay);font-weight:600}
 #grid .v b.eu{background:var(--flare);color:var(--ink)}
 #grid svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #rez{margin-top:16px;min-height:3.1em}
 
-/* Criptare */
-.cr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);gap:18px;margin-top:40px;align-items:stretch}
-@media(max-width:900px){.cr{grid-template-columns:minmax(0,1fr)}}
-.cr>div{background:var(--field);border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:12px}
-.cr>div:nth-child(2){background:#081813}
-.cr label{font-weight:600;font-size:15px}
-.cr input[type=text]{width:100%;min-height:48px;border-radius:12px;border:2px solid #3d6656;background:var(--night);padding:8px 14px;font-size:17px;margin-top:6px}
-#blob{font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;margin:0;white-space:pre-wrap;flex:1;min-height:12em;color:#9fc0aa}
-#blob b{color:var(--hay);font-weight:400}
-#ana .big{font-size:42px;overflow-wrap:anywhere}
-.cr .btn{margin-top:auto}
-#incerc{font-size:15px;min-height:3.1em;color:var(--hay)}
-
 /* Organizatori */
-#sim{display:block;width:100%;height:clamp(340px,42vw,520px);border-radius:22px;background:var(--night);cursor:crosshair;margin-top:36px}
+#organizatori{background:var(--night);color:#fff;margin:clamp(8px,1.2vw,18px);border-radius:32px;padding-inline:clamp(14px,4vw,64px)}
+#sim{display:block;width:100%;height:clamp(340px,42vw,520px);border-radius:22px;background:var(--deep);cursor:crosshair;margin-top:36px}
 .ctl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 36px;margin-top:16px;align-items:end}
 @media(max-width:760px){.ctl{grid-template-columns:minmax(0,1fr)}}
 .ctl label{font-weight:600;display:block}
@@ -128,45 +137,44 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .ctl .chk{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer}
 .chk input{width:24px;height:24px;accent-color:var(--flare);flex:none}
 .res{display:flex;flex-wrap:wrap;align-items:center;gap:8px 26px;margin-top:24px}
-#pct{font-size:clamp(72px,10vw,128px);color:var(--flare);min-width:2.1em;font-variant-numeric:tabular-nums}
+#pct{font-size:clamp(60px,8vw,104px);color:var(--flare);min-width:2.1em;font-variant-numeric:tabular-nums}
 .res p{flex:1 1 280px;font-size:19px}
 .tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px 48px;margin-top:56px}
 .tri p{margin-top:8px}
 @media(max-width:760px){.tri{grid-template-columns:minmax(0,1fr)}}
-#cifre .tri .big{font-size:72px}
+#cifre .tri .big{font-size:60px}
 
 /* Întrebări, subsol */
-details{border-bottom:2px solid var(--ink)}
-summary{cursor:pointer;font:800 27px/1.15 "Big Shoulders Display","Arial Narrow",sans-serif;padding:18px 40px 18px 0;list-style:none;position:relative}
+details{border-bottom:1px solid var(--ink)}
+summary{cursor:pointer;font:600 21px/1.25 "Inter Tight","Helvetica Neue",Arial,sans-serif;padding:18px 40px 18px 0;list-style:none;position:relative}
 summary::-webkit-details-marker{display:none}
-summary::after{content:"";position:absolute;right:6px;top:26px;width:11px;height:11px;border:solid var(--ink);border-width:0 3px 3px 0;transform:rotate(45deg);transition:transform .2s}
+summary::after{content:"";position:absolute;right:6px;top:26px;width:11px;height:11px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
 [open]>summary::after{transform:rotate(225deg)}
 details p{padding:0 0 22px}
-footer{background:var(--night);padding:44px max(5vw,16px)}
+footer{background:#fff;border-top:1px solid #ddd6e2;padding:44px max(5vw,16px)}
 footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;align-items:center}
-footer p{font-size:15px;color:var(--soft)}
+footer p{font-size:15px;color:#5c5666}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
 <header><div class="in">
-  <a class="logo" href="#camp"><svg width="44" height="24" viewBox="0 0 44 24" aria-hidden="true"><path d="M5 19Q13 1 22 19Q31 1 39 19" fill="none" stroke="#ff5a3d" stroke-width="3"/><g fill="#f4eeca"><circle cx="5" cy="19" r="4.5"/><circle cx="22" cy="19" r="4.5"/><circle cx="39" cy="19" r="4.5"/></g></svg>CrowdHops</a>
+  <a class="logo" href="#camp"><svg width="44" height="24" viewBox="0 0 44 24" aria-hidden="true"><path d="M5 19Q13 1 22 19Q31 1 39 19" fill="none" stroke="var(--flare)" stroke-width="3"/><g fill="var(--ink)"><circle cx="5" cy="19" r="4.5"/><circle cx="22" cy="19" r="4.5"/><circle cx="39" cy="19" r="4.5"/></g></svg>CrowdHops</a>
   <nav aria-label="Secțiuni">
-    <a href="#camp"><i></i><span>Câmpul</span></a><a href="#radar"><i></i><span>Radarul</span></a><a href="#program"><i></i><span>Programul</span></a><a href="#cheia"><i></i><span>Criptarea</span></a><a href="#organizatori"><i></i><span>Organizatori</span></a>
+    <a href="#camp"><i></i><span>Mulțimea</span></a><a href="#grup"><i></i><span>Gașca</span></a><a href="#radar"><i></i><span>Radarul</span></a><a href="#program"><i></i><span>Programul</span></a><a href="#organizatori"><i></i><span>Organizatori</span></a>
   </nav>
 </div></header>
 
 <main>
 <section id="camp" data-s>
-  <canvas id="hc" role="img" aria-label="Mulțime la festival văzută de sus. Poziția Anei sare din telefon în telefon până la tine."></canvas>
+  <canvas id="hc" role="img" aria-label="Mulțimea din fața Arenei, văzută de sus. Poziția Anei sare din telefon în telefon până la tine."></canvas>
   <div id="copy">
-    <h1>Îți găsești prietenii la festival chiar și fără semnal</h1>
-    <p>Poziția Anei ajunge la tine prin telefoanele oamenilor dintre voi. Ei o duc mai departe, dar nu o pot citi.</p>
+    <h1>Îți găsești gașca la <span class="loc">NIBIRU</span> chiar și fără semnal</h1>
   </div>
   <div id="gol"></div>
   <div id="card">
     <div class="top">
-      <svg viewBox="-26 -26 52 52" aria-hidden="true"><circle r="25" fill="#1f4a3c"/><path id="sag" d="M0-16L11 12L0 6L-11 12Z" fill="#ff5a3d"/></svg>
+      <svg viewBox="-26 -26 52 52" aria-hidden="true"><circle r="25" fill="var(--night)"/><path id="sag" d="M0-16L11 12L0 6L-11 12Z" fill="var(--flare)"/></svg>
       <div><div class="big">Ana, <span id="hd">0</span> m</div><div id="hv">acum 0 s</div></div>
     </div>
     <p id="stare" aria-live="polite"></p>
@@ -175,12 +183,26 @@ footer p{font-size:15px;color:var(--soft)}
   <button id="tu" aria-label="Tu. Trage sau folosește săgețile ca să te muți prin mulțime"></button>
 </section>
 
+<section class="band" id="grup" data-s><div class="in two">
+  <div>
+    <h2>Un cod QR și gașca e completă</h2>
+    <p class="lead">Faceți grupul acasă sau la intrarea pe Promenadă, fără conturi și fără numere de telefon. Trage telefonul peste cod ca să îl scanezi.</p>
+    <div class="fld"><label for="gn">Numele grupului</label><input type="text" id="gn" maxlength="24" value="Gașca de la Costinești" autocomplete="off"></div>
+    <div class="row"><button class="btn" id="qscan">Scanează pentru Ana</button><button class="btn alt" id="qnou">Grup nou</button></div>
+    <p id="qs" aria-live="polite"></p>
+    <p class="note">Codul e generat pe loc și conține cheia grupului. Arată-l doar prietenilor.</p>
+  </div>
+  <div id="masa">
+    <div class="phone" id="qp"><div class="scr"><div class="big" id="qn"></div><div id="qr"></div><div id="qm"></div></div></div>
+    <div id="cam" aria-hidden="true"><div id="vf"><i></i></div><span id="cl"></span></div>
+  </div>
+</div></section>
+
 <section class="band hay" id="radar" data-s><div class="in two">
   <div>
-    <h2>Te întorci spre ea și mergi</h2>
-    <p class="lead">Încearcă: rotește telefonul până când săgeata arată spre Ana, apoi ține apăsat pe „Mergi”.</p>
+    <h2>Ai pierdut-o pe Ana? Mergi după săgeată</h2>
+    <p class="lead">E undeva între Arenă și Promenadă. Rotește telefonul până când săgeata arată spre ea, apoi ține apăsat pe „Mergi”.</p>
     <ol id="pasi">
-      <li><h3>Intrați în grup</h3><p>Unul arată un cod QR, ceilalți îl scanează. Codul conține cheia grupului, deci nu aveți nevoie de conturi sau numere de telefon.</p></li>
       <li><h3>Urmezi radarul</h3><p>Vezi direcția, distanța și cât de veche e poziția fiecărui prieten.</p></li>
       <li><h3>Găsești ultimii metri</h3><p>Când sunteți aproape, două iPhone-uri compatibile măsoară distanța direct, prin UWB.</p></li>
     </ol>
@@ -196,83 +218,70 @@ footer p{font-size:15px;color:var(--soft)}
 </div></section>
 
 <section class="band flare" id="program" data-s><div class="in">
-  <h2>Din afiș iese planul grupului</h2>
-  <p class="lead">Acasă, cu internet, AI-ul citește afișul și harta. La festival, programul e deja pe telefon. Alege ce vrei să vezi și planul se schimbă.</p>
+  <h2>Din afiș iese planul serii</h2>
+  <p class="lead">Acasă, cu internet, AI-ul citește afișul și harta stațiunii. La mare, programul e deja pe telefon. Alege ce vrei să vezi și planul găștii se schimbă.</p>
   <div class="ai">
     <div>
       <div id="afis">
-        <svg viewBox="0 0 400 170" aria-hidden="true"><rect width="400" height="170" fill="#0d2620"/><circle cx="298" cy="62" r="34" fill="#f4eeca"/><circle cx="285" cy="54" r="34" fill="#0d2620"/><path d="M0 126Q90 74 190 116T400 96V170H0Z" fill="#1f4a3c"/><path d="M64 122L104 62L144 122Z" fill="#ff5a3d"/><path d="M104 62L144 122H112Z" fill="#c63c22"/><path d="M98 122L104 92L111 122Z" fill="#0d2620"/><path d="M104 62V48L118 53L104 58" fill="#f4eeca" stroke="#f4eeca" stroke-width="2"/><path d="M0 150Q120 116 240 144T400 134V170H0Z" fill="#163a2f"/></svg>
-        <div class="big">Fân și Stele</div>
+        <svg viewBox="0 0 400 170" aria-hidden="true"><defs><linearGradient id="cer" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#ff9c8a"/><stop offset="1" stop-color="#7a3fa8"/></linearGradient><linearGradient id="pla" x1="1" y1="0" x2="0" y2="1"><stop stop-color="#ffd0e8"/><stop offset="1" stop-color="#c24b9c"/></linearGradient></defs><rect width="400" height="170" fill="url(#cer)"/><path d="M122 92A92 24 -14 0 1 278 52" fill="none" stroke="#fff" stroke-width="6"/><circle cx="200" cy="72" r="50" fill="url(#pla)"/><path d="M152 60Q200 84 247 54M154 92Q204 108 246 86" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="7"/><path d="M122 92A92 24 -14 0 0 278 52" fill="none" stroke="#fff" stroke-width="6"/><rect y="124" width="400" height="46" fill="#3d2374"/><g fill="#ffc9b8"><rect x="150" y="131" width="100" height="4" rx="2"/><rect x="168" y="140" width="64" height="4" rx="2"/><rect x="184" y="149" width="30" height="4" rx="2"/></g><path d="M0 160Q120 140 240 158T400 150V170H0Z" fill="var(--field)"/></svg>
+        <div class="big">Noapte pe Promenadă</div>
         <ul id="artisti"></ul>
         <div id="scan"></div>
       </div>
-      <p class="note" style="margin-top:28px">Festival și artiști inventați. Aici citirea afișului e doar animată.</p>
+      <p class="note" style="margin-top:28px">Program inventat, doar ca exemplu. Nu e un eveniment anunțat, iar citirea afișului e doar animată.</p>
       <button class="btn alt" id="citeste" style="margin-top:12px">Citește afișul din nou</button>
     </div>
     <div class="plan">
-      <div class="lanes"><span></span><span>Scena Mare</span><span>Livada</span></div>
+      <div class="lanes"><span></span><span>Arena</span><span>Center Stage</span></div>
       <div id="grid"></div>
       <p id="rez" aria-live="polite"></p>
     </div>
   </div>
 </div></section>
 
-<section class="band" id="cheia" data-s><div class="in">
-  <h2>Străinul duce mesajul, dar nu îl poate citi</h2>
-  <p class="lead">Scrie un nume. Browserul tău îl criptează chiar acum cu AES-256-GCM, în formatul folosit de aplicație.</p>
-  <div class="cr">
-    <div><h3>Telefonul tău</h3>
-      <div><label for="nume">Numele tău</label><input type="text" id="nume" maxlength="20" value="Andrei" autocomplete="off"></div>
-      <p id="trimis"></p>
-      <button class="btn" id="trimite">Trimite poziția din nou</button></div>
-    <div><h3>Telefonul unui străin</h3><pre id="blob"></pre>
-      <p id="incerc" aria-live="polite">Fiecare trimitere arată altfel, chiar dacă poziția e aceeași.</p>
-      <button class="btn alt" id="sparge">Deschide fără cheie</button></div>
-    <div id="ana"><h3>Telefonul Anei</h3><div class="big" id="dn"></div><p id="dp"></p>
-      <p class="note" style="margin-top:auto">Ana are cheia din codul QR. Cheia nu trece prin rețea.</p></div>
-  </div>
-</div></section>
-
 <section class="band hay" id="cifre" hidden><div class="in"><h2>Măsurat pe telefoane reale</h2><div class="tri" id="teste"></div></div></section>
 
-<section class="band" id="organizatori" data-s style="background:var(--field)"><div class="in">
-  <h2>Câți oameni trebuie să aibă aplicația?</h2>
-  <p class="lead">Atinge oriunde pe câmp ca să trimiți un semnal de acolo. Apoi schimbă câți oameni au aplicația.</p>
+<section class="band" id="organizatori" data-s><div class="in">
+  <h2>Câți vizitatori trebuie să aibă aplicația?</h2>
+  <p class="lead"><span id="viz">NIBIRU a avut în medie 42.000 de vizitatori pe zi în 2026, după datele organizatorului. </span>Atinge harta ca să trimiți un semnal prin mulțime, apoi schimbă câți oameni au aplicația.</p>
   <canvas id="sim" role="img" aria-label="Simulare: semnalul se răspândește între telefoanele din mulțime"></canvas>
   <div class="ctl">
-    <div><label for="pa">Oameni cu aplicația: <output id="pao"></output></label><input type="range" id="pa" min="2" max="40" value="14"></div>
+    <div><label for="pa">Vizitatori cu aplicația: <output id="pao"></output></label><input type="range" id="pa" min="2" max="40" value="14"></div>
     <div><label for="ra">Raza Bluetooth: <output id="rao"></output></label><input type="range" id="ra" min="10" max="30" value="15"></div>
     <label class="chk" for="nf"><input type="checkbox" id="nf">Adaugă noduri fixe, legate între ele</label>
   </div>
   <div class="res"><div class="big" id="pct">0%</div><p id="pt" aria-live="polite"></p></div>
   <p class="note">Model simplificat, cu 4 oameni la 100 m² și poziții aleatorii. Nu e o măsurătoare pe telefoane.</p>
   <div class="tri">
-    <div><h3>Aplicația vine cu biletul</h3><p>Rețeaua are nevoie de destui oameni. Organizatorul îi poate aduce, trimițând aplicația și pachetul festivalului odată cu biletul.</p></div>
-    <div><h3>Pasul următor: noduri fixe</h3><p>Câteva puncte puse de organizator la scene, baruri și porți leagă zonele în care sunt prea puține telefoane.</p></div>
-    <div><h3>Pasul următor: anunțuri</h3><p>Schimbările de program pot circula pe același drum, semnate de organizator, ca nimeni să nu le poată falsifica.</p></div>
+    <div><h3>Poate fi o funcție în aplicația <span class="loc">NIBIRU</span></h3><p>Rețeaua are nevoie de destui oameni. Stațiunea are deja o aplicație pe iOS și Android, așa că vizitatorii nu ar mai instala nimic separat.</p></div>
+    <div><h3>Pasul următor: noduri fixe</h3><p>Câteva puncte la Arenă, la Berărie, pe Promenadă și la porți leagă zonele în care sunt prea puține telefoane.</p></div>
+    <div><h3>Pasul următor: anunțuri</h3><p>Când se schimbă ora unui concert, vestea poate circula pe același drum, semnată de organizator, ca nimeni să nu o poată falsifica.</p></div>
   </div>
   <p id="contact" hidden style="margin-top:44px"><a class="btn"></a></p>
 </div></section>
 
-<section class="band hay"><div class="in two" style="align-items:start">
+<section class="band"><div class="in two" style="align-items:start">
   <h2>Ce poate și ce nu poate încă</h2>
   <div>
-    <details open><summary>Merge complet fără internet?</summary><p>La festival, da. Înainte, instalezi aplicația și o deschizi o dată cu internet. Tot atunci se descarcă și programul.</p></details>
+    <details open><summary>Merge complet fără internet?</summary><p>La fața locului, da. Înainte, instalezi aplicația și o deschizi o dată cu internet. Tot atunci se descarcă și programul.</p></details>
     <details><summary>Pe ce telefoane?</summary><p>Deocamdată pe iPhone. Găsirea precisă cere un model cu cip UWB.</p></details>
     <details><summary>Merge cu telefonul în buzunar?</summary><p>Nu ne bazăm pe asta. iOS poate opri sincronizarea în fundal, așa că demo-ul ține aplicația deschisă.</p></details>
-    <details><summary>Cine îmi vede poziția?</summary><p>Doar cine are cheia grupului. Codul QR conține cheia, deci nu lăsa un străin să îl fotografieze.</p></details>
+    <details><summary>Cine îmi vede poziția?</summary><p>Doar cine are cheia grupului. Pozițiile sunt criptate, iar telefoanele care le duc mai departe nu le pot citi. Codul QR conține cheia, deci nu lăsa un străin să îl fotografieze.</p></details>
     <details><summary>Ce se întâmplă când nu mai există drum?</summary><p>Ultima poziție rămâne pe ecran, împreună cu vechimea ei. După 30 de minute, prietenul apare ca pierdut.</p></details>
     <details><summary>Ce ați construit voi?</summary><p>Ditto mută datele între telefoane. Grupurile, criptarea, radarul și partea de AI sunt făcute de noi.</p></details>
-    <details><summary>E un serviciu de urgență?</summary><p>Nu. Într-o urgență, suni la 112 sau mergi la echipa medicală a festivalului.</p></details>
+    <details><summary>E un serviciu de urgență?</summary><p>Nu. Într-o urgență, suni la 112 sau mergi la echipa medicală de la fața locului.</p></details>
+    <details id="oficial"><summary>E un produs oficial <span class="loc">NIBIRU</span>?</summary><p>Nu. E un proiect independent, făcut la hackathonul HackStage, pentru un loc ca acesta.</p></details>
   </div>
 </div></section>
 </main>
-<footer><div class="in"><a class="logo" href="#camp">CrowdHops</a><p>Proiect de hackathon, HackStage, decembrie 2026</p></div></footer>
+<footer><div class="in"><a class="logo" href="#camp">CrowdHops</a><p>Proiect independent, făcut la HackStage, București, 12–13 decembrie 2026</p></div></footer>
 
+<script src="qrcode.js"></script>
 <script>
 {
 /* ---------- De completat de echipă ---------- */
 const CONTACT = '';            // adresa de e-mail pentru organizatori; gol = butonul nu apare
+const NUME_REALE = true;       // false = fără numele NIBIRU și fără artiști reali (art. 9.1 din regulament cere permisiune)
 const TESTE = [                // secțiunea cu cifre apare doar după ce completați `val`, din docs/TESTE.md
   {val:'', text:'actualizări ajunse între două telefoane, offline (T2)'},
   {val:'', text:'până ajunge o poziție prin releu, A→B→C (T5)'},
@@ -280,9 +289,14 @@ const TESTE = [                // secțiunea cu cifre apare doar după ce comple
 ];
 /* -------------------------------------------- */
 
+let SHIRT=[];
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-const HAY='#f4eeca', FL='#ff5a3d', NIGHT='#0d2620', FIELD='#163a2f';
+let HAY,FL,NIGHT,P={};
+const rgb = h => [1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const al = (h,a) => `rgba(${rgb(h)},${a})`;
+const mix = (a,b,t) => {const x=rgb(a),y=rgb(b);return '#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('')};
+function pal(){const c=getComputedStyle(document.documentElement);for(const k of['night','deep','field','field2','hay','ink','flare','fdark','soft','line','ground','path','on','sig'])P[k]=c.getPropertyValue('--'+k).trim();HAY=P.hay;FL=P.flare;NIGHT=P.night;SHIRT=SH.map(h=>mix(h,P.ground,.28))}
 const rng = s => () => (s=(s*1664525+1013904223)>>>0)/4294967296;
 const hyp = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
 const fit = (c,w,h) => {const d=Math.min(devicePixelRatio||1,2);c.width=w*d;c.height=h*d;const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);return g};
@@ -293,13 +307,15 @@ const vio = new IntersectionObserver(es=>es.forEach(e=>visible[e.isIntersecting?
 
 /* ===== Hero: mulțimea ===== */
 const hc=$('hc'), camp=$('camp'), tu=$('tu');
-const SHIRT=['#7d4a3a','#3f6f6a','#8a7a42','#4d5f86','#6d7f5a','#94624f','#35584b','#7a6f8c'], HAIR=['#22160f','#3a2417','#5b3b1f','#171717','#8a6a3a'];
+const SH=['#d9574a','#3f9aa0','#e0b04a','#4f6fc0','#f2efe6','#e08a62','#2f5d73','#9a78b8'], HAIR=['#22160f','#3a2417','#5b3b1f','#171717','#8a6a3a'];
+pal();
+if(!NUME_REALE){document.querySelectorAll('.loc').forEach(e=>e.textContent=e.closest('h1')?'festival':'festivalului');$('oficial').remove();$('viz').remove();document.title='CrowdHops la festival'}
 let W=0,H=0,g,base,people=[],nodes=[],me,ana,R=130,avoid=[],stage,route=null,pk=null,wait=0,last=0,rings=[],heroT=0,bad=false;
 
 function person(c,p,o={}){
   const s=o.s||1;
   c.save();c.translate(p.x,p.y);
-  c.fillStyle='rgba(6,22,17,.5)';c.beginPath();c.ellipse(-5*s,6*s,11*s,7*s,0,0,7);c.fill();
+  c.fillStyle=al(P.deep,P.on===P.ink?.28:.5);c.beginPath();c.ellipse(-5*s,6*s,11*s,7*s,0,0,7);c.fill();
   c.rotate(p.a);
   c.fillStyle=o.col||p.c;
   c.beginPath();c.ellipse(0,0,5.6*s,11*s,0,0,7);c.fill();
@@ -307,39 +323,41 @@ function person(c,p,o={}){
   c.fillStyle='rgba(255,240,190,.22)';c.beginPath();c.ellipse(2.4*s,0,2.6*s,9*s,0,0,7);c.fill();
   c.fillStyle=p.h;c.beginPath();c.arc(0,0,5*s,0,7);c.fill();
   c.fillStyle='rgba(255,240,190,.25)';c.beginPath();c.arc(1.6*s,-.6*s,2.4*s,0,7);c.fill();
-  if(p.phone){c.fillStyle=p.off?'#0a1d18':(o.lit||HAY);c.beginPath();c.roundRect(9*s,-4*s,5*s,8*s,1.4*s);c.fill()}
+  if(p.phone){c.fillStyle=p.off?P.deep:(o.lit||'#fff');c.beginPath();c.roundRect(9*s,-4*s,5*s,8*s,1.4*s);c.fill()}
   c.restore();
 }
 function scenery(c){
-  c.fillStyle=FIELD;c.fillRect(0,0,W,H);
+  const sky=c.createLinearGradient(W,0,W*.3,H);sky.addColorStop(0,'#55266f');sky.addColorStop(1,P.ground);c.fillStyle=sky;c.fillRect(0,0,W,H);
   // cărări călcate prin iarbă
-  c.strokeStyle='#1b4336';c.lineCap='round';c.lineWidth=70;
+  c.strokeStyle=P.path;c.lineCap='round';c.lineWidth=70;
   c.beginPath();c.moveTo(stage.x,stage.y+40);c.quadraticCurveTo(W*.55,H*.55,W*.62,H+60);c.stroke();
   c.beginPath();c.moveTo(-40,H*.72);c.quadraticCurveTo(W*.5,H*.55,W+40,H*.78);c.stroke();
-  const r=rng(5);c.strokeStyle='#21503f';c.lineWidth=1.5;c.beginPath();
+  const r=rng(5);c.strokeStyle=mix(P.ground,P.on,.12);c.lineWidth=1.5;c.beginPath();
   for(let i=0;i<W*H/2600;i++){const x=r()*W,y=r()*H;c.moveTo(x,y);c.lineTo(x+2,y-5);c.moveTo(x+3,y);c.lineTo(x+6,y-4)}c.stroke();
-  for(const t of tents){ // corturi văzute de sus
-    c.fillStyle='rgba(6,22,17,.5)';poly(c,t.x-12,t.y+15,t.r);c.fill();
-    for(let i=0;i<8;i++){c.fillStyle=i%2?HAY:t.c;c.beginPath();c.moveTo(t.x,t.y);for(const k of[i,i+1])c.lineTo(t.x+t.r*Math.cos(k*Math.PI/4),t.y+t.r*Math.sin(k*Math.PI/4));c.fill()}
-    c.fillStyle='rgba(6,22,17,.22)';c.beginPath();c.moveTo(t.x,t.y);for(let k=1;k<6;k++)c.lineTo(t.x+t.r*Math.cos(k*Math.PI/4),t.y+t.r*Math.sin(k*Math.PI/4));c.fill();
-    c.fillStyle=NIGHT;c.beginPath();c.arc(t.x,t.y,4,0,7);c.fill();
+  for(const t of tents){ // planete gonflabile, luminate din interior
+    c.fillStyle=al(P.deep,.45);c.beginPath();c.ellipse(t.x-t.r*.2,t.y+t.r*.26,t.r*1.04,t.r,0,0,7);c.fill();
+    const ring=(a,b)=>{c.strokeStyle=t.k;c.lineWidth=t.r*.1;c.beginPath();c.ellipse(t.x,t.y,t.r*1.5,t.r*.36,-.35,a,b);c.stroke()};
+    if(t.k)ring(Math.PI,Math.PI*2);
+    const sh=c.createLinearGradient(t.x+t.r*.6,t.y-t.r*.7,t.x-t.r*.6,t.y+t.r*.8);sh.addColorStop(0,t.c);sh.addColorStop(1,t.d);
+    c.save();c.beginPath();c.arc(t.x,t.y,t.r,0,7);c.clip();c.fillStyle=sh;c.fillRect(t.x-t.r,t.y-t.r,t.r*2,t.r*2);
+    c.strokeStyle='rgba(255,255,255,.28)';for(const [o,w] of[[-.45,.12],[-.05,.2],[.42,.1]]){c.lineWidth=t.r*w;c.beginPath();c.ellipse(t.x,t.y+o*t.r,t.r*1.1,t.r*.22,-.35,0,Math.PI);c.stroke()}
+    c.restore();if(t.k)ring(0,Math.PI);
   }
 }
-const poly=(c,x,y,r)=>{c.beginPath();for(let k=0;k<8;k++)c.lineTo(x+r*Math.cos(k*Math.PI/4),y+r*Math.sin(k*Math.PI/4));c.closePath()};
 let tents=[];
 function drawStage(c,t){
   const {x,y,w}=stage,h=54;
-  [[-.34,'255,90,61'],[0,'244,238,202'],[.34,'255,90,61']].forEach(([k,col],i)=>{ // lumini
+  [[-.34,FL],[0,'#a5dcff'],[.34,'#b98cff']].forEach(([k,col],i)=>{ // lumini
     const a=Math.PI/2+(calm?k:k+Math.sin(t*.5+i*2)*.28),L=Math.min(H*.5,360),sx=x+k*w*.9,sy=y+h-6;
-    c.fillStyle=`rgba(${col},.1)`;c.beginPath();c.moveTo(sx-6,sy);c.lineTo(sx+Math.cos(a+.16)*L,sy+Math.sin(a+.16)*L);c.lineTo(sx+Math.cos(a-.16)*L,sy+Math.sin(a-.16)*L);c.lineTo(sx+6,sy);c.fill()});
-  c.fillStyle='rgba(6,22,17,.5)';c.fillRect(x-w/2-12,y+14,w,h);
-  c.fillStyle='#0a1d18';c.fillRect(x-w/2,y,w,h);
-  c.fillStyle='#2a3f36';c.fillRect(x-w/2+10,y+12,w-20,h-22);
-  c.strokeStyle='#6d8778';c.lineWidth=2;c.beginPath();for(let i=x-w/2+4;i<x+w/2-10;i+=14){c.moveTo(i,y+9);c.lineTo(i+7,y+3);c.lineTo(i+14,y+9)}c.stroke();
-  c.fillStyle='#0a1d18';c.fillRect(x-w/2-20,y+12,26,h-6);c.fillRect(x+w/2-6,y+12,26,h-6);
-  c.fillStyle='#4e6a5c';for(const sx of[x-w/2-7,x+w/2+7])for(const dy of[24,42]){c.beginPath();c.arc(sx,y+dy,6,0,7);c.fill()}
+    c.fillStyle=al(col,.16);c.beginPath();c.moveTo(sx-6,sy);c.lineTo(sx+Math.cos(a+.16)*L,sy+Math.sin(a+.16)*L);c.lineTo(sx+Math.cos(a-.16)*L,sy+Math.sin(a-.16)*L);c.lineTo(sx+6,sy);c.fill()});
+  c.fillStyle=al(P.deep,P.on===P.ink?.28:.5);c.fillRect(x-w/2-12,y+14,w,h);
+  c.fillStyle=P.deep;c.fillRect(x-w/2,y,w,h);
+  c.fillStyle=P.night;c.fillRect(x-w/2+10,y+12,w-20,h-22);
+  c.strokeStyle=P.soft;c.lineWidth=2;c.beginPath();for(let i=x-w/2+4;i<x+w/2-10;i+=14){c.moveTo(i,y+9);c.lineTo(i+7,y+3);c.lineTo(i+14,y+9)}c.stroke();
+  c.fillStyle=P.deep;c.fillRect(x-w/2-20,y+12,26,h-6);c.fillRect(x+w/2-6,y+12,26,h-6);
+  c.fillStyle=P.line;for(const sx of[x-w/2-7,x+w/2+7])for(const dy of[24,42]){c.beginPath();c.arc(sx,y+dy,6,0,7);c.fill()}
   c.fillStyle=FL;for(let i=0;i<3;i++){c.beginPath();c.arc(x+(i-1)*w*.3,y+h-5,4,0,7);c.fill()}
-  c.fillStyle=HAY;c.font='700 14px Figtree,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('Scena Mare',x,y+28);
+  c.fillStyle=HAY;c.font='700 14px Inter Tight,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('Arena',x,y+28);
 }
 function build(){
   const b=camp.getBoundingClientRect();W=Math.round(b.width);H=Math.round(b.height);
@@ -349,7 +367,7 @@ function build(){
   R=mob?88:Math.max(104,Math.min(132,W*.1));
   const y0=mob?T.b+16:22;
   stage=mob?{x:W*.58,y:y0,w:W*.5}:{x:W*.77,y:y0,w:Math.min(W*.27,340)};
-  tents=mob?[{x:W-6,y:C.y-90,r:44,c:'#c94a30'}]:[{x:W-60,y:H-70,r:84,c:'#c94a30'},{x:W-210,y:H+6,r:56,c:'#4b7d68'}];
+  tents=mob?[{x:W-8,y:C.y-92,r:40,c:'#ffb27a',d:'#d4477f'}]:[{x:W-84,y:H-84,r:74,c:'#ffb27a',d:'#d4477f',k:'#ffe0ef'},{x:W-262,y:H-18,r:44,c:'#bfe8ff',d:'#4b6fd6'},{x:W*.56,y:54,r:30,c:'#ffc4e2',d:'#a34fc4'}];
   avoid=[T,C].map(q=>({x:q.x-20,y:q.y-16,r:q.r+20,b:q.b+18}));
   avoid.push({x:stage.x-stage.w/2-40,y:stage.y-30,r:stage.x+stage.w/2+40,b:stage.y+78});
   const free=(x,y,m=0)=>x>14&&y>14&&x<W-14&&y<H-14&&!avoid.some(q=>x>q.x-m&&x<q.r+m&&y>q.y-m&&y<q.b+m)&&!tents.some(t=>Math.hypot(x-t.x,y-t.y)<t.r+16);
@@ -390,21 +408,21 @@ function status(msg){
   if(s!==before){$('stare').textContent=s;before=s}
   $('hd').textContent=Math.round(hyp(me,ana)*25/R);
   $('sag').setAttribute('transform',`rotate(${Math.atan2(ana.y-me.y,ana.x-me.x)*180/Math.PI+90})`);
-  $('sag').setAttribute('fill',route?FL:'#8fa898');
+  $('sag').setAttribute('fill',route?FL:P.soft);
   if(calm&&g)frame(performance.now());
 }
 const ctrl=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2-hyp(a,b)*.34});
 const at=(a,b,t)=>{const c=ctrl(a,b),u=1-t;return{x:u*u*a.x+2*u*t*c.x+t*t*b.x,y:u*u*a.y+2*u*t*c.y+t*t*b.y}};
-function tag(c,p,txt,col){c.font='700 15px Figtree,sans-serif';const w=c.measureText(txt).width+18,x=Math.min(W-w/2-6,Math.max(w/2+6,p.x));c.fillStyle=col;c.beginPath();c.roundRect(x-w/2,p.y-46,w,24,12);c.fill();c.fillStyle='#10241e';c.textAlign='center';c.textBaseline='middle';c.fillText(txt,x,p.y-33.5)}
+function tag(c,p,txt,col){c.font='700 15px Inter Tight,sans-serif';const w=c.measureText(txt).width+18,x=Math.min(W-w/2-6,Math.max(w/2+6,p.x));c.fillStyle=col;c.beginPath();c.roundRect(x-w/2,p.y-46,w,24,12);c.fill();c.fillStyle=P.ink;c.textAlign='center';c.textBaseline='middle';c.fillText(txt,x,p.y-33.5)}
 function frame(now){
   const dt=Math.min(.05,(now-heroT)/1000||0);heroT=now;
   g.drawImage(base,0,0,W,H);
   const on=new Set(route||[]);
-  if(route){g.setLineDash([3,7]);g.lineWidth=2.5;g.lineCap='round';g.strokeStyle='rgba(255,90,61,.75)';g.beginPath();for(let i=1;i<route.length;i++){const a=route[i-1],b=route[i],c=ctrl(a,b);g.moveTo(a.x,a.y);g.quadraticCurveTo(c.x,c.y,b.x,b.y)}g.stroke();g.setLineDash([])}
+  if(route){g.setLineDash([3,7]);g.lineWidth=2.5;g.lineCap='round';g.strokeStyle=al(P.sig,.85);g.beginPath();for(let i=1;i<route.length;i++){const a=route[i-1],b=route[i],c=ctrl(a,b);g.moveTo(a.x,a.y);g.quadraticCurveTo(c.x,c.y,b.x,b.y)}g.stroke();g.setLineDash([])}
   for(const n of nodes){
-    if(!n.off){g.fillStyle=on.has(n)?'rgba(255,90,61,.3)':'rgba(244,238,202,.13)';g.beginPath();g.arc(n.x,n.y,19,0,7);g.fill()}
-    person(g,n,{lit:on.has(n)?FL:HAY});
-    if(n.off){g.strokeStyle='#93ab9b';g.lineWidth=2;g.beginPath();g.arc(n.x,n.y,17,0,7);g.moveTo(n.x-12,n.y-12);g.lineTo(n.x+12,n.y+12);g.stroke()}
+    if(!n.off){g.fillStyle=on.has(n)?al(P.sig,.34):al(P.on,.14);g.beginPath();g.arc(n.x,n.y,19,0,7);g.fill()}
+    person(g,n,{lit:on.has(n)?P.sig:'#fff'});
+    if(n.off){g.strokeStyle=al(P.on,.65);g.lineWidth=2;g.beginPath();g.arc(n.x,n.y,17,0,7);g.moveTo(n.x-12,n.y-12);g.lineTo(n.x+12,n.y+12);g.stroke()}
   }
   drawStage(g,now/1000);
   if(!calm){ // pachetul sare din telefon în telefon; drumul se recalculează la fiecare salt
@@ -414,10 +432,10 @@ function frame(now){
       else if(pk.t>=1){rings.push({p:pk.b,t:0});
         if(pk.b===me){last=now;pk=null;wait=.9}
         else{const p=path(me,pk.b);if(p)pk={a:p[0],b:p[1],t:0};else pk=null,wait=.5}}}
-    if(pk){g.strokeStyle=FL;g.lineWidth=5;g.lineCap='round';g.beginPath();for(let k=0;k<=6;k++){const q=at(pk.a,pk.b,Math.max(0,pk.t-.4+k/6*.4));g.lineTo(q.x,q.y)}g.stroke();const q=at(pk.a,pk.b,pk.t);g.fillStyle='#fff6d8';g.beginPath();g.arc(q.x,q.y,6,0,7);g.fill()}
-    rings=rings.filter(r=>(r.t+=dt*1.8)<1);for(const r of rings){g.strokeStyle=`rgba(255,90,61,${1-r.t})`;g.lineWidth=3;g.beginPath();g.arc(r.p.x,r.p.y,12+r.t*26,0,7);g.stroke()}
+    if(pk){g.strokeStyle=P.sig;g.lineWidth=5;g.lineCap='round';g.beginPath();for(let k=0;k<=6;k++){const q=at(pk.a,pk.b,Math.max(0,pk.t-.4+k/6*.4));g.lineTo(q.x,q.y)}g.stroke();const q=at(pk.a,pk.b,pk.t);g.fillStyle='#fff';g.beginPath();g.arc(q.x,q.y,6,0,7);g.fill()}
+    rings=rings.filter(r=>(r.t+=dt*1.8)<1);for(const r of rings){g.strokeStyle=al(P.sig,1-r.t);g.lineWidth=3;g.beginPath();g.arc(r.p.x,r.p.y,12+r.t*26,0,7);g.stroke()}
   }
-  for(const [p,t] of[[ana,'Ana'],[me,'Tu']]){g.strokeStyle=FL;g.lineWidth=3;g.beginPath();g.arc(p.x,p.y,21,0,7);g.stroke();person(g,p,{s:1.2,col:t==='Tu'?FL:HAY,lit:'#fff'});tag(g,p,t,t==='Tu'?FL:HAY)}
+  for(const [p,t] of[[ana,'Ana'],[me,'Tu']]){g.strokeStyle=P.sig;g.lineWidth=3;g.beginPath();g.arc(p.x,p.y,21,0,7);g.stroke();person(g,p,{s:1.2,col:t==='Tu'?FL:HAY,lit:'#fff'});tag(g,p,t,t==='Tu'?FL:HAY)}
   const s=Math.floor((now-last)/1000);$('hv').textContent=calm&&!bad?'acum câteva secunde':s<60?`acum ${s} s`:`acum ${Math.floor(s/60)} min`;
 }
 const toggle=n=>{n.off=!n.off;status()};
@@ -432,6 +450,36 @@ let bt=0;const heroRO=new ResizeObserver(()=>{const b=camp.getBoundingClientRect
 document.fonts?.ready.then(()=>{if(W)build()});
 if(!calm){const loop=t=>{if(W&&visible.has('camp'))frame(t);requestAnimationFrame(loop)};requestAnimationFrame(loop)}
 
+/* ===== Grup: cod QR real, în formatul din docs/CONTRACT.md ===== */
+const cam=$('cam'),PRI=['Ana','Mihai','Ioana'];let joined=0,gk='',busy=false,cx=0,cy=0,grab=null;
+const newKey=()=>{const u=crypto.getRandomValues(new Uint8Array(32));gk=btoa(String.fromCharCode(...u)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+function drawQR(){
+  const n=$('gn').value.trim()||'Grupul meu';$('qn').textContent=n;
+  if(!window.qrcode){$('qr').textContent='Codul nu s-a putut genera.';return}
+  const q=qrcode(0,'M');q.addData('crowdhops://join?v=1&name='+encodeURIComponent(n)+'&k='+gk);q.make();
+  const c=q.getModuleCount();let d='';for(let y=0;y<c;y++)for(let x=0;x<c;x++)if(q.isDark(y,x))d+=`M${x+3} ${y+3}h1v1h-1z`;
+  $('qr').innerHTML=`<svg viewBox="0 0 ${c+6} ${c+6}" role="img" aria-label="Cod QR de invitație în grup" shape-rendering="crispEdges"><path d="${d}" fill="#000"/></svg>`;
+}
+const posCam=(x,y)=>{cx=x;cy=y;cam.style.translate=`${x}px ${y}px`};
+function group(msg){
+  $('qm').innerHTML=['Tu',...PRI.slice(0,joined)].map((n,i)=>`<b${i&&i===joined?' class="nou"':''}>${n}</b>`).join('');
+  const nx=PRI[joined],of=nx==='Mihai'?'lui Mihai':nx==='Ana'?'Anei':'Ioanei';cam.classList.toggle('gata',!nx);if(nx)$('cl').textContent='Telefonul '+of;
+  $('qscan').textContent=nx?'Scanează pentru '+nx:'Ia-o de la capăt';
+  $('qs').textContent=msg||(nx?`${nx} vrea să intre în grup.`:'');
+}
+const gap=()=>{const q=$('qr').getBoundingClientRect(),v=$('vf').getBoundingClientRect();return{x:q.left+q.width/2-v.left-v.width/2,y:q.top+q.height/2-v.top-v.height/2}};
+function scanQR(){ // telefonul se așază pe cod, îl citește, apoi vine următorul prieten
+  if(busy||joined>=PRI.length)return;busy=true;cam.classList.remove('drag');cam.classList.add('scan');const d=gap();posCam(cx+d.x,cy+d.y);
+  setTimeout(()=>{const n=PRI[joined++];cam.classList.remove('scan');posCam(0,0);busy=false;group(joined<PRI.length?`${n} a intrat în grup. Urmează ${PRI[joined]}.`:`${n} a intrat în grup. Sunteți toți patru.`)},calm?50:1250);
+}
+$('qscan').onclick=()=>{if(joined>=PRI.length){joined=0;group()}else scanQR()};
+$('qnou').onclick=()=>{if(busy)return;newKey();drawQR();joined=0;group('Grup nou, cheie nouă. Codul vechi nu mai deschide grupul acesta.')};
+$('gn').oninput=drawQR;
+cam.addEventListener('pointerdown',e=>{if(busy)return;grab={x:e.clientX-cx,y:e.clientY-cy};cam.classList.add('drag');try{cam.setPointerCapture(e.pointerId)}catch{}});
+cam.addEventListener('pointermove',e=>{if(!grab||busy)return;posCam(e.clientX-grab.x,e.clientY-grab.y);const d=gap();if(Math.hypot(d.x,d.y)<34){grab=null;scanQR()}});
+['pointerup','pointercancel'].forEach(n=>cam.addEventListener(n,()=>{if(grab&&!busy)posCam(0,0);grab=null;cam.classList.remove('drag')}));
+newKey();drawQR();group();
+
 /* ===== Radar ===== */
 const dial=$('dial'),FR=[{n:'Ana',b:62,d:180},{n:'Mihai',b:-115,d:90},{n:'Ioana',b:165,d:230}];
 let you,fr,head=0,walking=false,found=false,rt=0;
@@ -440,16 +488,16 @@ function reset(){you={x:0,y:0};found=false;fr=FR.map(f=>({n:f.n,x:f.d*Math.sin(f
 function radar(){
   const pol=f=>{const d=hyp(f,you);return{d,rel:wrap(Math.atan2(f.x-you.x,f.y-you.y)*180/Math.PI-head)}};
   const A=pol(fr[0]),near=A.d<10,okd=Math.abs(A.rel)<12;
-  let s='';for(const r of[45,85,125])s+=`<circle r="${r}" fill="none" stroke="#2d5446" stroke-width="2"/>`;
-  s+=`<path d="M0 0L-27-127A130 130 0 0 1 27-127Z" fill="${okd?FL:'#1f4a3c'}" opacity="${okd?.45:1}"/><path d="M0-15L10 11L0 5L-10 11Z" fill="${HAY}"/>`;
+  let s='';for(const r of[45,85,125])s+=`<circle r="${r}" fill="none" stroke="${P.line}" stroke-width="2"/>`;
+  s+=`<path d="M0 0L-27-127A130 130 0 0 1 27-127Z" fill="${okd?FL:P.field2}" opacity="${okd?.45:1}"/><path d="M0-15L10 11L0 5L-10 11Z" fill="${HAY}"/>`;
   for(const f of fr){const p=pol(f);if(near&&f!==fr[0])continue;const r=found?0:near?30+p.d*9:Math.min(128,22+Math.sqrt(p.d/240)*104),a=p.rel*Math.PI/180,x=r*Math.sin(a),y=-r*Math.cos(a),m=f===fr[0];
-    s+=`<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="${m?13:9}" fill="${m?FL:'#8fb39c'}"/><text y="${y<-100?28:-18}" x="${x>100?-12:x<-100?12:0}" text-anchor="middle" font-family="Figtree,sans-serif" font-weight="700" font-size="15" fill="${HAY}">${f.n}</text></g>`}
+    s+=`<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="${m?13:9}" fill="${m?FL:P.soft}"/><text y="${y<-100?28:-18}" x="${x>100?-12:x<-100?12:0}" text-anchor="middle" font-family="Inter Tight,sans-serif" font-weight="700" font-size="15" fill="${HAY}">${f.n}</text></g>`}
   dial.innerHTML=s;
   $('dist').textContent=found?'Ai găsit-o':near?A.d.toFixed(1).replace('.',',')+' m':Math.round(A.d)+' m';
   const t=found?'Restul serii e al vostru.':okd?(near?'Foarte aproape, drept înainte':'Ana e drept înainte'):Math.abs(A.rel)>140?'Ana e în spatele tău':A.rel>0?'Ana e în dreapta ta':'Ana e în stânga ta';
   if($('sub').textContent!==t)$('sub').textContent=t;
   $('merg').textContent=found?'Încă o dată':'Mergi';
-  const on=near?2:1;[...$('pasi').children].forEach((l,i)=>l.classList.toggle('on',i===on));
+  const on=near?1:0;[...$('pasi').children].forEach((l,i)=>l.classList.toggle('on',i===on));
 }
 const turn=v=>{head=wrap(v);$('rot').value=Math.round(head);radar()};
 $('rot').oninput=e=>turn(+e.target.value);
@@ -463,8 +511,8 @@ mg.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){
 reset();radar();
 
 /* ===== Afiș și plan ===== */
-const ACT=[['Fân Proaspăt',0,19,20],['Ursa de Tablă',1,19.25,20.25],['Vecinii de la Trei',0,20.75,21.75],['Mara Norilor',1,20.5,21.5],['Casetofon Verde',0,22,23.5],['Radio Câmpie',1,22.25,23.5]];
-const PR=[['Ana',[1,2,5]],['Mihai',[0,2,4]]],ST=['Scena Mare','Livada'];
+const ACT=(NUME_REALE?['INNA','Busta Rhymes','Ozuna','Timbaland','Black Coffee','Charlotte de Witte']:['Mara Norilor','Vecinii de la Trei','Casetofon Verde','Ursa de Tablă','Radio Câmpie','Fân Proaspăt']).map((n,i)=>[n,...[[0,19,20],[1,19.25,20.25],[0,20.75,21.75],[1,20.5,21.5],[0,22,23.5],[1,22.25,23.5]][i]]);
+const PR=[['Ana',[1,2,5]],['Mihai',[0,2,4]],['Ioana',[1,3,4]]],ST=['Arena','Center Stage'];
 const mine=new Set([1,3,4]);const hm=h=>String(h|0).padStart(2,'0')+':'+String(Math.round(h%1*60)).padStart(2,'0');
 const grid=$('grid'),T0=19,T1=23.75,py=h=>(h-T0)/(T1-T0)*100;
 $('artisti').innerHTML=ACT.map(a=>`<li>${a[0]}<small>${ST[a[1]]}, ${hm(a[2])}</small></li>`).join('');
@@ -474,8 +522,7 @@ function plan(){
   wins=[0,2,4].map(i=>{const v=k=>PR.filter(p=>p[1].includes(k)).length+mine.has(k);return v(i+1)>v(i)||(v(i+1)===v(i)&&mine.has(i+1)&&!mine.has(i))?i+1:i});
   ACT.forEach((a,i)=>{const b=$('act'+i);b.classList.toggle('win',wins.includes(i));b.setAttribute('aria-pressed',mine.has(i));
     b.querySelector('.v').innerHTML=(mine.has(i)?'<b class="eu">Tu</b>':'')+PR.filter(p=>p[1].includes(i)).map(p=>`<b>${p[0]}</b>`).join('')});
-  const all=wins.filter(i=>mine.has(i)&&PR.every(p=>p[1].includes(i))).map(i=>ACT[i][0]);
-  const f=ACT[wins[0]];$('rez').textContent=`Vă întâlniți la ${hm(f[2])}, ${f[1]?'în Livadă':'la Scena Mare'}. `+(all.length?`Toți trei vreți ${all.join(' și ')}.`:'La fiecare oră, planul alege artistul cu cele mai multe voturi.');
+  const f=ACT[wins[0]];$('rez').textContent=`Vă întâlniți la ${hm(f[2])}, la ${f[1]?ST[1]:'Arenă'}. Planul urmează majoritatea, iar la egalitate contează alegerea ta.`;
   hop();
 }
 function hop(){const s=grid.querySelector('svg'),b=grid.getBoundingClientRect();if(!b.width)return;s.setAttribute('viewBox',`0 0 ${b.width} ${b.height}`);
@@ -494,30 +541,6 @@ function scan(){
 }
 $('citeste').onclick=scan;if(calm)$('citeste').hidden=true;
 const scanIO=new IntersectionObserver(e=>{if(e[0].isIntersecting){scanIO.disconnect();scan()}},{threshold:.5});scanIO.observe($('afis'));
-
-/* ===== Criptare reală, după docs/CONTRACT.md ===== */
-const sub=globalThis.crypto?.subtle,b64=u=>btoa(String.fromCharCode(...u)),enc=new TextEncoder();
-let key,doc,seq=0;
-const id=globalThis.crypto?.randomUUID?.()||'7c0e5a52-3f1b-4a86-9d35-0b8e2f6a91c4';
-const newKey=()=>sub.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-const open=async k=>{const u=Uint8Array.from(atob(doc.blob),c=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(await sub.decrypt({name:'AES-GCM',iv:u.slice(0,12),additionalData:enc.encode('positions:'+id)},k,u.slice(12))))};
-async function send(){
-  if(!sub){$('blob').textContent='Browserul acesta nu oferă criptare pe pagina de față. Deschide pagina prin HTTPS.';return}
-  const n=++seq;key??=await newKey();
-  const pos={name:$('nume').value.trim()||'Fără nume',lat:44.4268,lon:26.1025,acc:8,ts:Date.now(),bat:64,flag:'ok',sim:true};
-  const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await sub.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('positions:'+id)},key,enc.encode(JSON.stringify(pos))));
-  if(n!==seq)return;
-  const u=new Uint8Array(12+ct.length);u.set(iv);u.set(ct,12);doc={_id:id,v:1,blob:b64(u)};
-  $('trimis').textContent=`${pos.name}, baterie ${pos.bat}%, precizie ${pos.acc} m. Poziție de exemplu.`;
-  show(doc.blob);$('incerc').textContent='Fiecare trimitere arată altfel, chiar dacă poziția e aceeași.';
-  const o=await open(key);if(n!==seq)return;$('dn').textContent=o.name;$('dp').textContent=`Baterie ${o.bat}%, precizie ${o.acc} m, trimis la ${new Date(o.ts).toLocaleTimeString('ro-RO')}`;
-}
-let sc=0;function show(txt){cancelAnimationFrame(sc);const t0=performance.now(),A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const put=s=>{$('blob').innerHTML=`{ "_id": "${id}",\n  "v": 1,\n  "blob": "<b></b>" }`;$('blob').querySelector('b').textContent=s};
-  if(calm)return put(txt);const f=t=>{const k=Math.max(0,Math.min(1,(t-t0)/600)),c=txt.length*k|0;put(txt.slice(0,c)+Array.from({length:txt.length-c},()=>A[Math.random()*64|0]).join(''));if(k<1)sc=requestAnimationFrame(f)};f(t0)}
-$('nume').oninput=send;$('trimite').onclick=send;
-$('sparge').onclick=async()=>{if(!sub||!doc)return;try{await open(await newKey());$('incerc').textContent='S-a deschis.'}catch{$('incerc').textContent='Nu se deschide. Am încercat acum cu o altă cheie, iar decriptarea a eșuat.'}};
-send();
 
 /* ===== Cifre și contact ===== */
 const gata=TESTE.filter(t=>t.val);if(gata.length){$('cifre').hidden=false;for(const t of gata){const d=document.createElement('div'),v=document.createElement('div'),p=document.createElement('p');v.className='big';v.textContent=t.val;p.textContent=t.text;d.append(v,p);$('teste').append(d)}}
@@ -543,17 +566,17 @@ function flood(){
     for(const p of pts){p.d=-1;p.from=null}q=spread(near(q))}
   reach=q.filter(p=>!p.fix).length;const pc=apps?Math.round(reach/apps*100):0;
   $('pct').textContent=pc+'%';
-  $('pt').textContent=`Semnalul ajunge la ${reach} din ${apps} telefoane cu aplicația. `+(pc>85?'Aproape tot câmpul e legat.':pc>45?'Unele zone rămân izolate.':'Mulțimea e ruptă în grupuri mici, care nu se ating.');
+  $('pt').textContent=`Semnalul ajunge la ${reach} din ${apps} telefoane cu aplicația. `+(pc>85?'Aproape toată mulțimea e legată.':pc>45?'Unele zone rămân izolate.':'Mulțimea e ruptă în grupuri mici, care nu se ating.');
   ft=performance.now();if(calm)paint(1e9);else if(!run){run=true;requestAnimationFrame(tick)}
 }
 function tick(t){const f=Math.max(0,(t-ft)/1000)*16;if(visible.has('organizatori')||f>deep+3)paint(f);else ft=t;if(f<deep+3)requestAnimationFrame(tick);else run=false}
 function paint(f){
-  const c=sg,S=Math.max(1.6,sw/560);c.fillStyle=NIGHT;c.fillRect(0,0,sw,sh);
-  c.fillStyle='#2b5546';for(const p of crowd)c.fillRect(p.x-S*.7,p.y-S*.7,S*1.4,S*1.4);
-  c.lineWidth=1.6;c.strokeStyle='rgba(255,90,61,.6)';c.beginPath();for(const p of pts)if(p.from&&p.d<=f){c.moveTo(p.from.x,p.from.y);c.lineTo(p.x,p.y)}c.stroke();
+  const c=sg,S=Math.max(1.6,sw/560);c.fillStyle=P.deep;c.fillRect(0,0,sw,sh);
+  c.fillStyle=P.line;for(const p of crowd)c.fillRect(p.x-S*.7,p.y-S*.7,S*1.4,S*1.4);
+  c.lineWidth=1.6;c.strokeStyle=al(FL,.6);c.beginPath();for(const p of pts)if(p.from&&p.d<=f){c.moveTo(p.from.x,p.from.y);c.lineTo(p.x,p.y)}c.stroke();
   for(const p of pts){const lit=p.d>=0&&p.d<=f,fr=lit&&f-p.d<2;
     if(p.fix){c.fillStyle=lit?FL:HAY;c.fillRect(p.x-7,p.y-7,14,14);c.fillStyle=NIGHT;c.fillRect(p.x-3,p.y-3,6,6);continue}
-    c.fillStyle=lit?(fr?'#fff6d8':FL):HAY;c.beginPath();c.arc(p.x,p.y,fr?S*2.6:S*1.7,0,7);c.fill()}
+    c.fillStyle=lit?(fr?'#fff':FL):HAY;c.beginPath();c.arc(p.x,p.y,fr?S*2.6:S*1.7,0,7);c.fill()}
   const a=pts.find(p=>p.d===0&&!p.fix);if(a){c.strokeStyle=HAY;c.lineWidth=3;c.beginPath();c.arc(a.x,a.y,11,0,7);c.stroke()}
 }
 ['pa','ra','nf'].forEach(i=>$(i).addEventListener('input',flood));
