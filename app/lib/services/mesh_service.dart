@@ -16,6 +16,10 @@ abstract class MeshService extends ChangeNotifier {
   void toggleFindMeFlash([String? targetFriendId]);
   void toggleGhostMode();
   void toggleAutoBatterySaver();
+  void toggleNotifications();
+  void dismissNotificationBanner();
+  void markAllNotificationsRead();
+  void simulateIncomingMessage();
   void updateProfile({required String firstName, required String lastName});
   void notifyLostItemFoundByName();
   void toggleLostPhone(String friendId);

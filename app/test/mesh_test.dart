@@ -39,6 +39,14 @@ void main() {
       service.snapshot.messages.any((m) => m.text.contains('Radu Ionescu')),
       true,
     );
+    expect(service.snapshot.activeBanner, isNotNull);
+    expect(service.snapshot.activeBanner!.isOfficial, true);
+
+    service.dismissNotificationBanner();
+    expect(service.snapshot.activeBanner, isNull);
+
+    service.simulateIncomingMessage();
+    expect(service.snapshot.activeBanner, isNotNull);
     service.dispose();
   });
 

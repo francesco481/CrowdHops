@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 import '../domain/geo.dart';
 import '../domain/models.dart';
+import 'local_push_bridge.dart';
 import 'mesh_service.dart';
 
 class MockMeshService extends MeshService {
-  MockMeshService({bool autoTick = true}) {
+  MockMeshService({bool autoTick = true}) : _autoTick = autoTick {
     final now = DateTime.now();
 
     final initialMessages = <MeshMessage>[
@@ -100,6 +101,7 @@ class MockMeshService extends MeshService {
         headingDeg: 18,
         ghostMode: false,
         autoBatterySaver: true,
+        notificationsEnabled: true,
         flashSyncActive: false,
         flashHue: 155,
         squadCode: 'BP26-NEON-7C4D',
@@ -271,6 +273,28 @@ class MockMeshService extends MeshService {
         ),
       ],
       messages: initialMessages,
+      notifications: [
+        AppNotification(
+          id: 'notif-init-1',
+          title: 'Beach, Please! Official & SOS',
+          body: 'Surprise guest pe Main Stage în 15 min!',
+          conversationId: 'channel:official',
+          isOfficial: true,
+          isSos: false,
+          createdAt: now.subtract(const Duration(minutes: 3)),
+          read: false,
+        ),
+        AppNotification(
+          id: 'notif-init-2',
+          title: 'Alex',
+          body: 'Îți țin loc lângă gard, dă-mi ping când vii!',
+          conversationId: 'dm:f-alex',
+          isOfficial: false,
+          isSos: false,
+          createdAt: now.subtract(const Duration(seconds: 48)),
+          read: false,
+        ),
+      ],
       sos: const SosState(active: false),
       telemetry: MeshTelemetry(
         batteryPct: 68,
@@ -289,7 +313,7 @@ class MockMeshService extends MeshService {
       ),
     );
 
-    if (autoTick) {
+    if (_autoTick) {
       _timer = Timer.periodic(
         const Duration(milliseconds: 2500),
         (_) => stepSimulation(),
@@ -297,14 +321,42 @@ class MockMeshService extends MeshService {
     }
   }
 
+  final bool _autoTick;
   final _rng = math.Random();
   final _seenMsgIds = <String>{};
   late MeshSnapshot _snapshot;
   Timer? _timer;
+  Timer? _bannerTimer;
   int _tickCount = 0;
 
   @override
   MeshSnapshot get snapshot => _snapshot;
+
+  MeshSnapshot _copySnapshot({
+    LocalUserState? me,
+    List<FriendNode>? friends,
+    List<FestivalZone>? zones,
+    List<Conversation>? conversations,
+    List<MeshMessage>? messages,
+    AppNotification? activeBanner,
+    bool clearBanner = false,
+    List<AppNotification>? notifications,
+    SosState? sos,
+    MeshTelemetry? telemetry,
+  }) {
+    return MeshSnapshot(
+      me: me ?? _snapshot.me,
+      friends: friends ?? _snapshot.friends,
+      zones: zones ?? _snapshot.zones,
+      conversations: conversations ?? _snapshot.conversations,
+      messages: messages ?? _snapshot.messages,
+      activeBanner:
+          clearBanner ? null : (activeBanner ?? _snapshot.activeBanner),
+      notifications: notifications ?? _snapshot.notifications,
+      sos: sos ?? _snapshot.sos,
+      telemetry: telemetry ?? _snapshot.telemetry,
+    );
+  }
 
   String _randomHex(int bytes) {
     final buf = StringBuffer();
@@ -314,15 +366,9 @@ class MockMeshService extends MeshService {
     return buf.toString();
   }
 
-  void _enqueueMessage(MeshMessage msg) {
+  void _enqueueMessage(MeshMessage msg, {bool triggerNotify = true}) {
     if (_seenMsgIds.contains(msg.msgId)) {
-      _snapshot = MeshSnapshot(
-        me: _snapshot.me,
-        friends: _snapshot.friends,
-        zones: _snapshot.zones,
-        conversations: _snapshot.conversations,
-        messages: _snapshot.messages,
-        sos: _snapshot.sos,
+      _snapshot = _copySnapshot(
         telemetry: _snapshot.telemetry.copyWith(
           packetsDeduped: _snapshot.telemetry.packetsDeduped + 1,
         ),
@@ -348,13 +394,35 @@ class MockMeshService extends MeshService {
             : c)
         .toList();
 
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
+    AppNotification? nextBanner = _snapshot.activeBanner;
+    var nextNotifications = _snapshot.notifications;
+
+    if (fromOther && triggerNotify && _snapshot.me.notificationsEnabled) {
+      final notif = AppNotification(
+        id: 'notif-${_randomHex(4)}',
+        title: msg.senderName,
+        body: msg.text,
+        conversationId: msg.conversationId,
+        isOfficial: msg.type == PacketType.officialAlert,
+        isSos: msg.type == PacketType.sos,
+        createdAt: DateTime.now(),
+        read: false,
+      );
+      nextBanner = notif;
+      nextNotifications = [notif, ..._snapshot.notifications];
+      _scheduleBannerDismiss();
+
+      LocalPushBridge.showPush(
+        title: notif.title,
+        body: notif.body,
+      );
+    }
+
+    _snapshot = _copySnapshot(
       conversations: updatedConvs,
       messages: updated,
-      sos: _snapshot.sos,
+      activeBanner: nextBanner,
+      notifications: nextNotifications,
       telemetry: _snapshot.telemetry.copyWith(
         seenCacheSize: _seenMsgIds.length,
         packetsForwarded: _snapshot.telemetry.relayRole == RelayRole.relay
@@ -365,6 +433,70 @@ class MockMeshService extends MeshService {
     notifyListeners();
   }
 
+  void _scheduleBannerDismiss() {
+    _bannerTimer?.cancel();
+    if (!_autoTick) return;
+    _bannerTimer = Timer(const Duration(milliseconds: 4500), () {
+      dismissNotificationBanner();
+    });
+  }
+
+  @override
+  void dismissNotificationBanner() {
+    if (_snapshot.activeBanner == null) return;
+    _bannerTimer?.cancel();
+    _snapshot = _copySnapshot(clearBanner: true);
+    notifyListeners();
+  }
+
+  @override
+  void markAllNotificationsRead() {
+    _snapshot = _copySnapshot(
+      notifications:
+          _snapshot.notifications.map((n) => n.copyWith(read: true)).toList(),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void toggleNotifications() {
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(
+        notificationsEnabled: !_snapshot.me.notificationsEnabled,
+      ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void simulateIncomingMessage() {
+    final prompts = [
+      ('f-alex', 'Alex', 'dm:f-alex', 'Suntem pe stânga la Main Stage, hai încoace!'),
+      ('f-mara', 'Mara', 'dm:f-mara', 'Am luat apă, unde ne întâlnim?'),
+      ('f-alex', 'Alex', 'group:squad-bp42', 'A început setul pe Main Stage 🔥'),
+    ];
+    final pick = prompts[_tickCount % prompts.length];
+    _tickCount += 1;
+
+    _enqueueMessage(
+      MeshMessage(
+        msgId: 'in-${_randomHex(4)}',
+        conversationId: pick.$3,
+        type: PacketType.squadChat,
+        priority: QoSPriority.normalP2,
+        ttl: 5,
+        hopCount: 2,
+        senderId: pick.$1,
+        senderName: pick.$2,
+        text: pick.$4,
+        timestamp: DateTime.now(),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: [pick.$2, 'Tu'],
+      ),
+    );
+  }
+
   @override
   void sendMessage(String conversationId, String text) {
     final trimmed = text.trim();
@@ -372,8 +504,8 @@ class MockMeshService extends MeshService {
     final convIdx =
         _snapshot.conversations.indexWhere((c) => c.id == conversationId);
     if (convIdx != -1 && _snapshot.conversations[convIdx].readOnly) return;
-    final isChannel =
-        convIdx != -1 && _snapshot.conversations[convIdx].kind == ConversationKind.channel;
+    final isChannel = convIdx != -1 &&
+        _snapshot.conversations[convIdx].kind == ConversationKind.channel;
 
     _enqueueMessage(
       MeshMessage(
@@ -411,17 +543,16 @@ class MockMeshService extends MeshService {
   void markConversationRead(String conversationId) {
     final idx =
         _snapshot.conversations.indexWhere((c) => c.id == conversationId);
-    if (idx == -1 || _snapshot.conversations[idx].unreadCount == 0) return;
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
+    if (idx == -1) return;
+    _snapshot = _copySnapshot(
       conversations: _snapshot.conversations
           .map((c) => c.id == conversationId ? c.copyWith(unreadCount: 0) : c)
           .toList(),
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
+      notifications: _snapshot.notifications
+          .map((n) => n.conversationId == conversationId
+              ? n.copyWith(read: true)
+              : n)
+          .toList(),
     );
     notifyListeners();
   }
@@ -440,14 +571,8 @@ class MockMeshService extends MeshService {
           : clean.toUpperCase(),
       unreadCount: 0,
     );
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
+    _snapshot = _copySnapshot(
       conversations: [newConv, ..._snapshot.conversations],
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
     notifyListeners();
     return id;
@@ -474,12 +599,20 @@ class MockMeshService extends MeshService {
     final dxStr = delta.dx >= 0 ? '+${delta.dx}' : '${delta.dx}';
     final dyStr = delta.dy >= 0 ? '+${delta.dy}' : '${delta.dy}';
 
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
+    final sosNotif = AppNotification(
+      id: 'notif-$sosId',
+      title: 'SOS trimis către ${nearest.name}',
+      body: 'Echipajul de prim ajutor (${bestDist}m) și prietenii tăi au primit poziția.',
+      conversationId: 'group:squad-bp42',
+      isOfficial: false,
+      isSos: true,
+      createdAt: DateTime.now(),
+      read: false,
+    );
+
+    _snapshot = _copySnapshot(
+      activeBanner: _snapshot.me.notificationsEnabled ? sosNotif : null,
+      notifications: [sosNotif, ..._snapshot.notifications],
       sos: SosState(
         active: true,
         sentAt: DateTime.now(),
@@ -488,8 +621,11 @@ class MockMeshService extends MeshService {
         nearestSecurityDistM: bestDist,
         hopsToGateway: 2,
       ),
-      telemetry: _snapshot.telemetry,
     );
+    if (_snapshot.me.notificationsEnabled) {
+      _scheduleBannerDismiss();
+      LocalPushBridge.showPush(title: sosNotif.title, body: sosNotif.body);
+    }
 
     _enqueueMessage(
       MeshMessage(
@@ -502,7 +638,7 @@ class MockMeshService extends MeshService {
         senderId: _snapshot.me.id,
         senderName: 'SOS URGENT (Tu)',
         text:
-            'SOS @ (${dxStr}m, ${dyStr}m) • Bat ${_snapshot.telemetry.batteryPct}% • Grupa ${card.bloodType} • Alergii: ${card.allergies.isEmpty ? 'niciuna' : card.allergies}',
+            'SOS @ (${dxStr}m, ${dyStr}m) • Grupa ${card.bloodType} • Alergii: ${card.allergies.isEmpty ? 'niciuna' : card.allergies}',
         timestamp: DateTime.now(),
         verifiedEd25519: true,
         encryptedE2EE: false,
@@ -513,78 +649,51 @@ class MockMeshService extends MeshService {
 
   @override
   void cancelSos() {
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: const SosState(active: false),
-      telemetry: _snapshot.telemetry,
-    );
+    _snapshot = _copySnapshot(sos: const SosState(active: false));
     notifyListeners();
   }
 
   @override
   void toggleFindMeFlash([String? targetFriendId]) {
     final nextActive = !_snapshot.me.flashSyncActive;
-    _snapshot = MeshSnapshot(
+    _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(flashSyncActive: nextActive),
       friends: _snapshot.friends
           .map((f) => targetFriendId == null || f.id == targetFriendId
               ? f.copyWith(flashSyncActive: nextActive)
               : f)
           .toList(),
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
     notifyListeners();
   }
 
   @override
   void toggleGhostMode() {
-    _snapshot = MeshSnapshot(
+    _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(ghostMode: !_snapshot.me.ghostMode),
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
     notifyListeners();
   }
 
   @override
   void toggleAutoBatterySaver() {
-    _snapshot = MeshSnapshot(
+    _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(autoBatterySaver: !_snapshot.me.autoBatterySaver),
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
     notifyListeners();
   }
 
   @override
   void updateProfile({required String firstName, required String lastName}) {
-    _snapshot = MeshSnapshot(
+    _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(
-        firstName: firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim(),
-        lastName: lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim(),
+        firstName: firstName.trim().isEmpty
+            ? _snapshot.me.firstName
+            : firstName.trim(),
+        lastName: lastName.trim().isEmpty
+            ? _snapshot.me.lastName
+            : lastName.trim(),
       ),
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
     notifyListeners();
   }
@@ -619,16 +728,10 @@ class MockMeshService extends MeshService {
     final target = _snapshot.friends[idx];
     final nextLost = !target.isLostPhone;
 
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
+    _snapshot = _copySnapshot(
       friends: _snapshot.friends
           .map((f) => f.id == friendId ? f.copyWith(isLostPhone: nextLost) : f)
           .toList(),
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
 
     if (nextLost) {
@@ -659,10 +762,7 @@ class MockMeshService extends MeshService {
   void reportZoneVibe(int zoneId, {required bool isHype}) {
     final idx = _snapshot.zones.indexWhere((z) => z.id == zoneId);
     if (idx == -1) return;
-    final zone = _snapshot.zones[idx];
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
+    _snapshot = _copySnapshot(
       zones: _snapshot.zones
           .map(
             (z) => z.id == zoneId
@@ -675,9 +775,6 @@ class MockMeshService extends MeshService {
                 : z,
           )
           .toList(),
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(
         packetsForwarded: _snapshot.telemetry.packetsForwarded + 1,
       ),
@@ -687,14 +784,8 @@ class MockMeshService extends MeshService {
 
   @override
   void updateMedicalCard(MedicalCard card) {
-    _snapshot = MeshSnapshot(
+    _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(medicalCard: card),
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
     notifyListeners();
   }
@@ -707,13 +798,7 @@ class MockMeshService extends MeshService {
       _snapshot.telemetry.isCharging,
       _snapshot.telemetry.relayRole,
     );
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
+    _snapshot = _copySnapshot(
       telemetry: _snapshot.telemetry.copyWith(
         batteryPct: clamped,
         relayRole: nextRole,
@@ -729,13 +814,7 @@ class MockMeshService extends MeshService {
       charging,
       _snapshot.telemetry.relayRole,
     );
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
+    _snapshot = _copySnapshot(
       telemetry: _snapshot.telemetry.copyWith(
         isCharging: charging,
         relayRole: nextRole,
@@ -746,14 +825,8 @@ class MockMeshService extends MeshService {
 
   @override
   void setHeadingDeg(double deg) {
-    _snapshot = MeshSnapshot(
+    _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(headingDeg: ((deg % 360) + 360) % 360),
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
     );
     notifyListeners();
   }
@@ -772,13 +845,8 @@ class MockMeshService extends MeshService {
       }
     }
 
-    _snapshot = MeshSnapshot(
+    _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(delta: clamped),
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(
         anchorCorrected: nearestAnchorName != null,
         nearestAnchorName: nearestAnchorName,
@@ -790,13 +858,7 @@ class MockMeshService extends MeshService {
 
   @override
   void setNetworkMode(NetworkMode mode) {
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
-      friends: _snapshot.friends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
+    _snapshot = _copySnapshot(
       telemetry: _snapshot.telemetry.copyWith(networkMode: mode),
     );
     notifyListeners();
@@ -805,13 +867,7 @@ class MockMeshService extends MeshService {
   @override
   void injectOfficialAlert(String text, {bool spoofed = false}) {
     if (spoofed) {
-      _snapshot = MeshSnapshot(
-        me: _snapshot.me,
-        friends: _snapshot.friends,
-        zones: _snapshot.zones,
-        conversations: _snapshot.conversations,
-        messages: _snapshot.messages,
-        sos: _snapshot.sos,
+      _snapshot = _copySnapshot(
         telemetry: _snapshot.telemetry.copyWith(
           packetsRateLimited: _snapshot.telemetry.packetsRateLimited + 1,
         ),
@@ -829,7 +885,7 @@ class MockMeshService extends MeshService {
         ttl: 10,
         hopCount: 1,
         senderId: 'org-bp-root',
-        senderName: 'Beach, Please! Official',
+        senderName: 'Beach, Please! Official & SOS',
         text: text,
         timestamp: DateTime.now(),
         verifiedEd25519: true,
@@ -867,13 +923,8 @@ class MockMeshService extends MeshService {
         ? _randomHex(4)
         : _snapshot.telemetry.ephemeralIdHex;
 
-    _snapshot = MeshSnapshot(
-      me: _snapshot.me,
+    _snapshot = _copySnapshot(
       friends: movedFriends,
-      zones: _snapshot.zones,
-      conversations: _snapshot.conversations,
-      messages: _snapshot.messages,
-      sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(
         ephemeralIdHex: rotateEphemeral,
         packetsDeduped: _snapshot.telemetry.packetsDeduped + 1,
@@ -892,6 +943,7 @@ class MockMeshService extends MeshService {
   @override
   void dispose() {
     _timer?.cancel();
+    _bannerTimer?.cancel();
     super.dispose();
   }
 }

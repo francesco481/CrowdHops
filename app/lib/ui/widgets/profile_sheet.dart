@@ -201,6 +201,22 @@ class _ProfileSheetState extends State<ProfileSheet> {
                     children: [
                       SwitchListTile(
                         title: const Text(
+                          'Notificări Push & In-App',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
+                        subtitle: const Text(
+                          'Alerte instant pentru mesaje, SOS și Lost & Found',
+                          style: TextStyle(
+                              fontSize: 12, color: CrowdHopsColors.muted),
+                        ),
+                        activeThumbColor: CrowdHopsColors.instaRose,
+                        value: me.notificationsEnabled,
+                        onChanged: (_) => widget.service.toggleNotifications(),
+                      ),
+                      const Divider(height: 1, color: CrowdHopsColors.border),
+                      SwitchListTile(
+                        title: const Text(
                           'Mod Invizibil (Ghost Mode)',
                           style: TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 14),

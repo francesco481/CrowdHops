@@ -7,6 +7,8 @@ import 'ui/screens/map_screen.dart';
 import 'ui/screens/radar_screen.dart';
 import 'ui/screens/sos_screen.dart';
 import 'ui/theme/crowdhops_theme.dart';
+import 'ui/widgets/in_app_notification_banner.dart';
+import 'ui/widgets/notifications_sheet.dart';
 import 'ui/widgets/profile_sheet.dart';
 import 'ui/widgets/top_status_bar.dart';
 
@@ -97,71 +99,104 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
         animation: _service,
         builder: (context, _) {
           final snapshot = _service.snapshot;
+          final banner = snapshot.activeBanner;
           return Scaffold(
             body: SafeArea(
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 430),
-                  child: Column(
+                  child: Stack(
                     children: [
-                      TopStatusBar(
-                        snapshot: snapshot,
-                        service: _service,
-                        onOpenQr: () =>
-                            _showQrModal(context, snapshot.me.fullName),
-                        onOpenProfile: () => showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: CrowdHopsColors.surface,
-                          builder: (_) => ProfileSheet(service: _service),
-                        ),
-                      ),
-                      if (snapshot.telemetry.relayRole == RelayRole.lastBreath)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 7),
-                          color: CrowdHopsColors.red.withValues(alpha: 0.16),
-                          child: const Text(
-                            'Baterie scăzută (≤15%) — ultimul tău loc rămâne vizibil grupului.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFFFCA5A5),
+                      Column(
+                        children: [
+                          TopStatusBar(
+                            snapshot: snapshot,
+                            service: _service,
+                            onOpenQr: () =>
+                                _showQrModal(context, snapshot.me.fullName),
+                            onOpenNotifications: () => showModalBottomSheet(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: CrowdHopsColors.surface,
+                              builder: (_) => NotificationsSheet(
+                                service: _service,
+                                onOpenConversation: (convId) => setState(() {
+                                  _chatConvId = convId;
+                                  _tabIndex = 2;
+                                }),
+                              ),
+                            ),
+                            onOpenProfile: () => showModalBottomSheet(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: CrowdHopsColors.surface,
+                              builder: (_) => ProfileSheet(service: _service),
                             ),
                           ),
-                        ),
-                      Expanded(
-                        child: switch (_tabIndex) {
-                          0 => MapScreen(
-                              snapshot: snapshot,
-                              service: _service,
-                              onOpenQr: () =>
-                                  _showQrModal(context, snapshot.me.fullName),
-                              onOpenRadarFor: (id) => setState(() {
-                                _radarFriendId = id;
-                                _tabIndex = 1;
-                              }),
-                              onOpenChatFor: (id) => setState(() {
-                                _chatConvId = 'dm:$id';
-                                _tabIndex = 2;
-                              }),
+                          if (snapshot.telemetry.relayRole ==
+                              RelayRole.lastBreath)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 7),
+                              color: CrowdHopsColors.red.withValues(alpha: 0.16),
+                              child: const Text(
+                                'Baterie scăzută (≤15%) — ultimul tău loc rămâne vizibil grupului.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFFCA5A5),
+                                ),
+                              ),
                             ),
-                          1 => RadarScreen(
-                              snapshot: snapshot,
-                              service: _service,
-                              initialFriendId: _radarFriendId,
-                            ),
-                          2 => ChatScreen(
-                              snapshot: snapshot,
-                              service: _service,
-                              initialConversationId: _chatConvId,
-                            ),
-                          _ =>
-                            SosScreen(snapshot: snapshot, service: _service),
-                        },
+                          Expanded(
+                            child: switch (_tabIndex) {
+                              0 => MapScreen(
+                                  snapshot: snapshot,
+                                  service: _service,
+                                  onOpenQr: () =>
+                                      _showQrModal(context, snapshot.me.fullName),
+                                  onOpenRadarFor: (id) => setState(() {
+                                    _radarFriendId = id;
+                                    _tabIndex = 1;
+                                  }),
+                                  onOpenChatFor: (id) => setState(() {
+                                    _chatConvId = 'dm:$id';
+                                    _tabIndex = 2;
+                                  }),
+                                ),
+                              1 => RadarScreen(
+                                  snapshot: snapshot,
+                                  service: _service,
+                                  initialFriendId: _radarFriendId,
+                                ),
+                              2 => ChatScreen(
+                                  snapshot: snapshot,
+                                  service: _service,
+                                  initialConversationId: _chatConvId,
+                                ),
+                              _ => SosScreen(
+                                  snapshot: snapshot,
+                                  service: _service,
+                                ),
+                            },
+                          ),
+                        ],
                       ),
+                      if (banner != null)
+                        InAppNotificationBanner(
+                          notification: banner,
+                          onDismiss: _service.dismissNotificationBanner,
+                          onTap: () {
+                            _service.dismissNotificationBanner();
+                            _service.markConversationRead(banner.conversationId);
+                            setState(() {
+                              _chatConvId = banner.conversationId;
+                              _tabIndex = 2;
+                            });
+                          },
+                        ),
                     ],
                   ),
                 ),

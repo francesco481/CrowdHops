@@ -293,6 +293,41 @@ class MeshTelemetry {
   }
 }
 
+class AppNotification {
+  final String id;
+  final String title;
+  final String body;
+  final String conversationId;
+  final bool isOfficial;
+  final bool isSos;
+  final DateTime createdAt;
+  final bool read;
+
+  const AppNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.conversationId,
+    required this.isOfficial,
+    required this.isSos,
+    required this.createdAt,
+    required this.read,
+  });
+
+  AppNotification copyWith({bool? read}) {
+    return AppNotification(
+      id: id,
+      title: title,
+      body: body,
+      conversationId: conversationId,
+      isOfficial: isOfficial,
+      isSos: isSos,
+      createdAt: createdAt,
+      read: read ?? this.read,
+    );
+  }
+}
+
 class LocalUserState {
   final String id;
   final String firstName;
@@ -301,6 +336,7 @@ class LocalUserState {
   final double headingDeg;
   final bool ghostMode;
   final bool autoBatterySaver;
+  final bool notificationsEnabled;
   final bool flashSyncActive;
   final int flashHue;
   final String squadCode;
@@ -314,6 +350,7 @@ class LocalUserState {
     required this.headingDeg,
     required this.ghostMode,
     required this.autoBatterySaver,
+    required this.notificationsEnabled,
     required this.flashSyncActive,
     required this.flashHue,
     required this.squadCode,
@@ -336,6 +373,7 @@ class LocalUserState {
     double? headingDeg,
     bool? ghostMode,
     bool? autoBatterySaver,
+    bool? notificationsEnabled,
     bool? flashSyncActive,
     MedicalCard? medicalCard,
   }) {
@@ -347,6 +385,7 @@ class LocalUserState {
       headingDeg: headingDeg ?? this.headingDeg,
       ghostMode: ghostMode ?? this.ghostMode,
       autoBatterySaver: autoBatterySaver ?? this.autoBatterySaver,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
       flashSyncActive: flashSyncActive ?? this.flashSyncActive,
       flashHue: flashHue,
       squadCode: squadCode,
@@ -361,6 +400,8 @@ class MeshSnapshot {
   final List<FestivalZone> zones;
   final List<Conversation> conversations;
   final List<MeshMessage> messages;
+  final AppNotification? activeBanner;
+  final List<AppNotification> notifications;
   final SosState sos;
   final MeshTelemetry telemetry;
 
@@ -370,6 +411,8 @@ class MeshSnapshot {
     required this.zones,
     required this.conversations,
     required this.messages,
+    this.activeBanner,
+    required this.notifications,
     required this.sos,
     required this.telemetry,
   });

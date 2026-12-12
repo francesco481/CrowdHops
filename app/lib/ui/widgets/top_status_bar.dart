@@ -7,6 +7,7 @@ class TopStatusBar extends StatelessWidget {
   final MeshSnapshot snapshot;
   final MeshService service;
   final VoidCallback onOpenQr;
+  final VoidCallback onOpenNotifications;
   final VoidCallback onOpenProfile;
 
   const TopStatusBar({
@@ -14,6 +15,7 @@ class TopStatusBar extends StatelessWidget {
     required this.snapshot,
     required this.service,
     required this.onOpenQr,
+    required this.onOpenNotifications,
     required this.onOpenProfile,
   });
 
@@ -22,6 +24,7 @@ class TopStatusBar extends StatelessWidget {
     final telemetry = snapshot.telemetry;
     final me = snapshot.me;
     final sos = snapshot.sos;
+    final unreadNotifs = snapshot.notifications.where((n) => !n.read).length;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
@@ -89,6 +92,29 @@ class TopStatusBar extends StatelessWidget {
           Row(
             children: [
               _IconBtn(icon: Icons.qr_code, onTap: onOpenQr),
+              const SizedBox(width: 8),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  _IconBtn(
+                    icon: Icons.notifications_none,
+                    onTap: onOpenNotifications,
+                  ),
+                  if (unreadNotifs > 0)
+                    Positioned(
+                      right: -1,
+                      top: -1,
+                      child: Container(
+                        width: 10,
+                        height: 10,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: CrowdHopsColors.instaRose,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               const SizedBox(width: 8),
               InkWell(
                 onTap: onOpenProfile,
