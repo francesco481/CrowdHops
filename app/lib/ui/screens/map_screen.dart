@@ -8,6 +8,7 @@ import '../../domain/geo.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
+import '../../services/offline_tile_provider.dart';
 import '../theme/crowdhops_theme.dart';
 
 class MapScreen extends StatefulWidget {
@@ -56,13 +57,14 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _focusOn(LatLng target, [double zoom = 16.8]) {
-    _currentZoom = zoom.clamp(4.0, 19.0);
+    _currentZoom = zoom.clamp(OfflineMapPack.minZoom, OfflineMapPack.maxZoom);
     _mapController.move(target, _currentZoom);
   }
 
   void _zoomBy(double delta) {
     final center = _mapController.camera.center;
-    _currentZoom = (_mapController.camera.zoom + delta).clamp(4.0, 19.0);
+    _currentZoom = (_mapController.camera.zoom + delta)
+        .clamp(OfflineMapPack.minZoom, OfflineMapPack.maxZoom);
     _mapController.move(center, _currentZoom);
   }
 
@@ -83,15 +85,18 @@ class _MapScreenState extends State<MapScreen> {
 
     return Stack(
       children: [
-        // 100% Free OpenStreetMap tiles + Dark Mode + Global-Normalized KDE Heatmap
+        // 100% Offline bundled OpenStreetMap tiles (Costinești) + Dark Mode + KDE Heatmap
         Positioned.fill(
           child: FlutterMap(
             mapController: _mapController,
             options: MapOptions(
               initialCenter: const LatLng(festivalAnchorLat, festivalAnchorLng),
               initialZoom: _currentZoom,
-              minZoom: 4.0,
-              maxZoom: 19.0,
+              minZoom: OfflineMapPack.minZoom,
+              maxZoom: OfflineMapPack.maxZoom,
+              cameraConstraint: CameraConstraint.contain(
+                bounds: OfflineMapPack.bounds,
+              ),
               interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.all,
               ),
@@ -105,8 +110,11 @@ class _MapScreenState extends State<MapScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'app.crowdhops.festival',
+                urlTemplate: OfflineMapPack.tileUrlTemplate,
+                fallbackUrl: OfflineMapPack.fallbackAsset,
+                tileProvider: OfflineMapPack.createTileProvider(),
+                minNativeZoom: OfflineMapPack.minZoom.toInt(),
+                maxNativeZoom: OfflineMapPack.maxNativeZoom,
                 tileBuilder: (context, tileWidget, tile) => ColorFiltered(
                   colorFilter: _osmDarkFilter,
                   child: tileWidget,
@@ -292,6 +300,46 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                   ],
                 ),
+              ),
+            ),
+          ),
+        ),
+
+        // Subtle Offline Map badge & OSM attribution
+        Positioned(
+          left: 12,
+          bottom: selected != null ? 148 : 18,
+          child: IgnorePointer(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xBF0B0C12),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: CrowdHopsColors.mint.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.offline_pin_rounded,
+                    size: 13,
+                    color: CrowdHopsColors.mint,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    l10n.t(
+                      'Hartă Offline · Costinești (OSM)',
+                      'Offline Map · Costinești (OSM)',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: CrowdHopsColors.mint,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
