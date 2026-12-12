@@ -1,0 +1,60 @@
+import 'dart:math' as math;
+import 'models.dart';
+
+int distanceMeters(GeoDelta4 a, GeoDelta4 b) {
+  final dx = (b.dx - a.dx).toDouble();
+  final dy = (b.dy - a.dy).toDouble();
+  return math.sqrt(dx * dx + dy * dy).round();
+}
+
+/// Bearing clockwise from North (0 = North, 90 = East).
+double bearingDegrees(GeoDelta4 from, GeoDelta4 to) {
+  final dx = (to.dx - from.dx).toDouble();
+  final dy = (to.dy - from.dy).toDouble();
+  final rad = math.atan2(dx, dy);
+  return (rad * 180.0 / math.pi + 360.0) % 360.0;
+}
+
+double relativeAngleDeg(GeoDelta4 from, GeoDelta4 to, double headingDeg) {
+  return (bearingDegrees(from, to) - headingDeg + 360.0) % 360.0;
+}
+
+String cardinalDirection(double deg) {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SV', 'V', 'NV'];
+  final idx = (((deg % 360) + 360) % 360 / 45.0).round() % 8;
+  return dirs[idx];
+}
+
+GeoDelta4 clampGeoDelta4(num dx, num dy) {
+  return GeoDelta4(
+    dx: dx.round().clamp(-32767, 32767),
+    dy: dy.round().clamp(-32767, 32767),
+  );
+}
+
+/// Hysteresis relay selection matching spec/PROTOCOL.md:
+/// ON >=45% or charging, OFF <=30%, Last Breath <=15%.
+RelayRole computeRelayRole(
+  int batteryPct,
+  bool isCharging,
+  RelayRole previousRole,
+) {
+  if (batteryPct <= 15 && !isCharging) {
+    return RelayRole.lastBreath;
+  }
+  if (isCharging || batteryPct >= 45) {
+    return RelayRole.relay;
+  }
+  if (batteryPct <= 30) {
+    return RelayRole.leaf;
+  }
+  return previousRole == RelayRole.lastBreath ? RelayRole.leaf : previousRole;
+}
+
+String formatAgeSeconds(DateTime lastSeen, DateTime now) {
+  final sec = math.max(0, now.difference(lastSeen).inSeconds);
+  if (sec < 5) return 'acum';
+  if (sec < 60) return 'acum ${sec}s';
+  final min = sec ~/ 60;
+  return 'acum ${min}m';
+}

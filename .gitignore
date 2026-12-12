@@ -1,0 +1,9 @@
+.DS_Store
+.dart_tool/
+.packages
+build/
+app/.dart_tool/
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+*.log
