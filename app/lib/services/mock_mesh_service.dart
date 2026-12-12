@@ -17,8 +17,11 @@ import 'mesh_service.dart';
 class MockMeshService extends MeshService {
   /// [keyVault] stores this device's identity and squad keys. Without one,
   /// keys live in memory only and change on every start (fine for tests).
-  MockMeshService({bool autoTick = true, KeyVault? keyVault})
-      : _autoTick = autoTick,
+  MockMeshService({
+    bool autoTick = true,
+    KeyVault? keyVault,
+    bool requireOnboarding = false,
+  })  : _autoTick = autoTick,
         _keyVault = keyVault ?? KeyVault(MemorySecretStore()) {
     final now = DateTime.now();
 
@@ -106,11 +109,11 @@ class MockMeshService extends MeshService {
     }
 
     _snapshot = MeshSnapshot(
-      me: const LocalUserState(
+      me: LocalUserState(
         id: 'me-local',
-        firstName: 'Andrei',
-        lastName: 'Popescu',
-        delta: GeoDelta4(dx: -35, dy: -15),
+        firstName: requireOnboarding ? '' : 'Andrei',
+        lastName: requireOnboarding ? '' : 'Popescu',
+        delta: const GeoDelta4(dx: -35, dy: -15),
         headingDeg: 18,
         ghostMode: false,
         autoBatterySaver: true,
@@ -119,12 +122,13 @@ class MockMeshService extends MeshService {
         flashSyncActive: false,
         flashHue: 155,
         squadCode: 'BP26-NEON-7C4D',
-        medicalCard: MedicalCard(
+        medicalCard: const MedicalCard(
           bloodType: 'A+',
           allergies: 'Penicilină',
           conditions: 'Astm ușor (inhalator în rucsac)',
           emergencyContact: 'Alex (+40 722 000 112)',
         ),
+        needsOnboarding: requireOnboarding,
       ),
       friends: [
         FriendNode(
@@ -1092,16 +1096,104 @@ class MockMeshService extends MeshService {
   }
 
   @override
+  void completeOnboarding({required String firstName, required String lastName}) {
+    final cleanFirst = firstName.trim();
+    final cleanLast = lastName.trim();
+    if (cleanFirst.isEmpty || cleanLast.isEmpty) return;
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        needsOnboarding: false,
+      ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void removeFriend(String friendId) {
+    if (!_snapshot.friends.any((f) => f.id == friendId)) return;
+    final dmId = 'dm:$friendId';
+    _snapshot = _copySnapshot(
+      friends: _snapshot.friends.where((f) => f.id != friendId).toList(),
+      conversations:
+          _snapshot.conversations.where((c) => c.id != dmId).toList(),
+      messages:
+          _snapshot.messages.where((m) => m.conversationId != dmId).toList(),
+    );
+    notifyListeners();
+    unawaited(_keyVault.removeContact(friendId).catchError((_) {}));
+  }
+
+  @override
+  void leaveGroup(String conversationId) {
+    final exists = _snapshot.conversations
+        .any((c) => c.id == conversationId && c.kind == ConversationKind.group);
+    if (!exists) return;
+    _snapshot = _copySnapshot(
+      conversations: _snapshot.conversations
+          .where((c) => c.id != conversationId)
+          .toList(),
+      messages: _snapshot.messages
+          .where((m) => m.conversationId != conversationId)
+          .toList(),
+    );
+    notifyListeners();
+    unawaited(_keyVault.removeSquad(conversationId).catchError((_) {}));
+  }
+
+  @override
+  void disconnectAllFriends() {
+    final groupIds = _snapshot.conversations
+        .where((c) => c.kind == ConversationKind.group)
+        .map((c) => c.id)
+        .toList();
+    if (_snapshot.friends.isEmpty && groupIds.isEmpty) return;
+
+    final oldFriendIds = _snapshot.friends.map((f) => f.id).toList();
+    final officialOnly = _snapshot.conversations
+        .where((c) => c.id == 'channel:official')
+        .toList();
+    _seenMsgIds.clear();
+    _snapshot = _copySnapshot(
+      friends: const [],
+      conversations: officialOnly,
+      messages: _snapshot.messages
+          .where((m) => m.conversationId == 'channel:official')
+          .toList(),
+      notifications: const [],
+      clearBanner: true,
+      clearMeeting: true,
+      telemetry: _snapshot.telemetry.copyWith(seenCacheSize: 0),
+    );
+    notifyListeners();
+    for (final id in oldFriendIds) {
+      unawaited(_keyVault.removeContact(id).catchError((_) {}));
+    }
+    for (final gid in groupIds) {
+      unawaited(_keyVault.removeSquad(gid).catchError((_) {}));
+    }
+  }
+
+  @override
   void updateProfile({required String firstName, required String lastName}) {
     final cleanFirst =
         firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
     final cleanLast =
         lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim();
+    if (cleanFirst.isEmpty || cleanLast.isEmpty) return;
     if (cleanFirst == _snapshot.me.firstName &&
-        cleanLast == _snapshot.me.lastName) {
+        cleanLast == _snapshot.me.lastName &&
+        !_snapshot.me.needsOnboarding) {
       return;
     }
 
+    // Before changing first/last name, disconnect from all friends & leave all groups.
+    final oldFriendIds = _snapshot.friends.map((f) => f.id).toList();
+    final oldGroupIds = _snapshot.conversations
+        .where((c) => c.kind == ConversationKind.group)
+        .map((c) => c.id)
+        .toList();
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
         .toList();
@@ -1121,6 +1213,7 @@ class MockMeshService extends MeshService {
         flashHue: _snapshot.me.flashHue,
         squadCode: 'BP26-NEON-${_randomHex(2).toUpperCase()}',
         medicalCard: _snapshot.me.medicalCard,
+        needsOnboarding: false,
       ),
       friends: const [],
       conversations: officialOnly,
@@ -1135,6 +1228,12 @@ class MockMeshService extends MeshService {
       ),
     );
     notifyListeners();
+    for (final id in oldFriendIds) {
+      unawaited(_keyVault.removeContact(id).catchError((_) {}));
+    }
+    for (final gid in oldGroupIds) {
+      unawaited(_keyVault.removeSquad(gid).catchError((_) {}));
+    }
   }
 
   @override

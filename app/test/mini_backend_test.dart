@@ -323,13 +323,26 @@ void main() {
       squadBefore,
     );
 
-    // 5. Changing first/last name wipes all history & rotates keys (unreachable by old identity)
+    // 5. Changing first/last name disconnects all friends, leaves all groups, & rotates keys
     final oldUserId = service.snapshot.me.id;
     final oldSquadCode = service.snapshot.me.squadCode;
     final oldQr = service.buildQrInviteUri();
+    final extraGroupId = service.createGroup('Afterparty');
     expect(service.snapshot.messages.isNotEmpty, true);
     expect(service.snapshot.friends.isNotEmpty, true);
+    expect(
+      service.snapshot.conversations.any((c) => c.id == extraGroupId),
+      true,
+    );
 
+    // Leaving a group individually works
+    service.leaveGroup(extraGroupId);
+    expect(
+      service.snapshot.conversations.any((c) => c.id == extraGroupId),
+      false,
+    );
+
+    // Renaming disconnects remaining friends & leaves remaining groups before rotating keys
     service.updateProfile(firstName: 'Mihai', lastName: 'Stan');
     await Future<void>.delayed(const Duration(milliseconds: 40));
 
@@ -484,5 +497,50 @@ void main() {
 
     alice.dispose();
     bob.dispose();
+  });
+
+  test('LocalMeshService requires onboarding on fresh install and persists name', () async {
+    final store = InMemoryMeshStore();
+    final crypto = MeshCrypto();
+    final firstRun = LocalMeshService(
+      crypto: crypto,
+      transport: LoopbackSimTransport(
+        crypto: crypto,
+        squadRootKey: kDefaultSquadRootKey,
+        autoTick: false,
+      ),
+      storeFactory: () async => store,
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await firstRun.initialize();
+    expect(firstRun.snapshot.me.needsOnboarding, true);
+    expect(firstRun.snapshot.me.fullName, isEmpty);
+    expect(firstRun.snapshot.friends, isEmpty);
+    expect(firstRun.snapshot.conversations.length, 1);
+    expect(firstRun.snapshot.conversations.first.id, 'channel:official');
+
+    firstRun.completeOnboarding(firstName: 'Maria', lastName: 'Dobre');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(firstRun.snapshot.me.needsOnboarding, false);
+    expect(firstRun.snapshot.me.fullName, 'Maria Dobre');
+    firstRun.dispose();
+
+    // Second launch using the same persisted store skips onboarding.
+    final secondRun = LocalMeshService(
+      crypto: crypto,
+      transport: LoopbackSimTransport(
+        crypto: crypto,
+        squadRootKey: kDefaultSquadRootKey,
+        autoTick: false,
+      ),
+      storeFactory: () async => store,
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await secondRun.initialize();
+    expect(secondRun.snapshot.me.needsOnboarding, false);
+    expect(secondRun.snapshot.me.fullName, 'Maria Dobre');
+    secondRun.dispose();
   });
 }

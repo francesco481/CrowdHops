@@ -46,6 +46,7 @@ class LocalMeshService extends MeshService {
   final Future<LocalMeshStore> Function()? _storeFactory;
   final MeshTransport? _injectedTransport;
   final bool _autoTick;
+  final bool _requireOnboarding;
 
   late LocalMeshStore _store;
   late MeshTransport _transport;
@@ -91,13 +92,15 @@ class LocalMeshService extends MeshService {
     MeshTransport? transport,
     bool autoTick = true,
     PositionShareThrottle? positionThrottle,
+    bool requireOnboarding = false,
   })  : _crypto = crypto ?? MeshCrypto(),
         _positionThrottle = positionThrottle ?? PositionShareThrottle(),
         _router = router ?? MeshRouter(),
         _keyVault = keyVault ?? KeyVault(MemorySecretStore()),
         _storeFactory = storeFactory,
         _injectedTransport = transport,
-        _autoTick = autoTick {
+        _autoTick = autoTick,
+        _requireOnboarding = requireOnboarding {
     _snapshot = _buildInitialSeedSnapshot();
     unawaited(initialize());
   }
@@ -193,11 +196,20 @@ class LocalMeshService extends MeshService {
     final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final ephem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec);
 
+    final resolvedFirst = identity.firstName.trim().isNotEmpty
+        ? identity.firstName
+        : _snapshot.me.firstName;
+    final resolvedLast = identity.lastName.trim().isNotEmpty
+        ? identity.lastName
+        : _snapshot.me.lastName;
+    final stillNeedsOnboarding =
+        _requireOnboarding && (resolvedFirst.trim().isEmpty || resolvedLast.trim().isEmpty);
+
     _snapshot = _copySnapshot(
       me: LocalUserState(
         id: identity.userId,
-        firstName: identity.firstName,
-        lastName: identity.lastName,
+        firstName: resolvedFirst,
+        lastName: resolvedLast,
         delta: _snapshot.me.delta,
         headingDeg: _snapshot.me.headingDeg,
         ghostMode: identity.ghostMode,
@@ -208,16 +220,20 @@ class LocalMeshService extends MeshService {
         flashHue: _snapshot.me.flashHue,
         squadCode: identity.squadId,
         medicalCard: identity.medicalCard,
+        needsOnboarding: stillNeedsOnboarding,
       ),
-      friends: storedFriends.isNotEmpty ? storedFriends : _snapshot.friends,
+      friends: storedFriends,
       conversations: storedConvs.isNotEmpty ? storedConvs : _snapshot.conversations,
-      messages: storedMsgs.isNotEmpty ? storedMsgs : _snapshot.messages,
+      messages: storedMsgs,
       notifications: storedNotifs,
       telemetry: _snapshot.telemetry.copyWith(
         ephemeralIdHex: WireCodec.bytesToHex(ephem),
         seenCacheSize: _router.seenCacheSize,
       ),
     );
+    if (resolvedFirst != identity.firstName || resolvedLast != identity.lastName) {
+      await _persistIdentity();
+    }
 
     _transport = _injectedTransport ??
         (!kIsWeb &&
@@ -295,7 +311,10 @@ class LocalMeshService extends MeshService {
     }
 
     _adoptIdentity(identity);
-    _groupSquadKeys['group:squad-bp42'] ??= await SquadKey.fromRootKey(_squadRootKey);
+    if (_snapshot.conversations.any((c) => c.id == _defaultGroupId)) {
+      _groupSquadKeys[_defaultGroupId] ??=
+          await SquadKey.fromRootKey(_squadRootKey);
+    }
     _groupSquadKeys.addAll(savedSquads);
 
     var changed = false;
@@ -957,7 +976,10 @@ class LocalMeshService extends MeshService {
       await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec),
     )}';
 
-    final groups = <String, Uint8List>{_defaultGroupId: _squadRootKey};
+    final groups = <String, Uint8List>{
+      if (_snapshot.conversations.any((c) => c.id == _defaultGroupId))
+        _defaultGroupId: _squadRootKey,
+    };
     for (final entry in _groupSquadKeys.entries) {
       groups.putIfAbsent(entry.key, () => entry.value.rootKey);
     }
@@ -1624,28 +1646,170 @@ class LocalMeshService extends MeshService {
   }
 
   @override
+  void completeOnboarding({required String firstName, required String lastName}) {
+    final cleanFirst = firstName.trim();
+    final cleanLast = lastName.trim();
+    if (cleanFirst.isEmpty || cleanLast.isEmpty) return;
+
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        needsOnboarding: false,
+      ),
+    );
+    notifyListeners();
+    if (_initialized) {
+      unawaited(_persistIdentity());
+      unawaited(_publishLocalBeacon());
+    }
+  }
+
+  @override
+  void removeFriend(String friendId) {
+    final target =
+        _snapshot.friends.where((f) => f.id == friendId).firstOrNull;
+    if (target == null) return;
+
+    _qrContacts.remove(friendId);
+    _friendPubKeys.remove(target.ephemeralIdHex);
+    final dmId = 'dm:$friendId';
+
+    _snapshot = _copySnapshot(
+      friends: _snapshot.friends.where((f) => f.id != friendId).toList(),
+      conversations:
+          _snapshot.conversations.where((c) => c.id != dmId).toList(),
+      messages:
+          _snapshot.messages.where((m) => m.conversationId != dmId).toList(),
+    );
+    notifyListeners();
+
+    unawaited(_removeFriendPersistenceAsync(friendId, dmId));
+  }
+
+  Future<void> _removeFriendPersistenceAsync(String friendId, String dmId) async {
+    try {
+      await _keyVault.removeContact(friendId);
+    } on Object catch (_) {}
+    if (_initialized) {
+      await _store.deleteFriend(friendId);
+      await _store.deleteConversation(dmId);
+    }
+  }
+
+  @override
+  void leaveGroup(String conversationId) {
+    final target = _snapshot.conversations
+        .where((c) => c.id == conversationId && c.kind == ConversationKind.group)
+        .firstOrNull;
+    if (target == null) return;
+
+    _groupSquadKeys.remove(conversationId);
+    _snapshot = _copySnapshot(
+      conversations: _snapshot.conversations
+          .where((c) => c.id != conversationId)
+          .toList(),
+      messages: _snapshot.messages
+          .where((m) => m.conversationId != conversationId)
+          .toList(),
+    );
+    notifyListeners();
+    unawaited(_leaveGroupPersistenceAsync(conversationId));
+  }
+
+  Future<void> _leaveGroupPersistenceAsync(String conversationId) async {
+    try {
+      await _keyVault.removeSquad(conversationId);
+    } on Object catch (_) {}
+    if (_initialized) {
+      await _store.deleteConversation(conversationId);
+    }
+  }
+
+  @override
+  void disconnectAllFriends() {
+    final hasGroups = _snapshot.conversations
+        .any((c) => c.kind == ConversationKind.group);
+    if (_snapshot.friends.isEmpty && !hasGroups) return;
+
+    final contactIds = _qrContacts.keys.toList();
+    final groupIds = _snapshot.conversations
+        .where((c) => c.kind == ConversationKind.group)
+        .map((c) => c.id)
+        .toList();
+    final officialOnly = _snapshot.conversations
+        .where((c) => c.id == 'channel:official')
+        .toList();
+    _qrContacts.clear();
+    _friendPubKeys.clear();
+    _groupSquadKeys.clear();
+    _router.resetAllState();
+
+    _snapshot = _copySnapshot(
+      friends: const [],
+      conversations: officialOnly,
+      messages: _snapshot.messages
+          .where((m) => m.conversationId == 'channel:official')
+          .toList(),
+      notifications: const [],
+      clearBanner: true,
+      clearMeeting: true,
+      telemetry: _snapshot.telemetry.copyWith(seenCacheSize: 0),
+    );
+    notifyListeners();
+    unawaited(_disconnectAllPersistenceAsync(contactIds, groupIds));
+  }
+
+  Future<void> _disconnectAllPersistenceAsync(
+    List<String> contactIds,
+    List<String> groupIds,
+  ) async {
+    for (final id in contactIds) {
+      try {
+        await _keyVault.removeContact(id);
+      } on Object catch (_) {}
+    }
+    for (final gid in groupIds) {
+      try {
+        await _keyVault.removeSquad(gid);
+      } on Object catch (_) {}
+    }
+    if (_initialized) {
+      await _store.wipeAllHistoryAndKeys();
+      for (final c in _snapshot.conversations) {
+        await _store.upsertConversation(c);
+      }
+    }
+  }
+
+  @override
   void updateProfile({required String firstName, required String lastName}) {
     final cleanFirst =
         firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
     final cleanLast =
         lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim();
+    if (cleanFirst.isEmpty || cleanLast.isEmpty) return;
     if (cleanFirst == _snapshot.me.firstName &&
-        cleanLast == _snapshot.me.lastName) {
+        cleanLast == _snapshot.me.lastName &&
+        !_snapshot.me.needsOnboarding) {
       return;
     }
 
-    // Changing first/last name after first connection burns all chat/friend history
-    // and rotates cryptographic keys so the old identity becomes unreachable.
+    // Before changing first/last name, disconnect from all friends and leave all groups,
+    // burn local chat history, and rotate cryptographic keys.
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
         .toList();
+    _qrContacts.clear();
     _friendPubKeys.clear();
+    _groupSquadKeys.clear();
     _router.resetAllState();
 
     _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(
         firstName: cleanFirst,
         lastName: cleanLast,
+        needsOnboarding: false,
       ),
       friends: const [],
       conversations: officialOnly,
@@ -1997,91 +2161,95 @@ class LocalMeshService extends MeshService {
 
   MeshSnapshot _buildInitialSeedSnapshot() {
     final now = DateTime.now();
-    final initialMessages = <MeshMessage>[
-      MeshMessage(
-        msgId: 'official-01',
-        conversationId: 'channel:official',
-        type: PacketType.officialAlert,
-        priority: QoSPriority.highP1,
-        ttl: 8,
-        hopCount: 2,
-        senderId: 'org-bp-root',
-        senderName: 'Beach, Please! Official & SOS',
-        text:
-            'Alertă meteo: rafale de vânt dinspre mare în următoarele 20 min. Evitați structurile înalte și urmați indicațiile echipelor de siguranță.',
-        timestamp: now.subtract(const Duration(minutes: 3)),
-        verifiedEd25519: true,
-        encryptedE2EE: false,
-        hopTrace: const ['Gateway-Main', 'Relay-7f02', 'Tu'],
-      ),
-      MeshMessage(
-        msgId: 'chat-01',
-        conversationId: 'group:squad-bp42',
-        type: PacketType.squadChat,
-        priority: QoSPriority.normalP2,
-        ttl: 5,
-        hopCount: 2,
-        senderId: 'f-alex',
-        senderName: 'Alex',
-        text: 'Suntem în fața turnului stânga, lângă luminile neon.',
-        timestamp: now.subtract(const Duration(seconds: 75)),
-        verifiedEd25519: false,
-        encryptedE2EE: true,
-        hopTrace: const ['Alex', 'Relay-c812', 'Tu'],
-      ),
-      MeshMessage(
-        msgId: 'chat-02',
-        conversationId: 'group:squad-bp42',
-        type: PacketType.squadChat,
-        priority: QoSPriority.normalP2,
-        ttl: 5,
-        hopCount: 3,
-        senderId: 'f-mara',
-        senderName: 'Mara',
-        text: 'Nu veniți la Bar #1 (coadă ~26m). La Bar #4 merge în 3 minute.',
-        timestamp: now.subtract(const Duration(seconds: 35)),
-        verifiedEd25519: false,
-        encryptedE2EE: true,
-        hopTrace: const ['Mara', 'Relay-11aa', 'Relay-7f02', 'Tu'],
-      ),
-      MeshMessage(
-        msgId: 'dm-alex-1',
-        conversationId: 'dm:f-alex',
-        type: PacketType.squadChat,
-        priority: QoSPriority.normalP2,
-        ttl: 5,
-        hopCount: 1,
-        senderId: 'f-alex',
-        senderName: 'Alex',
-        text: 'Îți țin loc lângă gard, dă-mi ping când vii!',
-        timestamp: now.subtract(const Duration(seconds: 48)),
-        verifiedEd25519: false,
-        encryptedE2EE: true,
-        hopTrace: const ['Alex', 'Tu'],
-      ),
-      MeshMessage(
-        msgId: 'dm-mara-1',
-        conversationId: 'dm:f-mara',
-        type: PacketType.squadChat,
-        priority: QoSPriority.normalP2,
-        ttl: 5,
-        hopCount: 2,
-        senderId: 'me-local',
-        senderName: 'Tu',
-        text: 'Ia-mi și mie o apă dacă e liber la Bar #4 🙏',
-        timestamp: now.subtract(const Duration(seconds: 95)),
-        verifiedEd25519: false,
-        encryptedE2EE: true,
-        hopTrace: const ['Tu', 'Mara'],
-      ),
-    ];
+    final officialAlertMsg = MeshMessage(
+      msgId: 'official-01',
+      conversationId: 'channel:official',
+      type: PacketType.officialAlert,
+      priority: QoSPriority.highP1,
+      ttl: 8,
+      hopCount: 2,
+      senderId: 'org-bp-root',
+      senderName: 'Beach, Please! Official & SOS',
+      text:
+          'Alertă meteo: rafale de vânt dinspre mare în următoarele 20 min. Evitați structurile înalte și urmați indicațiile echipelor de siguranță.',
+      timestamp: now.subtract(const Duration(minutes: 3)),
+      verifiedEd25519: true,
+      encryptedE2EE: false,
+      hopTrace: const ['Gateway-Main', 'Relay-7f02', 'Tu'],
+    );
+    final initialMessages = _requireOnboarding
+        ? <MeshMessage>[officialAlertMsg]
+        : <MeshMessage>[
+            officialAlertMsg,
+            MeshMessage(
+              msgId: 'chat-01',
+              conversationId: 'group:squad-bp42',
+              type: PacketType.squadChat,
+              priority: QoSPriority.normalP2,
+              ttl: 5,
+              hopCount: 2,
+              senderId: 'f-alex',
+              senderName: 'Alex',
+              text: 'Suntem în fața turnului stânga, lângă luminile neon.',
+              timestamp: now.subtract(const Duration(seconds: 75)),
+              verifiedEd25519: false,
+              encryptedE2EE: true,
+              hopTrace: const ['Alex', 'Relay-c812', 'Tu'],
+            ),
+            MeshMessage(
+              msgId: 'chat-02',
+              conversationId: 'group:squad-bp42',
+              type: PacketType.squadChat,
+              priority: QoSPriority.normalP2,
+              ttl: 5,
+              hopCount: 3,
+              senderId: 'f-mara',
+              senderName: 'Mara',
+              text:
+                  'Nu veniți la Bar #1 (coadă ~26m). La Bar #4 merge în 3 minute.',
+              timestamp: now.subtract(const Duration(seconds: 35)),
+              verifiedEd25519: false,
+              encryptedE2EE: true,
+              hopTrace: const ['Mara', 'Relay-11aa', 'Relay-7f02', 'Tu'],
+            ),
+            MeshMessage(
+              msgId: 'dm-alex-1',
+              conversationId: 'dm:f-alex',
+              type: PacketType.squadChat,
+              priority: QoSPriority.normalP2,
+              ttl: 5,
+              hopCount: 1,
+              senderId: 'f-alex',
+              senderName: 'Alex',
+              text: 'Îți țin loc lângă gard, dă-mi ping când vii!',
+              timestamp: now.subtract(const Duration(seconds: 48)),
+              verifiedEd25519: false,
+              encryptedE2EE: true,
+              hopTrace: const ['Alex', 'Tu'],
+            ),
+            MeshMessage(
+              msgId: 'dm-mara-1',
+              conversationId: 'dm:f-mara',
+              type: PacketType.squadChat,
+              priority: QoSPriority.normalP2,
+              ttl: 5,
+              hopCount: 2,
+              senderId: 'me-local',
+              senderName: 'Tu',
+              text: 'Ia-mi și mie o apă dacă e liber la Bar #4 🙏',
+              timestamp: now.subtract(const Duration(seconds: 95)),
+              verifiedEd25519: false,
+              encryptedE2EE: true,
+              hopTrace: const ['Tu', 'Mara'],
+            ),
+          ];
 
     return MeshSnapshot(
-      me: const LocalUserState(
+      me: LocalUserState(
         id: 'me-local',
-        firstName: 'Andrei',
-        lastName: 'Popescu',
-        delta: GeoDelta4(dx: -35, dy: -15),
+        firstName: _requireOnboarding ? '' : 'Andrei',
+        lastName: _requireOnboarding ? '' : 'Popescu',
+        delta: const GeoDelta4(dx: -35, dy: -15),
         headingDeg: 18,
         ghostMode: false,
         autoBatterySaver: true,
@@ -2090,58 +2258,68 @@ class LocalMeshService extends MeshService {
         flashSyncActive: false,
         flashHue: 155,
         squadCode: 'BP26-NEON-7C4D',
-        medicalCard: MedicalCard(
-          bloodType: 'A+',
-          allergies: 'Penicilină',
-          conditions: 'Astm ușor (inhalator în rucsac)',
-          emergencyContact: 'Alex (+40 722 000 112)',
-        ),
+        medicalCard: _requireOnboarding
+            ? const MedicalCard(
+                bloodType: '',
+                allergies: '',
+                conditions: '',
+                emergencyContact: '',
+              )
+            : const MedicalCard(
+                bloodType: 'A+',
+                allergies: 'Penicilină',
+                conditions: 'Astm ușor (inhalator în rucsac)',
+                emergencyContact: 'Alex (+40 722 000 112)',
+              ),
+        needsOnboarding: _requireOnboarding,
       ),
-      friends: [
-        FriendNode(
-          id: 'f-alex',
-          name: 'Alex',
-          ephemeralIdHex: 'a94f12c0',
-          delta: const GeoDelta4(dx: -115, dy: -65),
-          batteryPct: 64,
-          lastSeenAt: now.subtract(const Duration(seconds: 4)),
-          hops: 2,
-          rssi: -71,
-          isLostPhone: false,
-          flashSyncActive: false,
-          flashHue: 155,
-          quickStatus: 'Față Main Stage — stânga',
-        ),
-        FriendNode(
-          id: 'f-mara',
-          name: 'Mara',
-          ephemeralIdHex: '3b81e704',
-          delta: const GeoDelta4(dx: 135, dy: 85),
-          batteryPct: 48,
-          lastSeenAt: now.subtract(const Duration(seconds: 11)),
-          hops: 3,
-          rssi: -82,
-          isLostPhone: false,
-          flashSyncActive: false,
-          flashHue: 155,
-          quickStatus: 'La Bar #4, e liber!',
-        ),
-        FriendNode(
-          id: 'f-vlad',
-          name: 'Vlad',
-          ephemeralIdHex: '7f02c9d1',
-          delta: const GeoDelta4(dx: 20, dy: 15),
-          batteryPct: 12,
-          lastSeenAt: now.subtract(const Duration(seconds: 28)),
-          hops: 1,
-          rssi: -63,
-          isLostPhone: false,
-          flashSyncActive: false,
-          flashHue: 155,
-          quickStatus: 'Baterie critică (12%)',
-          lastBreathNote: 'Lângă turnul de sunet',
-        ),
-      ],
+      friends: _requireOnboarding
+          ? const []
+          : [
+              FriendNode(
+                id: 'f-alex',
+                name: 'Alex',
+                ephemeralIdHex: 'a94f12c0',
+                delta: const GeoDelta4(dx: -115, dy: -65),
+                batteryPct: 64,
+                lastSeenAt: now.subtract(const Duration(seconds: 4)),
+                hops: 2,
+                rssi: -71,
+                isLostPhone: false,
+                flashSyncActive: false,
+                flashHue: 155,
+                quickStatus: 'Față Main Stage — stânga',
+              ),
+              FriendNode(
+                id: 'f-mara',
+                name: 'Mara',
+                ephemeralIdHex: '3b81e704',
+                delta: const GeoDelta4(dx: 135, dy: 85),
+                batteryPct: 48,
+                lastSeenAt: now.subtract(const Duration(seconds: 11)),
+                hops: 3,
+                rssi: -82,
+                isLostPhone: false,
+                flashSyncActive: false,
+                flashHue: 155,
+                quickStatus: 'La Bar #4, e liber!',
+              ),
+              FriendNode(
+                id: 'f-vlad',
+                name: 'Vlad',
+                ephemeralIdHex: '7f02c9d1',
+                delta: const GeoDelta4(dx: 20, dy: 15),
+                batteryPct: 12,
+                lastSeenAt: now.subtract(const Duration(seconds: 28)),
+                hops: 1,
+                rssi: -63,
+                isLostPhone: false,
+                flashSyncActive: false,
+                flashHue: 155,
+                quickStatus: 'Baterie critică (12%)',
+                lastBreathNote: 'Lângă turnul de sunet',
+              ),
+            ],
       zones: const [
         FestivalZone(
           id: 1,
@@ -2210,76 +2388,102 @@ class LocalMeshService extends MeshService {
           hasAnchorBeacon: true,
         ),
       ],
-      conversations: const [
-        Conversation(
-          id: 'channel:official',
-          kind: ConversationKind.channel,
-          title: 'Beach, Please! Official & SOS',
-          subtitle: 'Urgențe SOS & obiecte găsite · doar citire',
-          avatarText: 'BP',
-          verified: true,
-          readOnly: true,
-          unreadCount: 1,
-        ),
-        Conversation(
-          id: 'group:squad-bp42',
-          kind: ConversationKind.group,
-          title: 'Squad #BP42',
-          subtitle: 'Grup privat · Tu, Alex, Mara, Vlad',
-          avatarText: 'SQ',
-          unreadCount: 2,
-        ),
-        Conversation(
-          id: 'dm:f-alex',
-          kind: ConversationKind.dm,
-          title: 'Alex',
-          subtitle: 'DM · E2EE',
-          avatarText: 'AL',
-          unreadCount: 1,
-          friendId: 'f-alex',
-        ),
-        Conversation(
-          id: 'dm:f-mara',
-          kind: ConversationKind.dm,
-          title: 'Mara',
-          subtitle: 'DM · E2EE',
-          avatarText: 'MA',
-          unreadCount: 0,
-          friendId: 'f-mara',
-        ),
-        Conversation(
-          id: 'dm:f-vlad',
-          kind: ConversationKind.dm,
-          title: 'Vlad',
-          subtitle: 'Baterie scăzută (12%)',
-          avatarText: 'VL',
-          unreadCount: 0,
-          friendId: 'f-vlad',
-        ),
-      ],
+      conversations: _requireOnboarding
+          ? const [
+              Conversation(
+                id: 'channel:official',
+                kind: ConversationKind.channel,
+                title: 'Beach, Please! Official & SOS',
+                subtitle: 'Urgențe SOS & obiecte găsite · doar citire',
+                avatarText: 'BP',
+                verified: true,
+                readOnly: true,
+                unreadCount: 1,
+              ),
+            ]
+          : const [
+              Conversation(
+                id: 'channel:official',
+                kind: ConversationKind.channel,
+                title: 'Beach, Please! Official & SOS',
+                subtitle: 'Urgențe SOS & obiecte găsite · doar citire',
+                avatarText: 'BP',
+                verified: true,
+                readOnly: true,
+                unreadCount: 1,
+              ),
+              Conversation(
+                id: 'group:squad-bp42',
+                kind: ConversationKind.group,
+                title: 'Squad #BP42',
+                subtitle: 'Grup privat · Tu, Alex, Mara, Vlad',
+                avatarText: 'SQ',
+                unreadCount: 2,
+              ),
+              Conversation(
+                id: 'dm:f-alex',
+                kind: ConversationKind.dm,
+                title: 'Alex',
+                subtitle: 'DM · E2EE',
+                avatarText: 'AL',
+                unreadCount: 1,
+                friendId: 'f-alex',
+              ),
+              Conversation(
+                id: 'dm:f-mara',
+                kind: ConversationKind.dm,
+                title: 'Mara',
+                subtitle: 'DM · E2EE',
+                avatarText: 'MA',
+                unreadCount: 0,
+                friendId: 'f-mara',
+              ),
+              Conversation(
+                id: 'dm:f-vlad',
+                kind: ConversationKind.dm,
+                title: 'Vlad',
+                subtitle: 'Baterie scăzută (12%)',
+                avatarText: 'VL',
+                unreadCount: 0,
+                friendId: 'f-vlad',
+              ),
+            ],
       messages: initialMessages,
-      notifications: [
-        AppNotification(
-          id: 'notif-init-1',
-          title: 'Beach, Please! Official & SOS',
-          body: 'Alertă meteo: rafale de vânt dinspre mare în 20 min.',
-          conversationId: 'channel:official',
-          isOfficial: true,
-          isSos: false,
-          createdAt: now.subtract(const Duration(minutes: 3)),
-          read: false,
-        ),
-        AppNotification(
-          id: 'notif-init-2',
-          title: 'Alex',
-          body: 'Îți țin loc lângă gard, dă-mi ping când vii!',
-          conversationId: 'dm:f-alex',
-          isOfficial: false,
-          isSos: false,
-          createdAt: now.subtract(const Duration(seconds: 48)),
-          read: false,
-        ),
-      ],
+      notifications: _requireOnboarding
+          ? [
+              AppNotification(
+                id: 'notif-init-1',
+                title: 'Beach, Please! Official & SOS',
+                body: 'Alertă meteo: rafale de vânt dinspre mare în 20 min.',
+                conversationId: 'channel:official',
+                isOfficial: true,
+                isSos: false,
+                createdAt: now.subtract(const Duration(minutes: 3)),
+                read: false,
+              ),
+            ]
+          : [
+              AppNotification(
+                id: 'notif-init-1',
+                title: 'Beach, Please! Official & SOS',
+                body: 'Alertă meteo: rafale de vânt dinspre mare în 20 min.',
+                conversationId: 'channel:official',
+                isOfficial: true,
+                isSos: false,
+                createdAt: now.subtract(const Duration(minutes: 3)),
+                read: false,
+              ),
+              AppNotification(
+                id: 'notif-init-2',
+                title: 'Alex',
+                body: 'Îți țin loc lângă gard, dă-mi ping când vii!',
+                conversationId: 'dm:f-alex',
+                isOfficial: false,
+                isSos: false,
+                createdAt: now.subtract(const Duration(seconds: 48)),
+                read: false,
+              ),
+            ],
       sos: const SosState(active: false),
       telemetry: const MeshTelemetry(
         batteryPct: 68,

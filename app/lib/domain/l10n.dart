@@ -167,6 +167,75 @@ class L10n {
   String get firstName => t('Prenume', 'First name');
   String get lastName => t('Nume', 'Last name');
   String get saveName => t('Salvează numele', 'Save name');
+
+  // First-run Onboarding
+  String get onboardingTitle => t('Bun venit la CrowdHops', 'Welcome to CrowdHops');
+  String get onboardingSub => t(
+        'Introdu numele și prenumele tău pentru a te conecta cu prietenii prin Bluetooth (fără internet), pentru SOS și pentru Lost & Found.',
+        'Enter your first and last name to connect with friends over Bluetooth (offline), SOS, and Lost & Found.',
+      );
+  String get onboardingNameRequired => t(
+        'Te rugăm să completezi atât prenumele, cât și numele.',
+        'Please enter both your first name and last name.',
+      );
+  String get continueBtn => t('Continuă', 'Continue');
+
+  // Disconnect friends & leave groups before rename
+  String connectedFriendsTitle(int count) => t(
+        'Prieteni conectați ($count)',
+        'Connected friends ($count)',
+      );
+  String joinedGroupsTitle(int count) => t(
+        'Grupuri active ($count)',
+        'Active groups ($count)',
+      );
+  String renameDisconnectNotice(int friends, int groups) => t(
+        'La schimbarea numelui/prenumelui te vei deconecta mai întâi de la prietenii tăi ($friends) și vei ieși din toate grupurile ($groups).',
+        'Before changing your name, you will be disconnected from all friends ($friends) and removed from all groups ($groups).',
+      );
+  String get disconnectFriendBtn => t('Deconectează', 'Disconnect');
+  String get leaveGroupBtn => t('Ieși din grup', 'Leave group');
+  String disconnectAllBtn(int friends, int groups) => t(
+        'Deconectează prietenii ($friends) și ieși din grupuri ($groups)',
+        'Disconnect friends ($friends) & leave groups ($groups)',
+      );
+  String get disconnectAllConfirmTitle => t(
+        'Te deconectezi și ieși din grupuri?',
+        'Disconnect friends & leave groups?',
+      );
+  String disconnectAllConfirmBody(String summary) => t(
+        'Vei întrerupe prietenia și vei ieși din: $summary. Istoricul lor va fi șters local.',
+        'You will disconnect and leave: $summary. Local history for them will be wiped.',
+      );
+  String get renameConfirmTitle => t(
+        'Schimbi numele și prenumele?',
+        'Change your first and last name?',
+      );
+  String renameConfirmBody(int friends, int groups) => t(
+        'Înainte de a salva noul nume, te vei deconecta de la toți prietenii ($friends), vei ieși din toate grupurile ($groups) și cheile tale vor fi resetate.',
+        'Before saving your new name, you will disconnect from all friends ($friends), leave all groups ($groups), and reset your keys.',
+      );
+  String get renameConfirmBtn => t(
+        'Deconectează și salvează',
+        'Disconnect & Save',
+      );
+  String get wipingTitle => t('Se șterg datele...', 'Wiping data...');
+  String get wipingStepFriends =>
+      t('Se deconectează prietenii...', 'Disconnecting friends...');
+  String get wipingStepGroups => t(
+        'Se iese din grupuri și se șterge istoricul...',
+        'Leaving groups & wiping history...',
+      );
+  String get wipingStepKeys => t(
+        'Se resetează cheile și se salvează noul nume...',
+        'Rotating keys & saving new name...',
+      );
+  String get wipingDoneTitle => t('Totul s-a terminat!', 'All done!');
+  String wipingDoneSub(String fullName) => t(
+        'Toți prietenii, grupurile și mesajele vechi au fost șterse. Identitatea nouă este activă: $fullName.',
+        'All previous friends, groups, and messages were wiped. Your new identity is active: $fullName.',
+      );
+  String get doneBtn => t('Gata', 'Done');
   String get pushInAppTitle => t('Notificări Push & In-App', 'Push & In-App Notifications');
   String get pushInAppSub => t(
         'Alerte instant pentru mesaje, SOS și Lost & Found',
