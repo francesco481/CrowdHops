@@ -1,0 +1,27 @@
+# Chei și date de acces: nu ajung niciodată în git
+.env
+.env.*
+!.env.template
+Env.swift
+*.pem
+*.key
+*.p8
+secrets/
+
+# Swift / Xcode
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Bazele de date locale Ditto create de simulare
+sim/data/
+
+# Sistem
+.DS_Store
+Thumbs.db
