@@ -51,7 +51,7 @@ When `flashSyncActive` is enabled within close range (<25 m), both phones derive
 | `0` | 1 B | `versionAndFlags` | Bits `[7..5]`: version (`1`); Bit `4`: `isSOS`; Bit `3`: `isLostPhone`; Bit `2`: `isRelayEligible`; Bit `1`: `flashSyncActive`; Bit `0`: `isCharging` |
 | `1` | 1 B | `batteryAndZone` | Bits `[7..5]`: battery bucket (`0..7`, ~12.5% steps); Bits `[4..0]`: `zoneId` (`0..31`) |
 | `2` | 4 B | `ephemeralNodeId` | `HMAC-SHA256(identitySeed, "ch-ephem" \|\| uint64_be(unixSec / 900))[0..<4]` |
-| `6` | 4 B | `geoDelta` | `dx: Int16`, `dy: Int16` (big-endian) |
+| `6` | 4 B | `geoDelta` | **Always `0x8000, 0x8000` (hidden).** Anyone in range can read a beacon, so it carries the zone (`zoneId`, `0` = none) and never coordinates. Receivers ignore coordinates in a beacon: it is unsigned and can be faked. |
 | `10` | 1 B | `neighborCount` | `min(uniquePeersLast5Min, 255)` (passive crowd density signal) |
 | `11` | 1 B | `flashColorHue` | `0..255` quantized hue |
 | `12` | 6 B | `squadTag` | `HMAC-SHA256(squadKey, ephemeralNodeId)[0..<6]` (`0x000000000000` if no squad) |
@@ -92,6 +92,16 @@ Fits inside a single negotiated BLE GATT frame (`MTU >= 185`).
 
 ### Signature Preimage Rule (Relay-Safe Signatures)
 Relays MUST decrement `ttl` (offset `2`) and increment `hopCount` (offset `3`) without invalidating the end-to-end Ed25519 signature. Therefore, the signature is computed and verified over bytes `[0 ..< 25 + payloadLen]` **with offsets `2` (`ttl`) and `3` (`hopCount`) zeroed (`0x00`)**.
+
+### Location Privacy (encrypted positions)
+A position never appears in clear: not in the beacon (§3) and not in a packet's `geoHint`. Chat, direct-message and position packets set `geoHint` to `0x8000, 0x8000`. An SOS keeps the nearest zone in `geoHint` on purpose.
+
+- **Payload** (UTF-8 text, at most 86 B): `p1|dx|dy|battery %|keyId (hex)|display name`. `keyId` is the sender's identity key id, the one in their friend QR code.
+- **To each group** the phone is in: a `SquadLocation` packet, squad plaintext subtype `3`, encrypted with that group's key as below. The receiver drops it unless the payload `keyId` equals the header `senderKeyId` (the header is covered by the AAD).
+- **To each QR friend**: a `DirectMessage` whose plaintext is `0x01` followed by the payload. The sender is the one the direct-message key authenticates.
+- **When**: after a move of 5 m or more, at most every 10 s, and at least every 60 s; at once when a peer appears, a friend or group is added, or ghost mode is left. Nothing is sent in ghost mode or with no peer connected.
+- **Receivers** find the friend by key id, never by the neighbour that relayed the packet. A position dated more than 2 minutes ahead, or older than the last one applied for that key, is dropped. A group member who is not a QR friend appears under the name in the payload.
+- A position is not queued for store-and-forward. On a transport that stores packets (§6), it replaces the sender's previous one.
 
 ### Squad AEAD Encryption (`SquadChat` / `SquadLocation`)
 - Key derivation: `squadEncKey = HKDF-SHA256(ikm: squadRootKey, info: "crowdhops-squad-v1")` (`32 bytes`).
@@ -138,3 +148,20 @@ Public keys are exchanged only by scanning in person; a key that arrives over th
 5. **Geo-Directed Forwarding + Digest Sync:**
    - When `geoHint` is valid (`!= 0x8000`) and neighbor positions are known, prefer forwarding to peers closer to `geoHint` (greedy progress) with bounded fallback fanout (`Spray-and-Wait` / controlled flood) when no closer peer exists.
    - On new peer encounter, exchange compact recent `msgId` digests before transferring payloads to avoid duplicate transmissions.
+
+---
+
+## 6. Ditto Transport (document store)
+
+When the build carries the Ditto settings, beacons and packets travel as Ditto documents instead of over the app's own radios (`app/lib/backend/transport/ditto_mesh_transport.dart`). The bytes are the ones defined in §3 and §4, unchanged.
+
+| Collection | `_id` | `p` | `t` |
+|---|---|---|---|
+| `ch_beacons` | the beacon's `ephemeralNodeId` (hex), replaced on every update | base64 of the 18-byte `BeaconFrame` | writer's UNIX seconds |
+| `ch_packets` | the packet's `msgId` (hex), first writer wins; or a slot name for a position, replaced on every update | base64 of the `MeshPacket` | writer's UNIX seconds |
+
+- Every phone subscribes to both collections without a filter, because Ditto passes on only the documents a phone subscribes to. Any phone with the app can therefore read every document; confidentiality comes from §4 alone.
+- Ditto relays and stores the documents, so a phone never writes a packet it received from the store (§5 forwarding does not apply).
+- A phone reads beacons at most 20 minutes old and packets at most 12 hours old, by `t`.
+- A position slot is `pos-<ephemeralNodeId>-<g|d><index>`; it rotates with the beacon id, so it cannot be followed for longer than a beacon.
+- Old documents are not deleted yet.

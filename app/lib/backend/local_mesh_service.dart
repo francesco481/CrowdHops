@@ -66,7 +66,7 @@ class LocalMeshService extends MeshService {
   final PositionShareThrottle _positionThrottle;
   Timer? _positionTimer;
 
-  /// Sender clock (seconds) of the newest position applied per friend.
+  /// Sender clock (seconds) of the newest position applied per sender key.
   final Map<String, int> _lastPositionSec = {};
 
   Identity? _e2eeIdentity;
@@ -622,9 +622,10 @@ class LocalMeshService extends MeshService {
     final updatedFriends = _snapshot.friends.map((f) {
       if (f.id == event.peerId || f.ephemeralIdHex == frame.ephemeralIdHex) {
         changed = true;
-        final nextDelta = frame.isGhostLocation ? f.delta : frame.geoDelta;
+        // A beacon is unsigned and anyone can send one, so its coordinates
+        // are ignored: positions come only from encrypted packets
+        // (_applySharedPosition).
         return f.copyWith(
-          delta: nextDelta,
           batteryPct: frame.estimatedBatteryPct,
           lastSeenAt: now,
           rssi: event.rssi,
@@ -679,6 +680,7 @@ class LocalMeshService extends MeshService {
         signatureVerified = await _crypto.verifyPacketSignature(packet, pub);
       }
     }
+    if (_disposed) return;
 
     final decision = _router.evaluateInbound(
       packet: packet,
@@ -707,12 +709,14 @@ class LocalMeshService extends MeshService {
       DateTime.now().millisecondsSinceEpoch,
     );
 
+    if (_disposed) return;
     await _applyDecodedPacketToState(
       packet: packet,
       signatureVerified: signatureVerified,
       peerId: event.peerId,
     );
 
+    if (_disposed) return;
     if (decision == IngressDecision.acceptLocalAndForward) {
       await _flushOutboundQueue();
     }
@@ -752,11 +756,17 @@ class LocalMeshService extends MeshService {
         final decoded = WireCodec.decodeSquadPlaintext(plain);
         if (decoded.subtype == SharedPosition.squadSubtype) {
           final position = SharedPosition.tryParse(decoded.text);
-          if (position != null) {
+          // The header's sender id is covered by the encryption (AAD); a
+          // payload that names someone else is dropped.
+          if (position != null &&
+              position.keyIdHex == packet.senderKeyIdHex) {
             await _applySharedPosition(
               position,
               friendId: 'c-${position.keyIdHex}',
               sentAt: ts,
+              directPeerId: packet.hopCount == 0 ? peerId : null,
+              // Someone new appears only through a group this phone shows.
+              allowNew: _snapshot.conversations.any((c) => c.id == keyConvId),
             );
           }
           return;
@@ -1055,20 +1065,31 @@ class LocalMeshService extends MeshService {
     SharedPosition position, {
     required String friendId,
     required DateTime sentAt,
+    String? directPeerId,
+    bool allowNew = true,
   }) async {
     if (_disposed) return;
     if (position.keyIdHex == _e2eeIdentity?.publicIdentity.keyIdHex) return;
     final now = DateTime.now();
+    // A clock far ahead would block every later, honest position.
+    if (sentAt.isAfter(now.add(const Duration(minutes: 2)))) return;
     final seenAt = sentAt.isAfter(now) ? now : sentAt;
     // A relayed copy can arrive after a newer position.
     final sentSec = sentAt.millisecondsSinceEpoch ~/ 1000;
-    if (sentSec < (_lastPositionSec[friendId] ?? 0)) return;
-    _lastPositionSec[friendId] = sentSec;
+    if (sentSec < (_lastPositionSec[position.keyIdHex] ?? 0)) return;
+    _lastPositionSec[position.keyIdHex] = sentSec;
 
     final friends = [..._snapshot.friends];
-    final at = friends.indexWhere((f) => f.id == friendId);
+    // By key, never by the phone that relayed the packet. Only when the
+    // packet came straight from its sender does that link name the friend
+    // (the simulator's friends are known by link, not by key).
+    final at = friends.indexWhere((f) =>
+        f.id == friendId ||
+        f.ephemeralIdHex == position.keyIdHex ||
+        (directPeerId != null && f.id == directPeerId));
     final FriendNode friend;
     if (at == -1) {
+      if (!allowNew) return;
       friend = FriendNode(
         id: friendId,
         name: position.name,
@@ -1140,6 +1161,7 @@ class LocalMeshService extends MeshService {
         .toList();
 
     for (final pkt in batch) {
+      if (_disposed) return; // the store is closed after dispose()
       final raw = pkt.encode();
       final selectedPeers = _router.selectForwardPeers(
         packet: pkt,
@@ -1156,6 +1178,7 @@ class LocalMeshService extends MeshService {
           await _transport.sendPacketToPeer(target.peerId, raw);
         }
       }
+      if (_disposed) return;
       await _store.deleteOutboundPacket(pkt.msgIdHex);
     }
 

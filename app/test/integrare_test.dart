@@ -4,11 +4,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crowdhops/backend/crypto/mesh_crypto.dart';
 import 'package:crowdhops/backend/local_mesh_service.dart';
 import 'package:crowdhops/backend/position_share.dart';
 import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/backend/storage/local_store.dart';
 import 'package:crowdhops/backend/transport/ditto_mesh_transport.dart';
+import 'package:crowdhops/crypto/group_invite.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -241,6 +243,177 @@ void main() {
     alice.sendMessage(groupId, 'cine vine la apa?');
     await settle();
     expect(texts(bob, 'cine vine la apa?').single.senderName, 'Alice Test');
+  });
+
+  group('forged positions', () {
+    late String groupId;
+    late Uint8List groupKey;
+    late String bobKeyHex;
+    final crypto = MeshCrypto();
+
+    /// A position packet as a group member could craft it by hand.
+    Future<Uint8List> forged({
+      required String headerKeyHex,
+      required String payloadKeyHex,
+      required GeoDelta4 delta,
+      required int unixSec,
+    }) async {
+      final stub = WireMeshPacket(
+        type: PacketType.squadLocation,
+        priority: QoSPriority.normalP2,
+        ttl: 6,
+        hopCount: 0,
+        msgIdBytes: crypto.randomBytes(8),
+        senderKeyId: WireCodec.hexToBytes(headerKeyHex),
+        timestampSec: unixSec,
+        geoHint: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
+        payload: Uint8List(0),
+      );
+      final enc = await crypto.encryptSquadPayload(
+        squadRootKey: groupKey,
+        plaintext: WireCodec.encodeSquadPlaintext(
+          conversationId: groupId,
+          subtype: SharedPosition.squadSubtype,
+          text: SharedPosition(
+            delta: delta,
+            batteryPct: 50,
+            keyIdHex: payloadKeyHex,
+            name: 'Bob Test',
+          ).encode(),
+        ),
+        aad: stub.aeadAad(),
+      );
+      return WireMeshPacket(
+        type: stub.type,
+        priority: stub.priority,
+        ttl: stub.ttl,
+        hopCount: stub.hopCount,
+        msgIdBytes: stub.msgIdBytes,
+        senderKeyId: stub.senderKeyId,
+        timestampSec: stub.timestampSec,
+        geoHint: stub.geoHint,
+        payload: enc,
+      ).encode();
+    }
+
+    GeoDelta4 bobOnAlicesMap() =>
+        alice.snapshot.friends.singleWhere((f) => f.name == 'Bob Test').delta;
+
+    Future<void> deliver(Uint8List packet, String id) async {
+      pa.inject(
+        DittoMeshTransport.packetCollection,
+        MeshDoc(
+          id: id,
+          bytes: packet,
+          unixSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
+      );
+      await settle();
+    }
+
+    setUp(() async {
+      mesh.link(pa, pb);
+      groupId = alice.createGroup('Cort 7');
+      final code = await alice.groupInviteCode(groupId);
+      groupKey = (await GroupInviteCode.parse(code)).squad.rootKey;
+      await bob.joinGroupFromCode(code);
+      await settle();
+      bob.setMyDelta(const GeoDelta4(dx: 10, dy: 10));
+      await settle();
+      expect(bobOnAlicesMap().dx, 10);
+      bobKeyHex =
+          alice.snapshot.friends.singleWhere((f) => f.name == 'Bob Test').ephemeralIdHex;
+    });
+
+    test('a well-formed position from the right sender is applied', () async {
+      // Proves the forged packets below are rejected for the stated reason,
+      // not because the hand-made packet is malformed.
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      await deliver(
+        await forged(
+          headerKeyHex: bobKeyHex,
+          payloadKeyHex: bobKeyHex,
+          delta: const GeoDelta4(dx: 55, dy: 66),
+          unixSec: now + 1,
+        ),
+        'ok',
+      );
+      expect(bobOnAlicesMap().dx, 55);
+    });
+
+    test('a payload that names another sender than the header is dropped', () async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      await deliver(
+        await forged(
+          headerKeyHex: 'deadbeef',
+          payloadKeyHex: bobKeyHex,
+          delta: const GeoDelta4(dx: 700, dy: 700),
+          unixSec: now + 1,
+        ),
+        'mismatch',
+      );
+      expect(bobOnAlicesMap().dx, 10);
+    });
+
+    test('a position dated in the future is dropped and blocks nothing', () async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      await deliver(
+        await forged(
+          headerKeyHex: bobKeyHex,
+          payloadKeyHex: bobKeyHex,
+          delta: const GeoDelta4(dx: 700, dy: 700),
+          unixSec: now + 3600,
+        ),
+        'future',
+      );
+      expect(bobOnAlicesMap().dx, 10);
+
+      bob.setMyDelta(const GeoDelta4(dx: 20, dy: 20));
+      await settle();
+      expect(bobOnAlicesMap().dx, 20, reason: 'honest updates still arrive');
+    });
+
+    test('an older position does not overwrite a newer one', () async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      await deliver(
+        await forged(
+          headerKeyHex: bobKeyHex,
+          payloadKeyHex: bobKeyHex,
+          delta: const GeoDelta4(dx: 700, dy: 700),
+          unixSec: now - 600,
+        ),
+        'stale',
+      );
+      expect(bobOnAlicesMap().dx, 10);
+    });
+
+    test('coordinates in a beacon are ignored', () async {
+      final fake = BeaconFrame(
+        isSos: false,
+        isLostPhone: false,
+        isRelayEligible: true,
+        flashSyncActive: false,
+        isCharging: false,
+        batteryBucket: 7,
+        zoneId: 1,
+        // The friend's key id is public; anyone can put it in a beacon.
+        ephemeralNodeId: WireCodec.hexToBytes(bobKeyHex),
+        geoDelta: const GeoDelta4(dx: 900, dy: 900),
+        neighborCount: 3,
+        flashColorHue: 0,
+        squadTag: Uint8List(6),
+      ).encode();
+      pa.inject(
+        DittoMeshTransport.beaconCollection,
+        MeshDoc(
+          id: bobKeyHex,
+          bytes: fake,
+          unixSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
+      );
+      await settle();
+      expect(bobOnAlicesMap().dx, 10);
+    });
   });
 
   test('ghost mode sends no position', () async {
