@@ -9,7 +9,14 @@ if [[ $# != 1 ]]; then
   echo 'Alege ID-ul unui telefon și rulează ./run-device.sh ID'
   exec flutter devices
 fi
-config="${DITTO_ENV_FILE:-../../demoapp-chat/.env}"
+# The Ditto settings: DITTO_ENV_FILE, else app/.env, else the DittoChat demo's.
+if [[ -n "${DITTO_ENV_FILE:-}" ]]; then
+  config="$DITTO_ENV_FILE"
+elif [[ -f .env ]]; then
+  config=".env"
+else
+  config="../../demoapp-chat/.env"
+fi
 if [[ ! -f "$config" ]]; then
   echo 'Setează DITTO_ENV_FILE la calea fișierului .env Ditto.' >&2
   exit 1

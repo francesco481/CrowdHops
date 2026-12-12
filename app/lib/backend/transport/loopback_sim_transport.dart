@@ -5,7 +5,6 @@ import 'package:cryptography/cryptography.dart';
 import '../../domain/geo.dart';
 import '../../domain/models.dart';
 import '../crypto/mesh_crypto.dart';
-import '../position_share.dart';
 import '../protocol/wire_codec.dart';
 import 'mesh_transport.dart';
 
@@ -37,8 +36,7 @@ class VirtualPeerNode {
 /// Ed25519 `MeshPacket`s so every message passes through `WireCodec` & `MeshCrypto`.
 class LoopbackSimTransport implements MeshTransport {
   final MeshCrypto crypto;
-  /// The device's squad key; the service keeps it in step with its own.
-  Uint8List squadRootKey;
+  final Uint8List squadRootKey;
   final bool autoTick;
 
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
@@ -109,7 +107,7 @@ class LoopbackSimTransport implements MeshTransport {
   Future<void> start({required String displayName}) async {
     if (_started) return;
     _started = true;
-    _organizerKeyPair ??= await crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
+    await demoOrganizerPublicKey();
     for (final p in virtualPeers) {
       p.keyPair ??= await crypto.keyPairFromSeed(p.seed);
       p.pubKey ??= await crypto.publicKeyBytes(p.keyPair!);
@@ -145,11 +143,7 @@ class LoopbackSimTransport implements MeshTransport {
   }
 
   @override
-  Future<void> sendPacketToPeer(
-    String peerId,
-    Uint8List packetBytes, {
-    String? slot,
-  }) async {
+  Future<void> sendPacketToPeer(String peerId, Uint8List packetBytes, {String? slot}) async {
     WireMeshPacket.decode(packetBytes);
   }
 
@@ -222,15 +216,9 @@ class LoopbackSimTransport implements MeshTransport {
     );
     final enc = await crypto.encryptSquadPayload(
       squadRootKey: squadRootKey,
-      plaintext: WireCodec.encodeSquadPlaintext(
-        conversationId: 'group:squad-bp42',
-        subtype: SharedPosition.squadSubtype,
-        text: SharedPosition(
-          delta: p.delta,
-          batteryPct: p.batteryPct,
-          keyIdHex: WireCodec.bytesToHex(p.senderKeyId!),
-          name: p.name,
-        ).encode(),
+      plaintext: WireCodec.encodePositionPlaintext(
+        delta: p.delta,
+        batteryPct: p.batteryPct,
       ),
       aad: stub.aeadAad(),
     );
@@ -300,14 +288,22 @@ class LoopbackSimTransport implements MeshTransport {
     }
   }
 
+  /// Public key of this simulation's stand-in organizer. The key pair is
+  /// random per run, so no organizer secret ships in the app; only a service
+  /// running on this loopback transport trusts it (real phones trust only
+  /// kOrganizerPublicKeyHex).
+  Future<Uint8List> demoOrganizerPublicKey() async {
+    _organizerKeyPair ??= await crypto.keyPairFromSeed(crypto.randomBytes(32));
+    return crypto.publicKeyBytes(_organizerKeyPair!);
+  }
+
   /// Emits an Ed25519-signed (or intentionally spoofed) OfficialAlert wire packet.
   Future<void> emitOfficialAlertPacket({
     required String text,
     int subtype = 0,
     bool spoofed = false,
   }) async {
-    _organizerKeyPair ??= await crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
-    final orgPub = await crypto.publicKeyBytes(_organizerKeyPair!);
+    final orgPub = await demoOrganizerPublicKey();
     final orgKeyId = await crypto.computeSenderKeyId(orgPub);
 
     final unsigned = WireMeshPacket(

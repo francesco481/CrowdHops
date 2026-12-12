@@ -379,7 +379,7 @@ class MockMeshService extends MeshService {
     }
     final sim = await CryptoMeshSim.create(
       users: {
-        _snapshot.me.id: 'Tu',
+        _simMeId: 'Tu',
         for (final f in _snapshot.friends) f.id: f.name,
       },
       relayNames: const ['Relay-7f02', 'Relay-c812', 'Relay-11aa', 'Relay-a94f'],
@@ -407,7 +407,11 @@ class MockMeshService extends MeshService {
       throw ArgumentError.value(conversationId, 'conversationId', 'not a group');
     }
     final squad = await (await _sim).squadKeyFor(conversationId);
-    return GroupInviteCode.encode(name: conv.title, squad: squad);
+    return GroupInviteCode.encode(
+      name: conv.title,
+      squad: squad,
+      conversationId: conversationId,
+    );
   }
 
   @override
@@ -428,9 +432,13 @@ class MockMeshService extends MeshService {
       );
     }
 
-    // The id comes from the key, so scanning the same invite on two phones
-    // (or twice) lands in the same conversation.
-    final id = 'group:${invite.squad.groupTag.substring(0, 12)}';
+    // Use the inviter's id so both phones share it; if that id is taken here
+    // by another group (or missing), fall back to one derived from the key.
+    final inviterId = invite.conversationId;
+    final id = inviterId != null &&
+            !_snapshot.conversations.any((c) => c.id == inviterId)
+        ? inviterId
+        : 'group:${invite.squad.groupTag.substring(0, 12)}';
     sim.joinSquad(id, invite.squad);
     _addGroupToSnapshot(id, invite.name);
     try {
@@ -470,15 +478,53 @@ class MockMeshService extends MeshService {
     final sim = await _sim;
     return ContactCode.encode(
       name: _snapshot.me.fullName,
-      identity: sim.publicIdentityOf(_snapshot.me.id),
+      identity: sim.publicIdentityOf(_simMeId),
     );
+  }
+
+  @override
+  Future<void> acceptFriendRequest(String contactId) async {
+    final req = _snapshot.pendingFriendRequests
+        .where((r) => r.contactId == contactId)
+        .firstOrNull;
+    if (req == null) return;
+    final pub = await PublicIdentity.fromKeys(
+      dhPublicKey: req.dhPublicKey,
+      signPublicKey: req.signPublicKey,
+    );
+    final contact = Contact(name: req.name, identity: pub);
+    final sim = await _sim;
+    sim.addExternalContact(contact.id, contact.name, contact.identity);
+    _snapshot = _copySnapshot(
+      pendingFriendRequests: _snapshot.pendingFriendRequests
+          .where((r) => r.contactId != contactId)
+          .toList(),
+    );
+    _addContactToSnapshot(contact);
+    try {
+      await _keyVault.saveContact(contact);
+    } on Object catch (_) {}
+  }
+
+  @override
+  void declineFriendRequest(String contactId) {
+    if (!_snapshot.pendingFriendRequests
+        .any((r) => r.contactId == contactId)) {
+      return;
+    }
+    _snapshot = _copySnapshot(
+      pendingFriendRequests: _snapshot.pendingFriendRequests
+          .where((r) => r.contactId != contactId)
+          .toList(),
+    );
+    notifyListeners();
   }
 
   @override
   Future<FriendAddResult> addFriendFromCode(String code) async {
     final contact = await ContactCode.parse(code);
     final sim = await _sim;
-    final mine = sim.publicIdentityOf(_snapshot.me.id);
+    final mine = sim.publicIdentityOf(_simMeId);
     if (constantTimeEquals(
         contact.identity.signPublicKey, mine.signPublicKey)) {
       throw const FormatException('This is your own code');
@@ -578,9 +624,14 @@ class MockMeshService extends MeshService {
 
   static const _demoSquadId = 'group:squad-bp42';
 
+  /// The local user's id inside the crypto simulation. Fixed, because the
+  /// profile id changes when the user renames themselves.
+  static const _simMeId = 'me-local';
+
   /// A simulated friend to show as the reader of squad messages the local
   /// user sends. Only the built-in demo squad has simulated members; any
   /// other group's members are real phones (they joined by QR), so null.
+  /// Also null when no simulated friend is left (e.g. after a profile reset).
   String? _squadReaderId(String conversationId) {
     if (conversationId != _demoSquadId) return null;
     final simulated =
@@ -608,7 +659,7 @@ class MockMeshService extends MeshService {
       priority: QoSPriority.normalP2,
       ttl: d.ttl,
       hopCount: d.hopCount,
-      senderId: d.senderId,
+      senderId: d.senderId == _simMeId ? _snapshot.me.id : d.senderId,
       senderName: senderName,
       text: d.text,
       timestamp: timestamp,
@@ -619,7 +670,7 @@ class MockMeshService extends MeshService {
     );
   }
 
-  String _nameOf(String userId) => userId == _snapshot.me.id
+  String _nameOf(String userId) => userId == _simMeId || userId == _snapshot.me.id
       ? 'Tu'
       : _snapshot.friends
               .where((f) => f.id == userId)
@@ -640,6 +691,7 @@ class MockMeshService extends MeshService {
     bool clearMeeting = false,
     SosState? sos,
     MeshTelemetry? telemetry,
+    List<PendingFriendRequest>? pendingFriendRequests,
   }) {
     return MeshSnapshot(
       me: me ?? _snapshot.me,
@@ -654,6 +706,8 @@ class MockMeshService extends MeshService {
           clearMeeting ? null : (activeMeeting ?? _snapshot.activeMeeting),
       sos: sos ?? _snapshot.sos,
       telemetry: telemetry ?? _snapshot.telemetry,
+      pendingFriendRequests:
+          pendingFriendRequests ?? _snapshot.pendingFriendRequests,
     );
   }
 
@@ -812,7 +866,7 @@ class MockMeshService extends MeshService {
     final conv = convIdx == -1 ? null : _snapshot.conversations[convIdx];
     final dmFriendId =
         conv?.kind == ConversationKind.dm ? conv!.friendId : null;
-    final meId = _snapshot.me.id;
+    const meId = _simMeId;
     final timestamp = DateTime.now();
     final relays = _randomRelayCount();
 
@@ -865,7 +919,7 @@ class MockMeshService extends MeshService {
     _tickCount += 1;
     final (fromId, _, conversationId, text) = pick;
     final isDm = conversationId.startsWith('dm:');
-    final meId = _snapshot.me.id;
+    const meId = _simMeId;
     final msgId = 'in-${_randomHex(4)}';
     final timestamp = DateTime.now();
     final relays = _randomRelayCount();

@@ -176,7 +176,9 @@ class WireMeshPacket {
   static bool requiresSignature(PacketType type) =>
       type == PacketType.sos ||
       type == PacketType.officialAlert ||
-      type == PacketType.lostPhone;
+      type == PacketType.lostPhone ||
+      type == PacketType.unfriend ||
+      type == PacketType.groupLeave;
 
   static bool usesSquadAead(PacketType type) =>
       type == PacketType.squadChat || type == PacketType.squadLocation;
@@ -361,6 +363,46 @@ class WireCodec {
     return Uint8List.fromList(encoded.sublist(0, end));
   }
 
+  /// Squad plaintext subtype for an encrypted position update (`squadLocation`).
+  static const int squadSubtypePosition = 3;
+
+  /// Encrypted position, the only way a location leaves the phone:
+  /// `[0x00 (no conversation), 0x03, dx(2B), dy(2B), battery(1B), flags(1B)]`,
+  /// big-endian. flags bit 0 = needs help. Sealed with the squad key, so
+  /// relays carry it without reading it.
+  static Uint8List encodePositionPlaintext({
+    required GeoDelta4 delta,
+    required int batteryPct,
+    bool needsHelp = false,
+  }) {
+    final out = Uint8List(8);
+    final bd = ByteData.sublistView(out);
+    out[0] = 0;
+    out[1] = squadSubtypePosition;
+    bd.setInt16(2, delta.dx.clamp(-32768, 32767), Endian.big);
+    bd.setInt16(4, delta.dy.clamp(-32768, 32767), Endian.big);
+    out[6] = batteryPct.clamp(0, 100);
+    out[7] = needsHelp ? 1 : 0;
+    return out;
+  }
+
+  /// Null if [plain] is not a position update.
+  static ({GeoDelta4 delta, int batteryPct, bool needsHelp})?
+      decodePositionPlaintext(Uint8List plain) {
+    if (plain.length != 8 || plain[0] != 0 || plain[1] != squadSubtypePosition) {
+      return null;
+    }
+    final bd = ByteData.sublistView(plain);
+    return (
+      delta: GeoDelta4(
+        dx: bd.getInt16(2, Endian.big),
+        dy: bd.getInt16(4, Endian.big),
+      ),
+      batteryPct: plain[6].clamp(0, 100),
+      needsHelp: (plain[7] & 1) == 1,
+    );
+  }
+
   /// Encodes chat / meeting / status payload: `[convLen(1B), convId, kind(1B), text]`.
   static Uint8List encodeSquadPlaintext({
     required String conversationId,
@@ -395,16 +437,37 @@ class WireCodec {
     return (conversationId: convId, subtype: subtype, text: text);
   }
 
-  /// Encodes signed SOS payload inside <= 91 bytes.
+  /// Bytes of the sender's Ed25519 public key at the start of an SOS payload.
+  static const int kSosPublicKeyBytes = 32;
+
+  /// Signed SOS payload (<= 91 bytes):
+  /// `senderEd25519PublicKey (32 B) || "name|blood|allergies|note"` (<= 59 B).
+  /// Carrying the key lets ANY phone verify the signature and relay the SOS,
+  /// not only the sender's friends; it must hash to the header's senderKeyId.
   static Uint8List encodeSosPayload({
+    required Uint8List senderPublicKey,
     required String senderName,
     required String bloodType,
     required String allergies,
     required String emergencyNote,
   }) {
+    if (senderPublicKey.length != kSosPublicKeyBytes) {
+      throw ArgumentError('senderPublicKey must be 32 bytes');
+    }
     final combined = '$senderName|$bloodType|$allergies|$emergencyNote';
-    return encodeUtf8Bounded(combined, kMaxSignedPayloadBytes);
+    final text = encodeUtf8Bounded(
+        combined, kMaxSignedPayloadBytes - kSosPublicKeyBytes);
+    final out = Uint8List(kSosPublicKeyBytes + text.length);
+    out.setRange(0, kSosPublicKeyBytes, senderPublicKey);
+    out.setRange(kSosPublicKeyBytes, out.length, text);
+    return out;
   }
+
+  /// The sender's public key from an SOS payload, or null if too short.
+  static Uint8List? sosSenderPublicKey(Uint8List payload) =>
+      payload.length < kSosPublicKeyBytes
+          ? null
+          : Uint8List.fromList(payload.sublist(0, kSosPublicKeyBytes));
 
   static ({
     String senderName,
@@ -412,7 +475,10 @@ class WireCodec {
     String allergies,
     String emergencyNote,
   }) decodeSosPayload(Uint8List bytes) {
-    final raw = utf8.decode(bytes, allowMalformed: true);
+    final text = bytes.length < kSosPublicKeyBytes
+        ? Uint8List(0)
+        : bytes.sublist(kSosPublicKeyBytes);
+    final raw = utf8.decode(text, allowMalformed: true);
     final parts = raw.split('|');
     return (
       senderName: parts.isNotEmpty ? parts[0] : 'SOS',
@@ -499,5 +565,109 @@ class WireCodec {
         dy: bd.getInt16(7, Endian.big),
       ),
     );
+  }
+
+  /// 1-scan QR Friend Handshake payload (<= 109 bytes, fits in one unsigned 180B BLE frame):
+  /// `targetKeyId (4B) || senderDhPub (32B) || senderSignPub (32B) || nameLen (1B) || nameUtf8 (<=40B)`
+  static Uint8List encodeFriendHandshakePayload({
+    required Uint8List targetKeyId,
+    required Uint8List senderDhPub,
+    required Uint8List senderSignPub,
+    required String senderName,
+  }) {
+    if (targetKeyId.length != 4 ||
+        senderDhPub.length != 32 ||
+        senderSignPub.length != 32) {
+      throw ArgumentError('Invalid key lengths for friend handshake');
+    }
+    final nameBytes = encodeUtf8Bounded(senderName.trim(), 40);
+    final out = Uint8List(4 + 32 + 32 + 1 + nameBytes.length);
+    out.setRange(0, 4, targetKeyId);
+    out.setRange(4, 36, senderDhPub);
+    out.setRange(36, 68, senderSignPub);
+    out[68] = nameBytes.length;
+    out.setRange(69, 69 + nameBytes.length, nameBytes);
+    return out;
+  }
+
+  static ({
+    Uint8List targetKeyId,
+    Uint8List senderDhPub,
+    Uint8List senderSignPub,
+    String senderName,
+  }) decodeFriendHandshakePayload(Uint8List bytes) {
+    if (bytes.length < 69) {
+      throw const FormatException('FriendHandshake payload requires >= 69 bytes');
+    }
+    final nameLen = bytes[68];
+    if (69 + nameLen > bytes.length) {
+      throw const FormatException('FriendHandshake name length exceeds payload');
+    }
+    final name = utf8.decode(
+      bytes.sublist(69, 69 + nameLen),
+      allowMalformed: true,
+    );
+    return (
+      targetKeyId: Uint8List.fromList(bytes.sublist(0, 4)),
+      senderDhPub: Uint8List.fromList(bytes.sublist(4, 36)),
+      senderSignPub: Uint8List.fromList(bytes.sublist(36, 68)),
+      senderName: name.isEmpty ? 'Prieten' : name,
+    );
+  }
+
+  /// Signed Unfriend payload (4 bytes):
+  /// `targetKeyId (4B)` — `0x00000000` means unfriend ALL peers (account reset/burn).
+  static Uint8List encodeUnfriendPayload({Uint8List? targetKeyId}) {
+    if (targetKeyId == null) return Uint8List(4);
+    if (targetKeyId.length != 4) {
+      throw ArgumentError('targetKeyId must be 4 bytes');
+    }
+    return Uint8List.fromList(targetKeyId);
+  }
+
+  static ({Uint8List targetKeyId, bool isAllFriends}) decodeUnfriendPayload(
+    Uint8List bytes,
+  ) {
+    if (bytes.length < 4) {
+      throw const FormatException('Unfriend payload requires 4 bytes');
+    }
+    final keyId = Uint8List.fromList(bytes.sublist(0, 4));
+    final isAll =
+        keyId[0] == 0 && keyId[1] == 0 && keyId[2] == 0 && keyId[3] == 0;
+    return (targetKeyId: keyId, isAllFriends: isAll);
+  }
+
+  /// Signed GroupLeave payload (`32 + 1 + convIdLen` bytes, <= 73 bytes):
+  /// `senderPublicKey (32B) || convIdLen (1B) || convIdUtf8 (<=40B)`
+  static Uint8List encodeGroupLeavePayload({
+    required Uint8List senderPublicKey,
+    required String conversationId,
+  }) {
+    if (senderPublicKey.length != 32) {
+      throw ArgumentError('senderPublicKey must be 32 bytes');
+    }
+    final idBytes = encodeUtf8Bounded(conversationId.trim(), 40);
+    final out = Uint8List(32 + 1 + idBytes.length);
+    out.setRange(0, 32, senderPublicKey);
+    out[32] = idBytes.length;
+    out.setRange(33, 33 + idBytes.length, idBytes);
+    return out;
+  }
+
+  static ({Uint8List senderPublicKey, String conversationId})
+      decodeGroupLeavePayload(Uint8List bytes) {
+    if (bytes.length < 33) {
+      throw const FormatException('GroupLeave payload requires >= 33 bytes');
+    }
+    final pub = Uint8List.fromList(bytes.sublist(0, 32));
+    final len = bytes[32];
+    if (33 + len > bytes.length) {
+      throw const FormatException('GroupLeave conversationId truncated');
+    }
+    final convId = utf8.decode(
+      bytes.sublist(33, 33 + len),
+      allowMalformed: true,
+    );
+    return (senderPublicKey: pub, conversationId: convId);
   }
 }

@@ -177,7 +177,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ],
                     ),
                   ),
-                  if (activeConv.kind == ConversationKind.group)
+                  if (activeConv.kind == ConversationKind.group) ...[
                     IconButton(
                       tooltip: l10n.inviteToGroup,
                       onPressed: () => showModalBottomSheet(
@@ -193,6 +193,24 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       icon: const Icon(Icons.qr_code, size: 20),
                     ),
+                    IconButton(
+                      tooltip: activeConv.memberIds.length <= 1
+                          ? l10n.t('Șterge grupul', 'Delete group')
+                          : l10n.leaveGroupBtn,
+                      onPressed: () {
+                        final id = activeConv.id;
+                        widget.service.leaveGroup(id);
+                        setState(() => _activeConvId = null);
+                      },
+                      icon: Icon(
+                        activeConv.memberIds.length <= 1
+                            ? Icons.delete_outline_rounded
+                            : Icons.logout_rounded,
+                        size: 19,
+                        color: const Color(0xFFFCA5A5),
+                      ),
+                    ),
+                  ],
                   if (!activeConv.readOnly)
                     OutlinedButton.icon(
                       onPressed: () => showModalBottomSheet(

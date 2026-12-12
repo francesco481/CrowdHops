@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -7,7 +8,75 @@ import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/backend/routing/mesh_router.dart';
 import 'package:crowdhops/backend/storage/local_store.dart';
 import 'package:crowdhops/backend/transport/loopback_sim_transport.dart';
+import 'package:crowdhops/backend/transport/mesh_transport.dart';
 import 'package:crowdhops/domain/models.dart';
+
+class _InMemoryRadioBus {
+  final List<_RadioEndpointTransport> nodes = [];
+  final List<Uint8List> capturedPackets = [];
+  void broadcast(String fromId, Uint8List bytes) {
+    capturedPackets.add(Uint8List.fromList(bytes));
+    for (final n in nodes) {
+      if (n.nodeId != fromId) {
+        n.deliverPacket(fromId, bytes);
+      }
+    }
+  }
+}
+
+class _RadioEndpointTransport implements MeshTransport {
+  final String nodeId;
+  final _InMemoryRadioBus bus;
+  final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
+  final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
+  final _peerCountCtrl = StreamController<int>.broadcast();
+  final _gnssCtrl = StreamController<GeoDelta4>.broadcast();
+
+  _RadioEndpointTransport(this.nodeId, this.bus) {
+    bus.nodes.add(this);
+  }
+
+  void deliverPacket(String fromId, Uint8List raw) {
+    _packetCtrl.add(InboundPacketEvent(peerId: fromId, rawPacket: raw));
+  }
+
+  @override
+  Stream<InboundBeaconEvent> get inboundBeacons => _beaconCtrl.stream;
+  @override
+  Stream<InboundPacketEvent> get inboundPackets => _packetCtrl.stream;
+  @override
+  Stream<int> get peerCountStream => _peerCountCtrl.stream;
+  @override
+  Stream<GeoDelta4> get gnssDeltaStream => _gnssCtrl.stream;
+  @override
+  bool get isNativeHardware => false;
+  @override
+  int get connectedPeerCount => bus.nodes.length - 1;
+  @override
+  Future<bool> requestPermissions() async => true;
+  @override
+  Future<void> start({required String displayName}) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> updateLocalBeacon(Uint8List beaconFrame18) async {}
+  @override
+  Future<void> broadcastPacket(Uint8List packetBytes, {String? slot}) async {
+    bus.broadcast(nodeId, packetBytes);
+  }
+  @override
+  Future<void> sendPacketToPeer(String peerId, Uint8List packetBytes, {String? slot}) async {
+    bus.broadcast(nodeId, packetBytes);
+  }
+  @override
+  void dispose() {
+    bus.nodes.remove(this);
+    _beaconCtrl.close();
+    _packetCtrl.close();
+    _peerCountCtrl.close();
+    _gnssCtrl.close();
+  }
+}
 
 void main() {
   sqfliteFfiInit();
@@ -62,6 +131,7 @@ void main() {
       timestampSec: 1797070000,
       geoHint: const GeoDelta4(dx: -120, dy: 45),
       payload: WireCodec.encodeSosPayload(
+        senderPublicKey: pub,
         senderName: 'Andrei Popescu',
         bloodType: 'A+',
         allergies: 'Penicilină',
@@ -276,6 +346,8 @@ void main() {
         dbPath: inMemoryDatabasePath,
       ),
       autoTick: false,
+      // The loopback's virtual friends use the test key; share it.
+      initialSquadKey: kDefaultSquadRootKey,
     );
     await service.initialize();
     expect(service.isInitialized, true);
@@ -344,7 +416,9 @@ void main() {
 
     // Renaming disconnects remaining friends & leaves remaining groups before rotating keys
     service.updateProfile(firstName: 'Mihai', lastName: 'Stan');
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    for (var i = 0; i < 40 && service.snapshot.me.id == oldUserId; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
 
     expect(service.snapshot.me.firstName, 'Mihai');
     expect(service.snapshot.me.lastName, 'Stan');
@@ -542,5 +616,150 @@ void main() {
     expect(secondRun.snapshot.me.needsOnboarding, false);
     expect(secondRun.snapshot.me.fullName, 'Maria Dobre');
     secondRun.dispose();
+  });
+
+  test('1-scan QR sends offline friendHandshake popup and enables bidirectional E2EE DMs', () async {
+    final bus = _InMemoryRadioBus();
+    final alice = LocalMeshService(
+      transport: _RadioEndpointTransport('alice-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: _RadioEndpointTransport('bob-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize()]);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'Pop');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'Ionescu');
+
+    // Only Bob scans Alice's QR code (1 scan total!)
+    final aliceQr = await alice.myContactCode();
+    final bobAdd = await bob.addFriendFromCode(aliceQr);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+
+    // Alice automatically receives a friend request popup with identical 8-digit safety code
+    expect(alice.snapshot.pendingFriendRequests.length, 1);
+    final req = alice.snapshot.pendingFriendRequests.first;
+    expect(req.name, 'Bob Ionescu');
+    expect(req.safetyCode, bobAdd.safetyCode);
+
+    // Alice taps Accept -> both are now E2EE friends
+    await alice.acceptFriendRequest(req.contactId);
+    expect(alice.snapshot.pendingFriendRequests, isEmpty);
+    expect(alice.snapshot.friends.any((f) => f.name == 'Bob Ionescu'), true);
+
+    // Bidirectional X25519 E2EE DMs work immediately without a second scan!
+    final bobDmToAlice = 'dm:${bobAdd.friendId}';
+    bob.sendMessage(bobDmToAlice, 'Salut Alice, merge 1-scan!');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(
+      alice.snapshot.messages.any(
+        (m) => m.text == 'Salut Alice, merge 1-scan!' && m.encryptedE2EE,
+      ),
+      true,
+    );
+
+    final aliceFriendBob = alice.snapshot.friends.firstWhere((f) => f.name == 'Bob Ionescu');
+    alice.sendMessage('dm:${aliceFriendBob.id}', 'Super Bob, te vad!');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(
+      bob.snapshot.messages.any(
+        (m) => m.text == 'Super Bob, te vad!' && m.encryptedE2EE,
+      ),
+      true,
+    );
+
+    alice.dispose();
+    bob.dispose();
+  });
+
+  test('1-to-1 personal X25519 keys encrypt offline live Map/Radar location and Smart Meeting', () async {
+    final bus = _InMemoryRadioBus();
+    final alice = LocalMeshService(
+      transport: _RadioEndpointTransport('alice-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: _RadioEndpointTransport('bob-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final charlie = LocalMeshService(
+      transport: _RadioEndpointTransport('charlie-stranger', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize(), charlie.initialize()]);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'Pop');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'Ionescu');
+    charlie.completeOnboarding(firstName: 'Charlie', lastName: 'Strainer');
+
+    // 1-scan QR pairing + offline accept: zero shared group keys needed.
+    final aliceQr = await alice.myContactCode();
+    final bobAdd = await bob.addFriendFromCode(aliceQr);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await alice.acceptFriendRequest(alice.snapshot.pendingFriendRequests.first.contactId);
+
+    // 1. Live Map/Radar position encrypted via Alice's personal X25519 key to Bob.
+    bus.capturedPackets.clear();
+    alice.setMyDelta(const GeoDelta4(dx: 145, dy: -92));
+    await alice.publishEncryptedPosition();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    final bobViewOfAlice =
+        bob.snapshot.friends.firstWhere((f) => f.id == bobAdd.friendId);
+    expect(bobViewOfAlice.delta.dx, 145);
+    expect(bobViewOfAlice.delta.dy, -92);
+    // Position pings update Map/Radar silently without spamming DM chat history.
+    expect(bob.snapshot.messages.where((m) => m.conversationId == 'dm:${bobAdd.friendId}'), isEmpty);
+
+    // Every wire packet in transit hides clear coordinates from strangers / relays.
+    for (final raw in bus.capturedPackets) {
+      final wire = WireMeshPacket.decode(raw);
+      expect(wire.geoHint.dx, kGhostCoordSentinel);
+      expect(wire.geoHint.dy, kGhostCoordSentinel);
+    }
+    expect(charlie.snapshot.friends, isEmpty);
+
+    // 2. 1-to-1 Smart Meeting proposal in DM sealed with personal X25519 key.
+    final bobMessagesBefore = bob.snapshot.messages.length;
+    final aliceFriendBob = alice.snapshot.friends.firstWhere((f) => f.name == 'Bob Ionescu');
+    alice.proposeSmartMeeting(
+      'dm:${aliceFriendBob.id}',
+      const MeetingRecommendation(
+        zoneId: 1,
+        zoneName: 'Main Stage',
+        delta: GeoDelta4(dx: 80, dy: 40),
+        avgDistM: 95,
+        maxDistM: 120,
+        neighborDensity: 25,
+        memberDistances: {'Bob': 95},
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    final bobDmMsgs = bob.snapshot.messages
+        .where((m) => m.conversationId == 'dm:${bobAdd.friendId}')
+        .toList();
+    expect(bobDmMsgs.length, 1);
+    expect(bobDmMsgs.first.type, PacketType.squadLocation);
+    expect(bobDmMsgs.first.encryptedE2EE, true);
+    expect(bobDmMsgs.first.text, contains('Main Stage'));
+    // Stranger cannot decrypt Alice's 1-to-1 Smart Meeting proposal.
+    expect(charlie.snapshot.messages.any((m) => m.text.contains('Main Stage')), false);
+    expect(charlie.snapshot.messages.where((m) => m.type != PacketType.officialAlert), isEmpty);
+    expect(bob.snapshot.messages.length, bobMessagesBefore + 1);
+
+    alice.dispose();
+    bob.dispose();
+    charlie.dispose();
   });
 }

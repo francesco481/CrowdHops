@@ -2,8 +2,15 @@ import 'dart:math' as math;
 import 'package:latlong2/latlong.dart';
 import 'models.dart';
 
-const festivalAnchorLat = 43.964269;
-const festivalAnchorLng = 28.642998;
+/// Which bundled map the build uses: `bucuresti` (Romexpo, where we test) or
+/// `costinesti` (the festival). Set with `--dart-define=MAP_REGION=costinesti`.
+/// Every phone in a mesh must be built with the same value, because positions
+/// travel as metres east and north of this region's anchor.
+const mapRegion = String.fromEnvironment('MAP_REGION', defaultValue: 'bucuresti');
+const isCostinestiMap = mapRegion == 'costinesti';
+
+const festivalAnchorLat = isCostinestiMap ? 43.964269 : 44.477000;
+const festivalAnchorLng = isCostinestiMap ? 28.642998 : 26.065800;
 
 LatLng deltaToLatLng(GeoDelta4 delta) {
   final lat = festivalAnchorLat + delta.dy / 110574.0;

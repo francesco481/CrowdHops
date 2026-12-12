@@ -125,9 +125,16 @@ class L10n {
         'Compare this code on both phones. If it matches, nobody swapped the keys.',
       );
   String get scanBack => t(
-        'Acum lasă-l pe prieten să-ți scaneze codul, ca să vă puteți scrie în ambele sensuri.',
-        'Now let your friend scan your code so you can message both ways.',
+        'Cererea a fost trimisă automat — prietenul trebuie doar să apese „Acceptă” pe ecranul lui.',
+        'Request sent automatically — your friend only needs to tap "Accept" on their screen.',
       );
+  String get friendRequestTitle => t('Cerere de prietenie', 'Friend request');
+  String friendRequestBody(String name) => t(
+        '$name a scanat codul tău QR și vrea să se împrietenească cu tine.',
+        '$name scanned your QR code and wants to become friends with you.',
+      );
+  String get acceptFriendBtn => t('Acceptă prietenia', 'Accept');
+  String get declineFriendBtn => t('Refuză', 'Decline');
   String get invalidCode => t('Cod CrowdHops invalid', 'Not a valid CrowdHops code');
   String get ownCode => t('Acesta e codul tău', 'This is your own code');
   String get scanAgain => t('Scanează alt cod', 'Scan another code');

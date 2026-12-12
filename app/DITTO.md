@@ -25,15 +25,34 @@ Tot ce ajunge în Ditto este deja criptat sau semnat de aplicație. Orice telefo
 | Beacon | oricine; conține doar zona, nu poziția |
 | SOS | oricine îl transportă; îl afișează doar prietenii QR, care îi pot verifica semnătura |
 
+## Cum știi că rulezi pe Ditto
+
+Bara de sus spune care transport e pornit:
+
+| Ce scrie sus | Ce înseamnă |
+|---|---|
+| `Mesh · N vizibile` | Ditto e pornit; N telefoane în rețea |
+| `Ditto · neconfigurat` | build fără `.env`: rulează transportul vechi, nu Ditto |
+| `Eroare autentificare` | prima pornire fără internet, sau token greșit |
+| `Verifică permisiunile` | Bluetooth sau rețea locală refuzate |
+
+Setările stau în `app/.env` (copiază `app/.env.template`; fișierul nu ajunge în git). `./run-device.sh ID` îl folosește singur. Pentru Android de pe Windows/Linux: `flutter run --release -d ID --dart-define-from-file=.env`.
+
+## Harta și poziția
+
+- Harta implicită este **Romexpo, București** (aprox. 3,3 km în jur), ca GPS-ul real să cadă pe hartă la test. Pentru Costinești: adaugă `--dart-define=MAP_REGION=costinesti`. Toate telefoanele trebuie construite cu aceeași hartă.
+- Plăcile hărții se desenează local cu `tool/render_map_tiles.py`, din date OpenStreetMap (© OpenStreetMap contributors, ODbL).
+- Poziția pleacă la fiecare mișcare, cel mult o dată pe secundă, și la 10 secunde când stai pe loc. O atingere pe hartă mută poziția proprie (util în interior, unde GPS-ul e slab); următoarea citire GPS o înlocuiește.
+
 ## De verificat pe telefoane
 
-Partea de mai sus e testată doar cu telefoane simulate (`flutter test`). Nimeni nu a rulat-o încă pe un telefon. Înainte de `main`, cu mod avion și doar Bluetooth pornit:
+La testul pe telefoane din 12 decembrie au mers prietenia prin QR, mesajele private, grupurile și SOS-ul. De reverificat după schimbările de mai sus, cu mod avion și doar Bluetooth pornit:
 
 1. **Două telefoane:** fiecare își pune numele, apoi își scanează reciproc codul QR de prieten. Un mesaj privat ajunge în ambele sensuri.
-2. **Poziția:** pe hartă apare prietenul. Mergi 20 m; punctul lui se mută în cel mult un minut.
+2. **Poziția:** pe hartă apare prietenul, la Romexpo. Mergi 20 m; punctul lui se mută în câteva secunde și nu mai dispare de pe hartă.
 3. **Grup:** unul creează un grup și arată invitația QR, celălalt o scanează. Mesajele ajung în ambele sensuri, în același grup.
 4. **Trei telefoane, A–B–C (testul T5):** A și C sunt prieteni, B e străin. A și C stau prea departe ca să se vadă direct, B e la mijloc. Mesajul de la A ajunge la C, iar pe B nu apare nimic.
-5. **SOS:** apăsat pe A, apare pe telefonul prietenului.
-6. **GPS:** poziția proprie se mișcă pe hartă. Dacă nu, vezi permisiunea de localizare.
+5. **SOS:** apăsat pe A, apare pe celelalte telefoane în canalul oficial, cu distanța, direcția, coordonatele și fișa medicală.
+6. **Mesaj fără nimeni în jur:** trimis în mod avion fără Bluetooth, pleacă singur când pornești Bluetooth lângă alt telefon.
 
 Dacă pasul 1 nu merge, uită-te în consolă după `mesh store write failed` sau `Ditto startup failed`.

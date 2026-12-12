@@ -2,13 +2,15 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../protocol/wire_codec.dart';
 
-/// Deterministic seed for the festival organizer's Ed25519 signing authority in demo/dev.
-/// Production builds ship only the 32-byte public key pinned in the app binary.
-final Uint8List kDemoOrganizerPrivateSeed = Uint8List.fromList(
-  List<int>.generate(32, (i) => (0xB9 + i * 7) & 0xFF),
-);
+/// The festival organizer's Ed25519 PUBLIC key, pinned in the app: official
+/// alerts must verify against it. The private seed is NOT in this repository
+/// (docs/CONTRACT.md: only the organizer holds it); regenerate the pair with
+/// `dart run tool/organizer_keygen.dart` and update this constant.
+const String kOrganizerPublicKeyHex =
+    'd2e5c3c35f68479e2f9c2a18737c13e062ca35576a48ec7cd8803db34df02c53';
 
 /// Cryptographic identity, QR key exchange, Squad AEAD (AES-256-GCM + HKDF),
 /// and Ed25519 signature verification matching `spec/PROTOCOL.md`.
@@ -99,9 +101,12 @@ class MeshCrypto {
     required Uint8List squadRootKey,
     required Uint8List plaintext,
     required Uint8List aad,
+    // Fixed nonce for test vectors only: AES-GCM must never reuse a nonce
+    // with the same key.
+    @visibleForTesting Uint8List? nonce,
   }) async {
     final encKey = await deriveSquadEncKey(squadRootKey);
-    final nonce = randomBytes(12);
+    nonce ??= randomBytes(12);
     final box = await _aesGcm.encrypt(
       plaintext,
       secretKey: encKey,

@@ -129,7 +129,7 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     let lm = locationManager ?? CLLocationManager()
     lm.delegate = self
     lm.desiredAccuracy = kCLLocationAccuracyBest
-    lm.distanceFilter = 2
+    lm.distanceFilter = 1
     lm.requestWhenInUseAuthorization()
     lm.startUpdatingLocation()
     locationManager = lm

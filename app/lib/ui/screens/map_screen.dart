@@ -318,8 +318,8 @@ class _MapScreenState extends State<MapScreen> {
                   const SizedBox(width: 5),
                   Text(
                     l10n.t(
-                      'Hartă Offline · Costinești (OSM)',
-                      'Offline Map · Costinești (OSM)',
+                      'Hartă Offline · ${OfflineMapPack.regionName} (© OpenStreetMap)',
+                      'Offline Map · ${OfflineMapPack.regionName} (© OpenStreetMap)',
                     ),
                     style: const TextStyle(
                       fontSize: 10.5,

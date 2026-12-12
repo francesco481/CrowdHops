@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:latlong2/latlong.dart';
 import '../../domain/geo.dart';
 import '../../domain/models.dart';
 import '../protocol/wire_codec.dart';
@@ -57,9 +58,8 @@ abstract class MeshTransport {
 
 /// GPS coordinates as metres east and north of the festival anchor.
 GeoDelta4 gnssToDelta(double lat, double lng) {
-  final dx = ((lng - festivalAnchorLng) * 111320.0 * 0.7200).round();
-  final dy = ((lat - festivalAnchorLat) * 110574.0).round();
-  return clampGeoDelta4(dx, dy);
+  // Same conversion as a tap on the map, so GPS and map agree to the metre.
+  return latLngToDelta(LatLng(lat, lng));
 }
 
 /// Native MethodChannel/EventChannel bridge to:

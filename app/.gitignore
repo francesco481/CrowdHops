@@ -50,3 +50,4 @@ app.*.map.json
 # Local Ditto development configuration
 .env
 .env.*
+!.env.template

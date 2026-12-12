@@ -419,7 +419,7 @@ class MeshTransportPlugin(
         val lm = locationManager ?: return
         try {
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 4000L, 2f, locationListener)
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, locationListener)
             }
             val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
             if (last != null) {

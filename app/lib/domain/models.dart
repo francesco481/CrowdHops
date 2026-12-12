@@ -8,6 +8,9 @@ enum PacketType {
   zonePulse,
   lostPhone,
   directMessage,
+  friendHandshake,
+  unfriend,
+  groupLeave,
 }
 
 enum RelayRole { relay, leaf, lastBreath }
@@ -30,6 +33,7 @@ class Conversation {
   final bool readOnly;
   final int unreadCount;
   final String? friendId;
+  final List<String> memberIds;
 
   const Conversation({
     required this.id,
@@ -41,19 +45,25 @@ class Conversation {
     this.readOnly = false,
     required this.unreadCount,
     this.friendId,
+    this.memberIds = const [],
   });
 
-  Conversation copyWith({int? unreadCount}) {
+  Conversation copyWith({
+    int? unreadCount,
+    String? subtitle,
+    List<String>? memberIds,
+  }) {
     return Conversation(
       id: id,
       kind: kind,
       title: title,
-      subtitle: subtitle,
+      subtitle: subtitle ?? this.subtitle,
       avatarText: avatarText,
       verified: verified,
       readOnly: readOnly,
       unreadCount: unreadCount ?? this.unreadCount,
       friendId: friendId,
+      memberIds: memberIds ?? this.memberIds,
     );
   }
 }
@@ -503,6 +513,25 @@ class ActiveMeeting {
   });
 }
 
+/// Incoming 1-scan QR friend request received over BLE / Mesh transport.
+class PendingFriendRequest {
+  final String contactId;
+  final String name;
+  final List<int> dhPublicKey;
+  final List<int> signPublicKey;
+  final String safetyCode;
+  final DateTime receivedAt;
+
+  const PendingFriendRequest({
+    required this.contactId,
+    required this.name,
+    required this.dhPublicKey,
+    required this.signPublicKey,
+    required this.safetyCode,
+    required this.receivedAt,
+  });
+}
+
 class MeshSnapshot {
   final LocalUserState me;
   final List<FriendNode> friends;
@@ -514,6 +543,7 @@ class MeshSnapshot {
   final ActiveMeeting? activeMeeting;
   final SosState sos;
   final MeshTelemetry telemetry;
+  final List<PendingFriendRequest> pendingFriendRequests;
 
   const MeshSnapshot({
     required this.me,
@@ -526,5 +556,6 @@ class MeshSnapshot {
     this.activeMeeting,
     required this.sos,
     required this.telemetry,
+    this.pendingFriendRequests = const [],
   });
 }

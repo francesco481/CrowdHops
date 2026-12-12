@@ -7,7 +7,7 @@ import 'package:crowdhops/backend/transport/mesh_transport.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/fake_mesh.dart';
+import 'support/fake_ditto_mesh.dart';
 
 Uint8List packet(int id, {String payload = 'x'}) => WireMeshPacket(
       type: PacketType.squadChat,

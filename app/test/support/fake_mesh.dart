@@ -1,153 +1,137 @@
+// Shared helpers for tests that run the real LocalMeshService on a fake radio.
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:crowdhops/backend/transport/ditto_mesh_transport.dart';
-import 'package:flutter/foundation.dart';
+import 'package:crowdhops/backend/crypto/mesh_crypto.dart';
+import 'package:crowdhops/backend/local_mesh_service.dart';
+import 'package:crowdhops/backend/protocol/wire_codec.dart';
+import 'package:crowdhops/backend/storage/local_store.dart';
+import 'package:crowdhops/backend/transport/mesh_transport.dart';
+import 'package:crowdhops/crypto/key_vault.dart';
+import 'package:crowdhops/domain/models.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+/// Records every byte a phone puts on air and lets the test deliver packets
+/// and beacons to it, as a neighbour would.
+class RecordingTransport implements MeshTransport {
+  final beacons = <Uint8List>[];
+  final sent = <Uint8List>[];
+  final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
+  final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
+  final _peerCtrl = StreamController<int>.broadcast();
+  final _gnssCtrl = StreamController<GeoDelta4>.broadcast();
 
-/// Stands in for Ditto in tests: every phone keeps its own copy of the
-/// documents and copies travel only over links, hop by hop. A phone that is
-/// two links away gets a document only because the phone in between holds it.
-class FakeMesh {
-  final List<FakePhone> phones = [];
+  List<WireMeshPacket> get sentPackets =>
+      sent.map(WireMeshPacket.decode).toList();
 
-  FakePhone addPhone(String name) {
-    final phone = FakePhone._(this, name);
-    phones.add(phone);
-    return phone;
-  }
+  void deliver(String fromPeer, Uint8List raw) =>
+      _packetCtrl.add(InboundPacketEvent(peerId: fromPeer, rawPacket: raw));
 
-  void link(FakePhone a, FakePhone b) {
-    a._links.add(b);
-    b._links.add(a);
-    a._offerAllTo(b);
-    b._offerAllTo(a);
-    a._peersChanged();
-    b._peersChanged();
-  }
-
-  void unlink(FakePhone a, FakePhone b) {
-    a._links.remove(b);
-    b._links.remove(a);
-    a._peersChanged();
-    b._peersChanged();
-  }
-}
-
-class _Stored {
-  final MeshDoc doc;
-  final int version;
-  const _Stored(this.doc, this.version);
-}
-
-class _Watch {
-  final String collection;
-  final int sinceSec;
-  final void Function(List<MeshDoc>) onDocs;
-  const _Watch(this.collection, this.sinceSec, this.onDocs);
-}
-
-class FakePhone extends ChangeNotifier implements MeshDocStore {
-  FakePhone._(this.mesh, this.name);
-
-  final FakeMesh mesh;
-  final String name;
-  final Set<FakePhone> _links = {};
-  final Map<String, Map<String, _Stored>> _data = {};
-  final List<_Watch> _watches = [];
-
-  /// False while "Ditto" is not running on this phone.
-  bool online = true;
-
-  MeshDocStore? get store => online ? this : null;
-
-  /// Like Ditto's presence graph: every phone reachable over links.
-  int get peers {
-    final seen = <FakePhone>{this};
-    final queue = [this];
-    while (queue.isNotEmpty) {
-      for (final next in queue.removeLast()._links) {
-        if (seen.add(next)) queue.add(next);
-      }
-    }
-    return seen.length - 1;
-  }
-
-  void setOnline(bool value) {
-    online = value;
-    notifyListeners();
-  }
-
-  void _peersChanged() {
-    for (final phone in mesh.phones) {
-      phone.notifyListeners();
-    }
-  }
-
-  List<MeshDoc> docs(String collection) =>
-      (_data[collection]?.values ?? const <_Stored>[]).map((s) => s.doc).toList();
-
-  /// Everything this phone holds, as one byte list: what its owner could read.
-  Uint8List get allBytes => Uint8List.fromList([
-        for (final collection in _data.values)
-          for (final stored in collection.values) ...stored.doc.bytes,
-      ]);
+  void deliverBeacon(String fromPeer, BeaconFrame frame) => _beaconCtrl
+      .add(InboundBeaconEvent(peerId: fromPeer, frame: frame, rssi: -50));
 
   @override
-  Future<void> put(String collection, MeshDoc doc, {required bool replace}) async {
-    final existing = _data[collection]?[doc.id];
-    if (existing != null && !replace) return;
-    _accept(collection, _Stored(doc, (existing?.version ?? 0) + 1));
+  Stream<InboundBeaconEvent> get inboundBeacons => _beaconCtrl.stream;
+  @override
+  Stream<InboundPacketEvent> get inboundPackets => _packetCtrl.stream;
+  @override
+  Stream<int> get peerCountStream => _peerCtrl.stream;
+  @override
+  Stream<GeoDelta4> get gnssDeltaStream => _gnssCtrl.stream;
+  @override
+  bool get isNativeHardware => false;
+  @override
+  int get connectedPeerCount => 3;
+  @override
+  Future<bool> requestPermissions() async => true;
+  @override
+  Future<void> start({required String displayName}) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> updateLocalBeacon(Uint8List frame) async => beacons.add(frame);
+  @override
+  Future<void> broadcastPacket(Uint8List bytes, {String? slot}) async => sent.add(bytes);
+  @override
+  Future<void> sendPacketToPeer(String peerId, Uint8List bytes, {String? slot}) async =>
+      sent.add(bytes);
+  @override
+  void dispose() {
+    _beaconCtrl.close();
+    _packetCtrl.close();
+    _peerCtrl.close();
+    _gnssCtrl.close();
   }
+}
 
-  /// Writes a document as another app version or a hostile phone could.
-  void inject(String collection, MeshDoc doc) =>
-      _accept(collection, _Stored(doc, (_data[collection]?[doc.id]?.version ?? 0) + 1));
+class Phone {
+  Phone(this.service, this.transport);
+  final LocalMeshService service;
+  final RecordingTransport transport;
+}
 
-  void _accept(String collection, _Stored incoming) {
-    final docs = _data.putIfAbsent(collection, () => {});
-    final existing = docs[incoming.doc.id];
-    if (existing != null && existing.version >= incoming.version) return;
-    docs[incoming.doc.id] = incoming;
-    for (final watch in List.of(_watches)) {
-      if (watch.collection == collection) _notify(watch);
-    }
-    for (final peer in List.of(_links)) {
-      peer._accept(collection, incoming);
-    }
-  }
+Future<Phone> phone(Directory dir, String name, {bool sharedGroup = true}) async {
+  final transport = RecordingTransport();
+  final service = LocalMeshService(
+    transport: transport,
+    storeFactory: () async => SqliteMeshStore(
+      factory: databaseFactoryFfi,
+      dbPath: '${dir.path}/$name.db',
+    ),
+    autoTick: false,
+    keyVault: KeyVault(MemorySecretStore()),
+    // Test phones start in the same group; real installs get random keys.
+    initialSquadKey: sharedGroup ? kDefaultSquadRootKey : null,
+  );
+  await service.initialize();
+  return Phone(service, transport);
+}
 
-  void _offerAllTo(FakePhone peer) {
-    for (final entry in _data.entries) {
-      for (final stored in List.of(entry.value.values)) {
-        peer._accept(entry.key, stored);
-      }
-    }
-  }
-
-  void _notify(_Watch watch) {
-    watch.onDocs([
-      for (final stored in _data[watch.collection]?.values ?? const <_Stored>[])
-        if (stored.doc.unixSec > watch.sinceSec) stored.doc,
+Uint8List hexBytes(String hex) => Uint8List.fromList([
+      for (var i = 0; i < hex.length; i += 2)
+        int.parse(hex.substring(i, i + 2), radix: 16),
     ]);
-  }
 
-  @override
-  void Function() watch(
-    String collection,
-    int sinceSec,
-    void Function(List<MeshDoc> docs) onDocs,
-  ) {
-    final watch = _Watch(collection, sinceSec, onDocs);
-    _watches.add(watch);
-    _notify(watch);
-    return () => _watches.remove(watch);
-  }
-
-  DittoMeshTransport transport({
-    Duration beaconInterval = const Duration(milliseconds: 40),
-  }) =>
-      DittoMeshTransport(
-        changes: this,
-        currentStore: () => store,
-        currentPeers: () => peers,
-        beaconInterval: beaconInterval,
-      );
+/// A position packet as another phone would send it.
+Future<WireMeshPacket> positionPacket({
+  required Uint8List squadKey,
+  required Uint8List senderKeyId,
+  required GeoDelta4 delta,
+  int hopCount = 0,
+  int? timestampSec,
+}) async {
+  final crypto = MeshCrypto();
+  final stub = WireMeshPacket(
+    type: PacketType.squadLocation,
+    priority: QoSPriority.normalP2,
+    ttl: 6 - hopCount,
+    hopCount: hopCount,
+    msgIdBytes: crypto.randomBytes(8),
+    senderKeyId: senderKeyId,
+    timestampSec: timestampSec ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    geoHint: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
+    payload: Uint8List(0),
+  );
+  final enc = await crypto.encryptSquadPayload(
+    squadRootKey: squadKey,
+    plaintext: WireCodec.encodePositionPlaintext(delta: delta, batteryPct: 70),
+    aad: stub.aeadAad(),
+  );
+  return WireMeshPacket(
+    type: stub.type,
+    priority: stub.priority,
+    ttl: stub.ttl,
+    hopCount: stub.hopCount,
+    msgIdBytes: stub.msgIdBytes,
+    senderKeyId: stub.senderKeyId,
+    timestampSec: stub.timestampSec,
+    geoHint: stub.geoHint,
+    payload: enc,
+  );
 }
+
+Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+bool isHidden(GeoDelta4 d) =>
+    d.dx == kGhostCoordSentinel && d.dy == kGhostCoordSentinel;
+

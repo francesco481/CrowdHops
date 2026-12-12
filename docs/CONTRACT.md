@@ -95,10 +95,12 @@
 ## Codul QR
 
 ```
-crowdhops://join?v=1&name=<grup, URL-encoded>&k=<cheia, base64url fără padding>
+crowdhops://join?v=1&name=<grup, URL-encoded>&k=<cheia, base64url fără padding>[&id=<id conversație>]
 ```
 
 Codul conține cheia grupului: cine îl fotografiază poate citi datele grupului.
+
+`id` este opțional: ID-ul conversației celui care invită (`group:...`), ca ambele telefoane să pună mesajele grupului în aceeași conversație. Codurile fără `id` funcționează în continuare.
 
 ## Interfața dintre mesh și aplicație
 

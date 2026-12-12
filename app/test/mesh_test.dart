@@ -10,7 +10,7 @@ import 'package:latlong2/latlong.dart';
 
 void main() {
   test('OfflineMapPack uses bundled local assets with zero HTTP URLs', () {
-    expect(OfflineMapPack.tileUrlTemplate.startsWith('assets/map_tiles/'), true);
+    expect(OfflineMapPack.tileUrlTemplate.startsWith('assets/map_tiles'), true);
     expect(OfflineMapPack.tileUrlTemplate.contains('http'), false);
     expect(
       OfflineMapPack.bounds.contains(
