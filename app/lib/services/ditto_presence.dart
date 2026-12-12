@@ -19,6 +19,12 @@ class DittoPresence extends ValueNotifier<MeshReading> {
 
   sdk.Ditto? _client;
   sdk.PresenceObserver? _observer;
+  sdk.TransportConditionsObserver? _conditions;
+  final conditions = <String, String>{};
+  sdk.PresenceGraph? graph;
+  List<String> missing = [];
+  bool? get authenticated => _client?.auth.status.isAuthenticated;
+  bool _busy = false;
   bool _disposed = false;
   bool _authFailed = false;
 
@@ -30,18 +36,31 @@ class DittoPresence extends ValueNotifier<MeshReading> {
         Permission.bluetoothAdvertise,
         Permission.bluetoothConnect,
       ],
-      if (api >= 33) Permission.nearbyWifiDevices else Permission.locationWhenInUse,
+      if (api >= 33)
+        Permission.nearbyWifiDevices
+      else
+        Permission.locationWhenInUse,
     ];
     final result = await permissions.request();
-    return permissions.every((p) => result[p]?.isGranted == true);
+    missing = await sdk.DittoSyncPermissions().missingPermissions();
+    return missing.isEmpty &&
+        permissions.every((p) => result[p]?.isGranted == true);
   }
 
   void _report(MeshPhase phase, [int peers = 0]) {
-    if (!_disposed) value = (phase: phase, peers: peers);
+    if (_disposed) return;
+    final next = (phase: phase, peers: peers);
+    if (value == next) {
+      notifyListeners();
+    } else {
+      value = next;
+    }
   }
 
   void _refresh(sdk.PresenceGraph graph) {
-    if (!_authFailed) _report(MeshPhase.ready, graph.remotePeers.length);
+    this.graph = graph;
+    _report(_authFailed ? MeshPhase.authError : MeshPhase.ready,
+        graph.remotePeers.length);
   }
 
   Future<void> _login(sdk.Ditto client, Duration remaining) async {
@@ -61,11 +80,28 @@ class DittoPresence extends ValueNotifier<MeshReading> {
   }
 
   Future<void> start() async {
-    if (kIsWeb || _id.isEmpty || _token.isEmpty || !_url.startsWith('https://')) {
+    if (kIsWeb ||
+        _id.isEmpty ||
+        _token.isEmpty ||
+        !_url.startsWith('https://')) {
       return;
     }
-    _report(MeshPhase.starting);
+    if (_busy || _disposed) return;
+    _busy = true;
     try {
+      final old = _client;
+      _client = null;
+      _observer?.stop();
+      _observer = null;
+      _conditions?.stop();
+      _conditions = null;
+      conditions.clear();
+      graph = null;
+      missing = [];
+      _authFailed = false;
+      _report(MeshPhase.starting);
+      if (old != null) await old.close();
+      if (_disposed) return;
       if (defaultTargetPlatform == TargetPlatform.android &&
           !await _androidPermissions()) {
         _report(MeshPhase.permissions);
@@ -81,11 +117,19 @@ class DittoPresence extends ValueNotifier<MeshReading> {
         return;
       }
       _client = client;
+      _conditions = client.observeTransportConditions((event) {
+        if (_disposed || _client != client) return;
+        conditions[event.source.name] = event.condition.name;
+        notifyListeners();
+      });
       await client.auth.setExpirationHandler(_login);
       if (_disposed) return;
       // Keep online authentication but exclude server sync, as in DittoChat.
       client.updateTransportConfig((config) {
         config.connect.webSocketUrls = {};
+        config.peerToPeer.bluetoothLE.isEnabled = true;
+        config.peerToPeer.lan.isEnabled = true;
+        config.peerToPeer.lan.isMdnsEnabled = true;
       });
       client.sync.start();
       _observer = client.presence.observe(_refresh);
@@ -93,12 +137,15 @@ class DittoPresence extends ValueNotifier<MeshReading> {
     } catch (error) {
       debugPrint('Ditto startup failed (${error.runtimeType})');
       _report(MeshPhase.failed);
+    } finally {
+      _busy = false;
     }
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _conditions?.stop();
     _observer?.stop();
     final client = _client;
     if (client != null) unawaited(client.close());

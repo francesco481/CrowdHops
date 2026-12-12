@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'mesh_panel.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/ditto_presence.dart';
@@ -60,23 +61,46 @@ class TopStatusBar extends StatelessWidget {
                         valueListenable: presence,
                         builder: (context, reading, _) {
                           final label = switch (reading.phase) {
-                            MeshPhase.setup => 'Ditto · ${l10n.t("neconfigurat", "not configured")}',
+                            MeshPhase.setup =>
+                              'Ditto · ${l10n.t("neconfigurat", "not configured")}',
                             MeshPhase.starting => 'Ditto · …',
-                            MeshPhase.permissions => l10n.t('Verifică permisiunile', 'Check permissions'),
-                            MeshPhase.authError => l10n.t('Eroare autentificare', 'Login failed'),
-                            MeshPhase.failed => l10n.t('Eroare Ditto', 'Ditto error'),
-                            MeshPhase.ready => 'Mesh · ${reading.peers} ${l10n.t("vizibile", "visible")}',
+                            MeshPhase.permissions => l10n.t(
+                                'Verifică permisiunile', 'Check permissions'),
+                            MeshPhase.authError =>
+                              l10n.t('Eroare autentificare', 'Login failed'),
+                            MeshPhase.failed =>
+                              l10n.t('Eroare Ditto', 'Ditto error'),
+                            MeshPhase.ready =>
+                              'Mesh · ${reading.peers} ${l10n.t("vizibile", "visible")}',
                           };
-                          return Text(
-                            sos.active ? 'SOS · demo' : label,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: sos.active
-                                  ? CrowdHopsColors.red
-                                  : reading.peers > 0
-                                      ? CrowdHopsColors.mint
-                                      : CrowdHopsColors.muted,
+                          return Tooltip(
+                            message: l10n.t('Dispozitive mesh', 'Mesh devices'),
+                            child: InkWell(
+                              onTap: () => showModalBottomSheet<void>(
+                                context: context,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                backgroundColor: CrowdHopsColors.surface,
+                                builder: (_) => MeshPanel(presence, l10n),
+                              ),
+                              child: SizedBox(
+                                height: 34,
+                                child: Row(children: [
+                                  Icon(Icons.cell_tower,
+                                      size: 17,
+                                      color: sos.active
+                                          ? CrowdHopsColors.red
+                                          : CrowdHopsColors.mint),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                      child: Text(
+                                          sos.active ? 'SOS · demo' : label,
+                                          overflow: TextOverflow.ellipsis,
+                                          style:
+                                              const TextStyle(fontSize: 12))),
+                                  const Icon(Icons.expand_more, size: 16),
+                                ]),
+                              ),
                             ),
                           );
                         },

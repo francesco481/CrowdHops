@@ -33,3 +33,15 @@ sim/data/
 .DS_Store
 Thumbs.db
 *.log
+
+# Local signing material and internal mobile packages
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.mobileprovision
+*.apk
+*.aab
+*.ipa
+key.properties
+CrowdHops-Android-Privat*.zip
