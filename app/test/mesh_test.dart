@@ -1,0 +1,113 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:crowdhops/domain/geo.dart';
+import 'package:crowdhops/domain/models.dart';
+import 'package:crowdhops/main.dart';
+import 'package:crowdhops/services/mock_mesh_service.dart';
+
+void main() {
+  test('GeoDelta4 clamps coordinates to Int16 festival range', () {
+    final clamped = clampGeoDelta4(45000.4, -99000.9);
+    expect(clamped.dx, 32767);
+    expect(clamped.dy, -32767);
+  });
+
+  test('computeRelayRole enforces 45%/30%/15% hysteresis', () {
+    expect(computeRelayRole(50, false, RelayRole.leaf), RelayRole.relay);
+    expect(computeRelayRole(35, false, RelayRole.relay), RelayRole.relay);
+    expect(computeRelayRole(35, false, RelayRole.leaf), RelayRole.leaf);
+    expect(computeRelayRole(28, false, RelayRole.relay), RelayRole.leaf);
+    expect(computeRelayRole(15, false, RelayRole.leaf), RelayRole.lastBreath);
+    expect(computeRelayRole(10, true, RelayRole.lastBreath), RelayRole.relay);
+  });
+
+  test('MockMeshService prioritizes SOS P0 and rejects spoofed alerts', () {
+    final service = MockMeshService(autoTick: false);
+    final before = service.snapshot.telemetry.packetsRateLimited;
+
+    service.injectOfficialAlert('Fake', spoofed: true);
+    expect(service.snapshot.telemetry.packetsRateLimited, before + 1);
+
+    service.triggerSos();
+    expect(service.snapshot.sos.active, true);
+    expect(service.snapshot.messages.first.type, PacketType.sos);
+    expect(service.snapshot.messages.first.priority, QoSPriority.criticalP0);
+
+    service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
+    service.notifyLostItemFoundByName();
+    expect(
+      service.snapshot.messages.any((m) => m.text.contains('Radu Ionescu')),
+      true,
+    );
+    expect(service.snapshot.activeBanner, isNotNull);
+    expect(service.snapshot.activeBanner!.isOfficial, true);
+
+    service.dismissNotificationBanner();
+    expect(service.snapshot.activeBanner, isNull);
+
+    service.simulateIncomingMessage();
+    expect(service.snapshot.activeBanner, isNotNull);
+
+    final recs = computeSmartMeetings(
+      service.snapshot.me,
+      service.snapshot.friends,
+      service.snapshot.zones,
+    );
+    expect(recs.isNotEmpty, true);
+    expect(recs.first.zoneName, isNot('Main Stage'));
+    service.proposeSmartMeeting('group:squad-bp42', recs.first);
+    expect(service.snapshot.activeMeeting?.zoneName, recs.first.zoneName);
+
+    final squadMsgsBefore = service.snapshot.messages
+        .where((m) => m.conversationId == 'group:squad-bp42')
+        .length;
+    final friendId = service.snapshot.friends.first.id;
+    service.toggleLostPhone(friendId);
+    expect(service.snapshot.friends.first.isLostPhone, true);
+    service.toggleLostPhone(friendId);
+    expect(service.snapshot.friends.first.isLostPhone, false);
+    expect(
+      service.snapshot.messages
+          .where((m) => m.conversationId == 'group:squad-bp42')
+          .length,
+      squadMsgsBefore,
+    );
+    service.dispose();
+  });
+
+  testWidgets('CrowdHopsRoot switches across all 4 tabs cleanly', (tester) async {
+    final service = MockMeshService(autoTick: false);
+    await tester.pumpWidget(CrowdHopsRoot(service: service));
+
+    expect(find.text('Invită'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add).last);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.remove));
+    await tester.pump();
+
+    await tester.tap(find.text('Radar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Find Me Flash'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Mara');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(Card), matching: find.text('Mara')), findsOneWidget);
+    expect(find.textContaining('Alex ·'), findsNothing);
+
+    await tester.tap(find.text('Chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('DM'), findsOneWidget);
+    expect(find.text('Squad #BP42'), findsOneWidget);
+    expect(find.text('Beach, Please! Official & SOS'), findsOneWidget);
+
+    await tester.tap(find.text('SOS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fișă Medicală'), findsOneWidget);
+
+    service.setLanguage(AppLanguage.en);
+    await tester.pumpAndSettle();
+    expect(find.text('Medical ID'), findsOneWidget);
+    expect(find.text('Friends'), findsOneWidget);
+
+    service.dispose();
+  });
+}

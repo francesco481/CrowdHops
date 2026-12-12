@@ -14,6 +14,13 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+
 # Node
 node_modules/
 dist/
@@ -25,3 +32,4 @@ sim/data/
 # Sistem
 .DS_Store
 Thumbs.db
+*.log

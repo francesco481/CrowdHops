@@ -1,0 +1,38 @@
+import 'package:flutter/foundation.dart';
+import '../domain/models.dart';
+
+/// Clean transport-agnostic boundary. UI depends only on this interface;
+/// swap MockMeshService with NativeBleMeshService without rewriting UI.
+abstract class MeshService extends ChangeNotifier {
+  MeshSnapshot get snapshot;
+
+  void sendMessage(String conversationId, String text);
+  void sendSquadMessage(String text);
+  void sendQuickStatus(String conversationId, String status);
+  void markConversationRead(String conversationId);
+  String createGroup(String title);
+  void triggerSos();
+  void cancelSos();
+  void toggleFindMeFlash([String? targetFriendId]);
+  void toggleGhostMode();
+  void toggleAutoBatterySaver();
+  void toggleNotifications();
+  void setLanguage(AppLanguage language);
+  void dismissNotificationBanner();
+  void markAllNotificationsRead();
+  void simulateIncomingMessage();
+  void proposeSmartMeeting(String conversationId, MeetingRecommendation rec);
+  void clearActiveMeeting();
+  void updateProfile({required String firstName, required String lastName});
+  void notifyLostItemFoundByName();
+  void toggleLostPhone(String friendId);
+  void reportZoneVibe(int zoneId, {required bool isHype});
+  void updateMedicalCard(MedicalCard card);
+  void setBatteryPct(int pct);
+  void setCharging(bool charging);
+  void setHeadingDeg(double deg);
+  void setMyDelta(GeoDelta4 delta);
+  void setNetworkMode(NetworkMode mode);
+  void injectOfficialAlert(String text, {bool spoofed = false});
+  void stepSimulation();
+}
