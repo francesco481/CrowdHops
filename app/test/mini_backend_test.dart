@@ -325,4 +325,78 @@ void main() {
 
     service.dispose();
   });
+
+  test('Adaptive MeshRouter switches between Sparse (10k scattered) and UltraDense (100k concert)', () {
+    expect(MeshRegimePolicy.classify(4), CrowdRegime.sparse);
+    expect(MeshRegimePolicy.classify(25), CrowdRegime.balanced);
+    expect(MeshRegimePolicy.classify(120), CrowdRegime.ultraDense);
+
+    final sparsePolicy = MeshRegimePolicy.forNeighbors(4);
+    final densePolicy = MeshRegimePolicy.forNeighbors(120);
+    expect(sparsePolicy.beaconIntervalMs < densePolicy.beaconIntervalMs, true);
+    expect(sparsePolicy.maxRelayFanout > densePolicy.maxRelayFanout, true);
+    expect(sparsePolicy.minRelayBatteryPct < densePolicy.minRelayBatteryPct, true);
+
+    final router = MeshRouter(maxSeenCache: 200, bucketCapacity: 20, refillTokensPerSec: 1);
+    final chatPkt = WireMeshPacket(
+      type: PacketType.squadChat,
+      priority: QoSPriority.normalP2,
+      ttl: 8,
+      hopCount: 0,
+      msgIdBytes: Uint8List.fromList([0, 0, 0, 0, 0, 0, 0, 0x77]),
+      senderKeyId: Uint8List.fromList([0, 0, 0, 1]),
+      timestampSec: 1797071000,
+      geoHint: const GeoDelta4(dx: 0, dy: 0),
+      payload: Uint8List.fromList([1, 2, 3]),
+    );
+
+    // In 100k ultraDense mode, phone with 50% battery does NOT relay P2 (min=60%),
+    // whereas P0 SOS bypasses down to >5%.
+    final dense50Decision = router.evaluateInbound(
+      packet: chatPkt,
+      signatureVerified: true,
+      relayRole: RelayRole.relay,
+      batteryPct: 50,
+      isCharging: false,
+      activeNeighbors: 120,
+    );
+    expect(dense50Decision, IngressDecision.acceptLocalOnly);
+
+    // Super-node with 85% battery queues forward, then cancels via Trickle when neighbor echoes it (k=2).
+    final chatPkt2 = WireMeshPacket(
+      type: PacketType.squadChat,
+      priority: QoSPriority.normalP2,
+      ttl: 8,
+      hopCount: 0,
+      msgIdBytes: Uint8List.fromList([0, 0, 0, 0, 0, 0, 0, 0x88]),
+      senderKeyId: Uint8List.fromList([0, 0, 0, 2]),
+      timestampSec: 1797071000,
+      geoHint: const GeoDelta4(dx: 0, dy: 0),
+      payload: Uint8List.fromList([1, 2, 3]),
+    );
+    expect(
+      router.evaluateInbound(
+        packet: chatPkt2,
+        signatureVerified: true,
+        relayRole: RelayRole.relay,
+        batteryPct: 85,
+        isCharging: false,
+        activeNeighbors: 120,
+      ),
+      IngressDecision.acceptLocalAndForward,
+    );
+    expect(router.pendingOutboundCount, 1);
+
+    // Overhearing the same packet relayed by another neighbor triggers Trickle suppression (k=2).
+    router.evaluateInbound(
+      packet: chatPkt2,
+      signatureVerified: true,
+      relayRole: RelayRole.relay,
+      batteryPct: 85,
+      isCharging: false,
+      activeNeighbors: 120,
+    );
+    expect(router.packetsSuppressedTrickle, 1);
+    expect(router.pendingOutboundCount, 0);
+  });
 }

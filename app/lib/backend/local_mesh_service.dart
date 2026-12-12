@@ -269,10 +269,14 @@ class LocalMeshService extends MeshService {
 
   void _onPeerCountChanged(int count) {
     if (_disposed) return;
+    final prev = _snapshot.telemetry.activeBlePeers;
     _snapshot = _copySnapshot(
       telemetry: _snapshot.telemetry.copyWith(activeBlePeers: count),
     );
     notifyListeners();
+    if (count > 0 && count > prev) {
+      unawaited(_flushOutboundQueue());
+    }
   }
 
   void _onInboundBeacon(InboundBeaconEvent event) {
@@ -348,6 +352,7 @@ class LocalMeshService extends MeshService {
       relayRole: _snapshot.telemetry.relayRole,
       batteryPct: _snapshot.telemetry.batteryPct,
       isCharging: _snapshot.telemetry.isCharging,
+      activeNeighbors: _snapshot.telemetry.activeBlePeers,
     );
 
     if (decision == IngressDecision.dropDuplicate ||
@@ -532,6 +537,14 @@ class LocalMeshService extends MeshService {
 
   Future<void> _flushOutboundQueue() async {
     if (_disposed || !_initialized) return;
+    final activePeers = _transport.connectedPeerCount;
+    if (activePeers == 0) {
+      // Sparse DTN Store-Carry-Forward: keep packets persisted in SQLite until
+      // at least 1 neighbor enters BLE/Nearby range.
+      return;
+    }
+
+    final policy = MeshRegimePolicy.forNeighbors(activePeers);
     final batch = _router.drainOutbound(maxCount: 6);
     if (batch.isEmpty) return;
 
@@ -540,7 +553,7 @@ class LocalMeshService extends MeshService {
           (f) => PeerRouteHint(
             peerId: f.id,
             delta: f.delta,
-            isRelayEligible: f.batteryPct >= 30,
+            isRelayEligible: f.batteryPct >= policy.minRelayBatteryPct,
           ),
         )
         .toList();
@@ -551,11 +564,16 @@ class LocalMeshService extends MeshService {
         packet: pkt,
         myDelta: _snapshot.me.delta,
         peers: peers,
+        maxFanout: policy.maxRelayFanout,
       );
-      if (selectedPeers.isEmpty) {
+      if (selectedPeers.isEmpty ||
+          pkt.priority == QoSPriority.criticalP0 ||
+          pkt.priority == QoSPriority.highP1) {
         await _transport.broadcastPacket(raw);
       } else {
-        await _transport.broadcastPacket(raw);
+        for (final target in selectedPeers) {
+          await _transport.sendPacketToPeer(target.peerId, raw);
+        }
       }
       await _store.deleteOutboundPacket(pkt.msgIdHex);
     }

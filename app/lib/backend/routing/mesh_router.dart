@@ -4,6 +4,78 @@ import '../../domain/geo.dart';
 import '../../domain/models.dart';
 import '../protocol/wire_codec.dart';
 
+enum CrowdRegime {
+  /// Off-peak / ~10,000 scattered attendees: DTN Store-Carry-Forward & high fanout.
+  sparse,
+
+  /// Moderate festival density (13..59 BLE neighbors).
+  balanced,
+
+  /// Headliner concert / ~100,000 packed crowd: Trickle suppression & Super-Node backoff.
+  ultraDense,
+}
+
+class MeshRegimePolicy {
+  final CrowdRegime regime;
+  final int beaconIntervalMs;
+  final int trickleK;
+  final int maxRelayFanout;
+  final int custodyCarrySeconds;
+  final int defaultChatTtl;
+  final int minRelayBatteryPct;
+
+  const MeshRegimePolicy({
+    required this.regime,
+    required this.beaconIntervalMs,
+    required this.trickleK,
+    required this.maxRelayFanout,
+    required this.custodyCarrySeconds,
+    required this.defaultChatTtl,
+    required this.minRelayBatteryPct,
+  });
+
+  static CrowdRegime classify(int activeNeighbors) {
+    if (activeNeighbors <= 12) return CrowdRegime.sparse;
+    if (activeNeighbors >= 60) return CrowdRegime.ultraDense;
+    return CrowdRegime.balanced;
+  }
+
+  static MeshRegimePolicy forNeighbors(int activeNeighbors) {
+    switch (classify(activeNeighbors)) {
+      case CrowdRegime.sparse:
+        return const MeshRegimePolicy(
+          regime: CrowdRegime.sparse,
+          beaconIntervalMs: 2000,
+          trickleK: 5,
+          maxRelayFanout: 6,
+          custodyCarrySeconds: 900,
+          defaultChatTtl: 8,
+          minRelayBatteryPct: 30,
+        );
+      case CrowdRegime.balanced:
+        return const MeshRegimePolicy(
+          regime: CrowdRegime.balanced,
+          beaconIntervalMs: 4000,
+          trickleK: 3,
+          maxRelayFanout: 3,
+          custodyCarrySeconds: 300,
+          defaultChatTtl: 6,
+          minRelayBatteryPct: 45,
+        );
+      case CrowdRegime.ultraDense:
+        return const MeshRegimePolicy(
+          regime: CrowdRegime.ultraDense,
+          beaconIntervalMs: 10000,
+          trickleK: 2,
+          maxRelayFanout: 2,
+          custodyCarrySeconds: 120,
+          defaultChatTtl: 4,
+          minRelayBatteryPct: 60,
+        );
+    }
+  }
+}
+
 enum IngressDecision {
   acceptLocalAndForward,
   acceptLocalOnly,
@@ -44,6 +116,7 @@ class MeshRouter {
   final double refillTokensPerSec;
 
   final LinkedHashSet<String> _seenIds = LinkedHashSet<String>();
+  final Map<String, int> _overheardCounts = <String, int>{};
   final Map<String, _TokenBucket> _rateBuckets = <String, _TokenBucket>{};
   final List<List<WireMeshPacket>> _qosQueues = List.generate(
     QoSPriority.values.length,
@@ -53,6 +126,7 @@ class MeshRouter {
   int packetsDeduped = 0;
   int packetsRateLimited = 0;
   int packetsInvalidSignature = 0;
+  int packetsSuppressedTrickle = 0;
   int packetsForwarded = 0;
 
   MeshRouter({
@@ -111,6 +185,7 @@ class MeshRouter {
     required RelayRole relayRole,
     required int batteryPct,
     required bool isCharging,
+    int activeNeighbors = 20,
   }) {
     if (packet.ttl <= 0) return false;
     final isEmergency = packet.priority == QoSPriority.criticalP0 ||
@@ -118,23 +193,43 @@ class MeshRouter {
     if (isEmergency) {
       return isCharging || batteryPct > 5;
     }
-    return relayRole == RelayRole.relay;
+    if (relayRole == RelayRole.lastBreath) return false;
+    final policy = MeshRegimePolicy.forNeighbors(activeNeighbors);
+    return isCharging || batteryPct >= policy.minRelayBatteryPct;
   }
 
-  /// Processes an inbound decoded packet, enforces dedup, rate limiting, and relay policy.
+  /// Processes an inbound decoded packet, enforces dedup, Trickle suppression,
+  /// rate limiting, and adaptive Sparse/UltraDense relay policy.
   IngressDecision evaluateInbound({
     required WireMeshPacket packet,
     required bool signatureVerified,
     required RelayRole relayRole,
     required int batteryPct,
     required bool isCharging,
+    int activeNeighbors = 20,
     DateTime? now,
   }) {
     final ts = now ?? DateTime.now();
     final msgId = packet.msgIdHex;
+    final policy = MeshRegimePolicy.forNeighbors(activeNeighbors);
 
     if (hasSeen(msgId)) {
       packetsDeduped++;
+      final heard = (_overheardCounts[msgId] ?? 1) + 1;
+      _overheardCounts[msgId] = heard;
+
+      // Trickle suppression: in dense crowds (k=2), if >=k neighbors already relayed
+      // a P2/P3 packet while it's queued, drop our redundant retransmission.
+      final isNormalOrBg = packet.priority == QoSPriority.normalP2 ||
+          packet.priority == QoSPriority.backgroundP3;
+      if (isNormalOrBg && heard >= policy.trickleK) {
+        final lane = _qosQueues[packet.priority.index];
+        final prevLen = lane.length;
+        lane.removeWhere((p) => p.msgIdHex == msgId);
+        if (lane.length < prevLen) {
+          packetsSuppressedTrickle++;
+        }
+      }
       return IngressDecision.dropDuplicate;
     }
 
@@ -151,6 +246,7 @@ class MeshRouter {
     }
 
     _markSeen(msgId);
+    _overheardCounts[msgId] = 1;
 
     if (packet.ttl <= 0) {
       return IngressDecision.dropExpiredTtl;
@@ -161,9 +257,28 @@ class MeshRouter {
       relayRole: relayRole,
       batteryPct: batteryPct,
       isCharging: isCharging,
+      activeNeighbors: activeNeighbors,
     );
     if (forward && packet.ttl > 1) {
-      enqueueOutbound(packet.copyForwarded());
+      var forwarded = packet.copyForwarded();
+      final isNormalOrBg = packet.priority == QoSPriority.normalP2 ||
+          packet.priority == QoSPriority.backgroundP3;
+      if (isNormalOrBg && forwarded.ttl > policy.defaultChatTtl) {
+        forwarded = WireMeshPacket(
+          version: forwarded.version,
+          type: forwarded.type,
+          priority: forwarded.priority,
+          ttl: policy.defaultChatTtl,
+          hopCount: forwarded.hopCount,
+          msgIdBytes: forwarded.msgIdBytes,
+          senderKeyId: forwarded.senderKeyId,
+          timestampSec: forwarded.timestampSec,
+          geoHint: forwarded.geoHint,
+          payload: forwarded.payload,
+          signature: forwarded.signature,
+        );
+      }
+      enqueueOutbound(forwarded);
       packetsForwarded++;
       return IngressDecision.acceptLocalAndForward;
     }
