@@ -155,6 +155,8 @@ summary::after{content:"";position:absolute;right:6px;top:26px;width:11px;height
 details p{padding:0 0 22px}
 #demo{background:var(--night);color:white;text-align:center}
 #demo video{display:block;width:100%;max-width:1000px;height:auto;margin:32px auto 0;border-radius:var(--r);background:#000}
+#demo-link{display:inline-flex;align-items:center;gap:12px;margin-top:32px;padding:16px 26px;border-radius:40px;background:var(--flare);color:var(--night);font-weight:700;text-decoration:none}
+#demo-link:hover,#demo-link:focus-visible{background:white}
 footer{background:#fff;border-top:1px solid #ddd6e2;padding:44px max(5vw,16px)}
 footer .in{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;align-items:center}
 footer p{font-size:15px;color:#5c5666}
@@ -322,10 +324,22 @@ footer p{font-size:15px;color:#5c5666}
 </div></section>
 <section class="band" id="demo" aria-labelledby="demo-title"><div class="in">
   <h2 id="demo-title">CrowdHops în acțiune</h2>
+  <template id="demo-local">
   <video controls playsinline preload="metadata" width="1920" height="1080" aria-labelledby="demo-title">
     <source src="CrowdHops-Demo.mp4" type="video/mp4">
     <a href="CrowdHops-Demo.mp4">Descarcă demonstrația video</a>
   </video>
+  </template>
+  <a id="demo-link" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">▶</span> Vezi demo-ul pe YouTube</a>
+  <script>
+    const YOUTUBE_URL = 'https://www.youtube.com/watch?v=oVRboQXp_mk&feature=youtu.be';
+    const demoLink = document.getElementById('demo-link');
+    if (YOUTUBE_URL.trim()) {
+      demoLink.href = YOUTUBE_URL.trim();
+    } else {
+      demoLink.replaceWith(document.getElementById('demo-local').content.cloneNode(true));
+    }
+  </script>
 </div></section>
 </main>
 <footer><div class="in"><a class="logo" href="#camp">CrowdHops</a><p>Proiect independent, făcut la HackStage, București, 12–13 decembrie 2026</p></div></footer>
