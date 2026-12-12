@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import '../../domain/models.dart';
+import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
 
 class TopStatusBar extends StatelessWidget {
   final MeshSnapshot snapshot;
+  final MeshService service;
+  final VoidCallback onOpenQr;
   final VoidCallback onOpenDiagnostics;
 
   const TopStatusBar({
     super.key,
     required this.snapshot,
+    required this.service,
+    required this.onOpenQr,
     required this.onOpenDiagnostics,
   });
 
@@ -18,114 +23,84 @@ class TopStatusBar extends StatelessWidget {
     final me = snapshot.me;
     final sos = snapshot.sos;
 
-    final String relayLabel;
-    final Color relayColor;
-    switch (telemetry.relayRole) {
-      case RelayRole.relay:
-        relayLabel = 'Super-Node Relay';
-        relayColor = CrowdHopsColors.neon;
-      case RelayRole.leaf:
-        relayLabel = 'Leaf Only (<45%)';
-        relayColor = CrowdHopsColors.amber;
-      case RelayRole.lastBreath:
-        relayLabel = 'Last Breath (<15%)';
-        relayColor = CrowdHopsColors.red;
-    }
-
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      decoration: const BoxDecoration(
-        color: CrowdHopsColors.surface,
-        border: Border(bottom: BorderSide(color: CrowdHopsColors.border)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      color: CrowdHopsColors.bg,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: sos.active
-                          ? CrowdHopsColors.red
-                          : CrowdHopsColors.neon,
-                    ),
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  gradient: const LinearGradient(
+                    colors: [CrowdHopsColors.bpCoral, Color(0xFFF59E0B)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                  const SizedBox(width: 8),
+                ),
+                alignment: Alignment.center,
+                child: const Text(
+                  'BP',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   const Text(
                     'CrowdHops',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
                   ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Beach, Please!',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: CrowdHopsColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: sos.active
+                              ? CrowdHopsColors.red
+                              : CrowdHopsColors.mint,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        sos.active
+                            ? 'SOS trimis'
+                            : telemetry.networkMode == NetworkMode.meshOffline
+                                ? 'Offline Mesh · ${telemetry.activeBlePeers} aproape'
+                                : 'Online',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: CrowdHopsColors.muted,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: onOpenDiagnostics,
-                icon: const Icon(Icons.tune, size: 14),
-                label: const Text('Engine', style: TextStyle(fontSize: 12)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: CrowdHopsColors.text,
-                  side: const BorderSide(color: CrowdHopsColors.border),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  minimumSize: Size.zero,
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+          Row(
             children: [
-              _Pill(
-                icon: telemetry.networkMode == NetworkMode.meshOffline
-                    ? Icons.bluetooth
-                    : Icons.wifi,
-                label: telemetry.networkMode == NetworkMode.meshOffline
-                    ? 'Mesh Offline • ${telemetry.activeBlePeers} peers'
-                    : '4G Failover Ready',
-                color: telemetry.networkMode == NetworkMode.meshOffline
-                    ? CrowdHopsColors.neon
-                    : CrowdHopsColors.amber,
+              _IconBtn(
+                icon: me.ghostMode ? Icons.visibility_off : Icons.visibility,
+                highlight: me.ghostMode ? CrowdHopsColors.bpGold : null,
+                onTap: service.toggleGhostMode,
               ),
-              _Pill(
-                icon: telemetry.isCharging
-                    ? Icons.battery_charging_full
-                    : Icons.battery_std,
-                label: '${telemetry.batteryPct}% • $relayLabel',
-                color: relayColor,
-              ),
-              if (telemetry.anchorCorrected)
-                _Pill(
-                  icon: Icons.anchor,
-                  label: telemetry.nearestAnchorName ?? 'Anchor GPS',
-                  color: CrowdHopsColors.pink,
-                ),
-              if (me.ghostMode)
-                const _Pill(
-                  icon: Icons.visibility_off,
-                  label: 'Ghost',
-                  color: CrowdHopsColors.amber,
-                ),
-              _Pill(
-                icon: Icons.fingerprint,
-                label: 'ID ${telemetry.ephemeralIdHex.substring(0, 6)}',
-                color: CrowdHopsColors.muted,
-              ),
+              const SizedBox(width: 8),
+              _IconBtn(icon: Icons.qr_code, onTap: onOpenQr),
+              const SizedBox(width: 8),
+              _IconBtn(icon: Icons.tune, onTap: onOpenDiagnostics),
             ],
           ),
         ],
@@ -134,36 +109,29 @@ class TopStatusBar extends StatelessWidget {
   }
 }
 
-class _Pill extends StatelessWidget {
+class _IconBtn extends StatelessWidget {
   final IconData icon;
-  final String label;
-  final Color color;
+  final Color? highlight;
+  final VoidCallback onTap;
 
-  const _Pill({required this.icon, required this.label, required this.color});
+  const _IconBtn({required this.icon, this.highlight, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.40)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: CrowdHopsColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: highlight?.withValues(alpha: 0.5) ?? CrowdHopsColors.border,
           ),
-        ],
+        ),
+        child: Icon(icon, size: 17, color: highlight ?? CrowdHopsColors.text),
       ),
     );
   }

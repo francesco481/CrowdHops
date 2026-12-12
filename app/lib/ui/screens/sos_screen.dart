@@ -123,7 +123,7 @@ class _SosScreenState extends State<SosScreen>
                                       size: 36, color: Colors.white),
                                   const SizedBox(height: 4),
                                   Text(
-                                    holding ? '${left}s...' : 'HOLD SOS',
+                                    holding ? '${left}s...' : 'SOS',
                                     style: const TextStyle(
                                       fontSize: 22,
                                       fontWeight: FontWeight.w900,
@@ -200,11 +200,10 @@ class _SosScreenState extends State<SosScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
-                      'FIȘĂ MEDICALĂ OFFLINE',
+                      'Fișă Medicală',
                       style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: CrowdHopsColors.muted,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                     if (_saved)

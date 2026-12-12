@@ -39,19 +39,19 @@ void main() {
     final service = MockMeshService(autoTick: false);
     await tester.pumpWidget(CrowdHopsRoot(service: service));
 
-    expect(find.text('RADAR SQUAD (OFFLINE)'), findsOneWidget);
+    expect(find.text('Adaugă'), findsOneWidget);
 
-    await tester.tap(find.text('Hartă'));
+    await tester.tap(find.text('Radar'));
     await tester.pumpAndSettle();
-    expect(find.text('HARTĂ OFFLINE COSTINEȘTI (0 NET)'), findsOneWidget);
+    expect(find.text('Find Me Flash'), findsOneWidget);
 
-    await tester.tap(find.text('Mesh Chat'));
+    await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.send), findsOneWidget);
 
     await tester.tap(find.text('SOS'));
     await tester.pumpAndSettle();
-    expect(find.text('HOLD SOS'), findsOneWidget);
+    expect(find.text('Fișă Medicală'), findsOneWidget);
 
     service.dispose();
   });

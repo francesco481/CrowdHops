@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../domain/geo.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -20,13 +21,13 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   static const _quickStatuses = [
     'Ajung în 5 min',
-    'La Bar #4 (liber)',
+    'La Bar #4',
     'Față Main Stage',
-    'Am baterie mică!',
+    'Baterie mică!',
   ];
 
   final _controller = TextEditingController();
-  String? _expandedTraceId;
+  bool _showVibe = false;
 
   @override
   void dispose() {
@@ -49,210 +50,294 @@ class _ChatScreenState extends State<ChatScreen> {
         .toList();
     final latestOfficial =
         officialAlerts.isNotEmpty ? officialAlerts.last : null;
+    final chatMessages = snapshot.messages
+        .where((m) =>
+            m.type == PacketType.squadChat ||
+            m.type == PacketType.sos ||
+            m.type == PacketType.lostPhone)
+        .toList();
 
     return Column(
       children: [
-        if (latestOfficial != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: CrowdHopsColors.pink.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: CrowdHopsColors.pink.withValues(alpha: 0.55),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: CrowdHopsColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: CrowdHopsColors.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _SegBtn(
+                    label: 'Chat Squad',
+                    active: !_showVibe,
+                    onTap: () => setState(() => _showVibe = false),
+                  ),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.verified_user,
-                              size: 13, color: CrowdHopsColors.pink),
-                          SizedBox(width: 5),
-                          Text(
-                            'ALERTĂ OFICIALĂ • ED25519 VERIFICATĂ',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: CrowdHopsColors.pink,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        'P1 • ${latestOfficial.hopCount} hop-uri',
-                        style: const TextStyle(
-                            fontSize: 11, color: CrowdHopsColors.muted),
-                      ),
-                    ],
+                Expanded(
+                  child: _SegBtn(
+                    label: 'Baruri & Vibe',
+                    active: _showVibe,
+                    onTap: () => setState(() => _showVibe = true),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    latestOfficial.text,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 13.5),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(14),
-            itemCount: snapshot.messages.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (_, idx) {
-              final m = snapshot.messages[idx];
-              final isMine = m.senderId == snapshot.me.id;
-              final isSos = m.type == PacketType.sos;
-              final isOfficial = m.type == PacketType.officialAlert;
-              final showTrace = _expandedTraceId == m.msgId;
-
-              final borderColor = isSos
-                  ? CrowdHopsColors.red
-                  : isOfficial
-                      ? CrowdHopsColors.pink
-                      : isMine
-                          ? CrowdHopsColors.neon
-                          : CrowdHopsColors.border;
-
-              return InkWell(
-                onTap: () => setState(
-                    () => _expandedTraceId = showTrace ? null : m.msgId),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: borderColor.withValues(
-                        alpha: isSos || isOfficial || isMine ? 0.11 : 0.0),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: borderColor.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            m.senderName,
-                            style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w800),
-                          ),
-                          Row(
-                            children: [
-                              Text(
-                                'P${m.priority.index}',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: isSos
-                                      ? CrowdHopsColors.red
-                                      : CrowdHopsColors.neon,
-                                ),
-                              ),
-                              if (m.encryptedE2EE) ...[
-                                const SizedBox(width: 5),
-                                const Icon(Icons.lock,
-                                    size: 11, color: CrowdHopsColors.neon),
-                              ],
-                              if (m.verifiedEd25519) ...[
-                                const SizedBox(width: 5),
-                                const Icon(Icons.verified_user,
-                                    size: 11, color: CrowdHopsColors.pink),
-                              ],
-                              const SizedBox(width: 5),
-                              Text(
-                                'TTL ${m.ttl}',
-                                style: const TextStyle(
-                                    fontSize: 10, color: CrowdHopsColors.muted),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(m.text, style: const TextStyle(fontSize: 13)),
-                      if (showTrace) ...[
-                        const Divider(height: 12, color: CrowdHopsColors.border),
+        ),
+        if (!_showVibe) ...[
+          if (latestOfficial != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: CrowdHopsColors.verified.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                      color: CrowdHopsColors.verified.withValues(alpha: 0.28)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.verified,
+                            size: 14, color: CrowdHopsColors.verified),
+                        SizedBox(width: 6),
                         Text(
-                          'Hop trace: ${m.hopTrace.join(' → ')} (ID ${m.msgId})',
-                          style: const TextStyle(
-                              fontSize: 11, color: CrowdHopsColors.muted),
+                          'Beach, Please! Official',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: CrowdHopsColors.verified,
+                          ),
                         ),
                       ],
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(latestOfficial.text,
+                        style: const TextStyle(fontSize: 13)),
+                  ],
                 ),
-              );
-            },
-          ),
-        ),
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            itemCount: _quickStatuses.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 6),
-            itemBuilder: (_, idx) => OutlinedButton(
-              onPressed: () =>
-                  widget.service.sendQuickStatus(_quickStatuses[idx]),
-              style: OutlinedButton.styleFrom(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                minimumSize: Size.zero,
               ),
-              child: Text(_quickStatuses[idx],
-                  style: const TextStyle(fontSize: 11)),
+            ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              itemCount: chatMessages.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (_, idx) {
+                final m = chatMessages[idx];
+                final isMine = m.senderId == snapshot.me.id;
+                final isSos = m.type == PacketType.sos;
+
+                return Align(
+                  alignment: isMine && !isSos
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 300),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 13, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: isSos
+                          ? CrowdHopsColors.red.withValues(alpha: 0.16)
+                          : isMine
+                              ? CrowdHopsColors.bpCoral
+                              : CrowdHopsColors.surface2,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!isMine)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 3),
+                            child: Text(
+                              m.senderName,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isSos
+                                    ? const Color(0xFFFCA5A5)
+                                    : CrowdHopsColors.muted,
+                              ),
+                            ),
+                          ),
+                        Text(m.text, style: const TextStyle(fontSize: 14)),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  onSubmitted: (_) => _send(),
-                  decoration: InputDecoration(
-                    hintText: 'Mesaj criptat E2EE în Squad...',
-                    isDense: true,
-                    filled: true,
-                    fillColor: CrowdHopsColors.surface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide:
-                          const BorderSide(color: CrowdHopsColors.border),
+          SizedBox(
+            height: 34,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _quickStatuses.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (_, idx) => OutlinedButton(
+                onPressed: () =>
+                    widget.service.sendQuickStatus(_quickStatuses[idx]),
+                style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  minimumSize: Size.zero,
+                ),
+                child: Text(_quickStatuses[idx],
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    onSubmitted: (_) => _send(),
+                    decoration: InputDecoration(
+                      hintText: 'Scrie grupului...',
+                      isDense: true,
+                      filled: true,
+                      fillColor: CrowdHopsColors.surface2,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide:
+                            const BorderSide(color: CrowdHopsColors.border),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: CrowdHopsColors.neon,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.all(13),
-                  minimumSize: Size.zero,
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: CrowdHopsColors.bpCoral,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.all(13),
+                    minimumSize: Size.zero,
+                  ),
+                  onPressed: _send,
+                  child: const Icon(Icons.send, size: 18),
                 ),
-                onPressed: _send,
-                child: const Icon(Icons.send, size: 18),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ] else
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              itemCount: snapshot.zones.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (_, idx) {
+                final z = snapshot.zones[idx];
+                final d = distanceMeters(snapshot.me.delta, z.delta);
+                final isBusy =
+                    z.kind == ZoneKind.bar && z.estimatedWaitMin >= 15;
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(z.name,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15)),
+                                const SizedBox(height: 3),
+                                Text(
+                                  z.kind == ZoneKind.bar
+                                      ? 'Coadă ~${z.estimatedWaitMin} min'
+                                      : '${z.neighborDensity} persoane în zonă',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isBusy
+                                        ? CrowdHopsColors.bpGold
+                                        : CrowdHopsColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text('$d m',
+                                style: const TextStyle(
+                                    color: CrowdHopsColors.muted,
+                                    fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => widget.service
+                                    .reportZoneVibe(z.id, isHype: true),
+                                child: Text('🔥 Tare (${z.hypeVotes})'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () => widget.service
+                                    .reportZoneVibe(z.id, isHype: false),
+                                child: Text('Aglomerat (${z.crowdedVotes})'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SegBtn extends StatelessWidget {
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _SegBtn(
+      {required this.label, required this.active, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: active ? CrowdHopsColors.surface2 : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: active ? CrowdHopsColors.text : CrowdHopsColors.muted,
           ),
         ),
-      ],
+      ),
     );
   }
 }

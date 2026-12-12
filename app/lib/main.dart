@@ -27,6 +27,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   late final MeshService _service;
   late final bool _ownsService;
   int _tabIndex = 0;
+  String? _radarFriendId;
 
   @override
   void initState() {
@@ -43,6 +44,48 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
     super.dispose();
   }
 
+  void _showQrModal(BuildContext context, String squadCode) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: CrowdHopsColors.surface,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Adaugă în Squad',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Scanați codul direct față în față, fără internet',
+              style: TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.qr_code_2, size: 132, color: Colors.black),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              squadCode,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                letterSpacing: 2,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -57,11 +100,14 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
             body: SafeArea(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
+                  constraints: const BoxConstraints(maxWidth: 430),
                   child: Column(
                     children: [
                       TopStatusBar(
                         snapshot: snapshot,
+                        service: _service,
+                        onOpenQr: () =>
+                            _showQrModal(context, snapshot.me.squadCode),
                         onOpenDiagnostics: () => showModalBottomSheet(
                           context: context,
                           isScrollControlled: true,
@@ -73,24 +119,36 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 6),
-                          color: CrowdHopsColors.red.withValues(alpha: 0.22),
+                              horizontal: 16, vertical: 7),
+                          color: CrowdHopsColors.red.withValues(alpha: 0.16),
                           child: const Text(
-                            'LAST BREATH MODE ACTIV (≤15%): hartă și releu oprite; beacon trimis la 2 min.',
+                            'Baterie scăzută (≤15%) — ultimul tău loc rămâne vizibil grupului.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFFFF9AA8),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFFCA5A5),
                             ),
                           ),
                         ),
                       Expanded(
                         child: switch (_tabIndex) {
-                          0 => RadarScreen(
-                              snapshot: snapshot, service: _service),
-                          1 =>
-                            MapScreen(snapshot: snapshot, service: _service),
+                          0 => MapScreen(
+                              snapshot: snapshot,
+                              service: _service,
+                              onOpenQr: () =>
+                                  _showQrModal(context, snapshot.me.squadCode),
+                              onOpenRadarFor: (id) => setState(() {
+                                _radarFriendId = id;
+                                _tabIndex = 1;
+                              }),
+                              onOpenChat: () => setState(() => _tabIndex = 2),
+                            ),
+                          1 => RadarScreen(
+                              snapshot: snapshot,
+                              service: _service,
+                              initialFriendId: _radarFriendId,
+                            ),
                           2 =>
                             ChatScreen(snapshot: snapshot, service: _service),
                           _ =>
@@ -107,16 +165,16 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
               onDestinationSelected: (i) => setState(() => _tabIndex = i),
               destinations: const [
                 NavigationDestination(
-                  icon: Icon(Icons.explore),
+                  icon: Icon(Icons.map_outlined),
+                  label: 'Prieteni',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.explore_outlined),
                   label: 'Radar',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.map),
-                  label: 'Hartă',
-                ),
-                NavigationDestination(
                   icon: Icon(Icons.chat_bubble_outline),
-                  label: 'Mesh Chat',
+                  label: 'Chat',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.warning_amber_rounded,
