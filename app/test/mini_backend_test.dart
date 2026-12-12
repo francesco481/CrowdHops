@@ -1,0 +1,435 @@
+import 'dart:typed_data';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:crowdhops/backend/crypto/mesh_crypto.dart';
+import 'package:crowdhops/backend/local_mesh_service.dart';
+import 'package:crowdhops/backend/protocol/wire_codec.dart';
+import 'package:crowdhops/backend/routing/mesh_router.dart';
+import 'package:crowdhops/backend/storage/local_store.dart';
+import 'package:crowdhops/backend/transport/loopback_sim_transport.dart';
+import 'package:crowdhops/domain/models.dart';
+
+void main() {
+  sqfliteFfiInit();
+
+  test('BeaconFrame encodes/decodes bit-for-bit in 18 bytes with Ghost sentinel', () {
+    final frame = BeaconFrame(
+      isSos: true,
+      isLostPhone: false,
+      isRelayEligible: true,
+      flashSyncActive: true,
+      isCharging: false,
+      batteryBucket: 5,
+      zoneId: 4,
+      ephemeralNodeId: Uint8List.fromList([0xAA, 0xBB, 0xCC, 0xDD]),
+      geoDelta: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
+      neighborCount: 210,
+      flashColorHue: 180,
+      squadTag: Uint8List.fromList([1, 2, 3, 4, 5, 6]),
+    );
+    final raw = frame.encode();
+    expect(raw.length, kBeaconFrameBytes);
+
+    final decoded = BeaconFrame.decode(raw);
+    expect(decoded.version, 1);
+    expect(decoded.isSos, true);
+    expect(decoded.isLostPhone, false);
+    expect(decoded.isRelayEligible, true);
+    expect(decoded.flashSyncActive, true);
+    expect(decoded.isCharging, false);
+    expect(decoded.batteryBucket, 5);
+    expect(decoded.zoneId, 4);
+    expect(decoded.isGhostLocation, true);
+    expect(decoded.neighborCount, 210);
+    expect(decoded.flashColorHue, 180);
+    expect(decoded.ephemeralIdHex, 'aabbccdd');
+  });
+
+  test('Relay-safe Ed25519 signature survives ttl/hopCount mutations across hops', () async {
+    final crypto = MeshCrypto();
+    final seed = Uint8List.fromList(List<int>.generate(32, (i) => i + 10));
+    final kp = await crypto.keyPairFromSeed(seed);
+    final pub = await crypto.publicKeyBytes(kp);
+    final keyId = await crypto.computeSenderKeyId(pub);
+
+    final unsigned = WireMeshPacket(
+      type: PacketType.sos,
+      priority: QoSPriority.criticalP0,
+      ttl: 12,
+      hopCount: 0,
+      msgIdBytes: Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]),
+      senderKeyId: keyId,
+      timestampSec: 1797070000,
+      geoHint: const GeoDelta4(dx: -120, dy: 45),
+      payload: WireCodec.encodeSosPayload(
+        senderName: 'Andrei Popescu',
+        bloodType: 'A+',
+        allergies: 'Penicilină',
+        emergencyNote: 'Astm',
+      ),
+      signature: Uint8List(kEd25519SignatureBytes),
+    );
+    final signed = await crypto.signPacket(unsigned, kp);
+    expect(signed.encode().length <= kMaxMeshPacketBytes, true);
+
+    final forwarded = signed.copyForwarded().copyForwarded();
+    expect(forwarded.ttl, 10);
+    expect(forwarded.hopCount, 2);
+
+    final decoded = WireMeshPacket.decode(forwarded.encode());
+    expect(await crypto.verifyPacketSignature(decoded, pub), true);
+
+    final wrongKp = await crypto.keyPairFromSeed(crypto.randomBytes(32));
+    final wrongPub = await crypto.publicKeyBytes(wrongKp);
+    expect(await crypto.verifyPacketSignature(decoded, wrongPub), false);
+  });
+
+  test('Squad AES-256-GCM encryption verifies header AAD and QR invite', () async {
+    final crypto = MeshCrypto();
+    final kp = await crypto.keyPairFromSeed(crypto.randomBytes(32));
+    final pub = await crypto.publicKeyBytes(kp);
+    final keyId = await crypto.computeSenderKeyId(pub);
+    final squadKey = crypto.randomBytes(32);
+
+    final stub = WireMeshPacket(
+      type: PacketType.squadChat,
+      priority: QoSPriority.normalP2,
+      ttl: 6,
+      hopCount: 0,
+      msgIdBytes: crypto.randomBytes(8),
+      senderKeyId: keyId,
+      timestampSec: 1797071000,
+      geoHint: const GeoDelta4(dx: 10, dy: -20),
+      payload: Uint8List(0),
+    );
+    final plain = WireCodec.encodeSquadPlaintext(
+      conversationId: 'dm:f-alex',
+      subtype: 0,
+      text: 'Ne vedem la Bar Nord #4!',
+    );
+    final enc = await crypto.encryptSquadPayload(
+      squadRootKey: squadKey,
+      plaintext: plain,
+      aad: stub.aeadAad(),
+    );
+    final decrypted = await crypto.decryptSquadPayload(
+      squadRootKey: squadKey,
+      payload: enc,
+      aad: stub.aeadAad(),
+    );
+    expect(decrypted, isNotNull);
+    final decoded = WireCodec.decodeSquadPlaintext(decrypted!);
+    expect(decoded.conversationId, 'dm:f-alex');
+    expect(decoded.text, 'Ne vedem la Bar Nord #4!');
+
+    // Tampered header AAD must fail GCM tag verification.
+    final badAad = Uint8List.fromList(stub.aeadAad())..[0] = 0xFF;
+    expect(
+      await crypto.decryptSquadPayload(
+        squadRootKey: squadKey,
+        payload: enc,
+        aad: badAad,
+      ),
+      isNull,
+    );
+
+    final qr = crypto.buildQrInviteUri(
+      squadId: 'BP26-NEON-7C4D',
+      squadRootKey: squadKey,
+      mySigningPubKey: pub,
+      myName: 'Andrei Popescu',
+    );
+    final parsed = crypto.parseQrInviteUri(qr);
+    expect(parsed, isNotNull);
+    expect(parsed!.peerName, 'Andrei Popescu');
+    expect(parsed.squadRootKey, squadKey);
+  });
+
+  test('MeshRouter enforces QoS order, dedup, anti-flood rate limit, and digest', () {
+    final router = MeshRouter(maxSeenCache: 100, bucketCapacity: 2, refillTokensPerSec: 0);
+    WireMeshPacket mkPkt(PacketType t, QoSPriority p, int idByte, {int sender = 1}) {
+      return WireMeshPacket(
+        type: t,
+        priority: p,
+        ttl: 5,
+        hopCount: 0,
+        msgIdBytes: Uint8List.fromList([0, 0, 0, 0, 0, 0, 0, idByte]),
+        senderKeyId: Uint8List.fromList([0, 0, 0, sender]),
+        timestampSec: 1797071000,
+        geoHint: const GeoDelta4(dx: 0, dy: 0),
+        payload: Uint8List.fromList([1, 2, 3]),
+        signature: WireMeshPacket.requiresSignature(t)
+            ? Uint8List(kEd25519SignatureBytes)
+            : null,
+      );
+    }
+
+    final p3 = mkPkt(PacketType.zonePulse, QoSPriority.backgroundP3, 1);
+    final p2 = mkPkt(PacketType.squadChat, QoSPriority.normalP2, 2);
+    final p1 = mkPkt(PacketType.officialAlert, QoSPriority.highP1, 3);
+    final p0 = mkPkt(PacketType.sos, QoSPriority.criticalP0, 4);
+
+    router.enqueueOutbound(p3);
+    router.enqueueOutbound(p2);
+    router.enqueueOutbound(p1);
+    router.enqueueOutbound(p0);
+
+    final drained = router.drainOutbound(maxCount: 4);
+    expect(drained.map((e) => e.priority), [
+      QoSPriority.criticalP0,
+      QoSPriority.highP1,
+      QoSPriority.normalP2,
+      QoSPriority.backgroundP3,
+    ]);
+
+    // Dedup check
+    expect(
+      router.evaluateInbound(
+        packet: p2,
+        signatureVerified: true,
+        relayRole: RelayRole.relay,
+        batteryPct: 80,
+        isCharging: false,
+      ),
+      IngressDecision.dropDuplicate,
+    );
+
+    // Rate-limit spammer sender=99 after burst=2
+    final now = DateTime.now();
+    for (var i = 10; i < 13; i++) {
+      final decision = router.evaluateInbound(
+        packet: mkPkt(PacketType.squadChat, QoSPriority.normalP2, i, sender: 99),
+        signatureVerified: true,
+        relayRole: RelayRole.relay,
+        batteryPct: 80,
+        isCharging: false,
+        now: now,
+      );
+      if (i < 12) {
+        expect(decision, IngressDecision.acceptLocalAndForward);
+      } else {
+        expect(decision, IngressDecision.dropRateLimited);
+      }
+    }
+
+    final digest = MeshRouter.decodeDigest(router.encodeRecentDigest(maxIds: 16));
+    expect(digest.contains(p0.msgIdHex), true);
+  });
+
+  test('SqliteMeshStore persists identity, messages, and Store-and-Forward queue', () async {
+    final store = SqliteMeshStore(
+      factory: databaseFactoryFfi,
+      dbPath: inMemoryDatabasePath,
+    );
+    await store.init();
+
+    final id = StoredIdentity(
+      userId: 'me-1',
+      identitySeed: Uint8List(32),
+      signingPubKey: Uint8List(32),
+      squadRootKey: Uint8List(32),
+      squadId: 'BP26-TEST',
+      firstName: 'Radu',
+      lastName: 'Pop',
+      language: AppLanguage.ro,
+      ghostMode: false,
+      autoBatterySaver: true,
+      notificationsEnabled: true,
+      medicalCard: const MedicalCard(
+        bloodType: 'O+',
+        allergies: 'Niciuna',
+        conditions: '',
+        emergencyContact: '112',
+      ),
+    );
+    await store.saveIdentity(id);
+    final loadedId = await store.loadIdentity();
+    expect(loadedId?.firstName, 'Radu');
+    expect(loadedId?.lastName, 'Pop');
+
+    await store.enqueueOutboundPacket(
+      StoredOutboundPacket(
+        msgIdHex: '00000000000000aa',
+        priority: QoSPriority.criticalP0,
+        rawBytes: Uint8List.fromList([1, 2, 3]),
+        createdAtMs: 12345,
+      ),
+    );
+    final queue = await store.loadOutboundQueue();
+    expect(queue.length, 1);
+    expect(queue.first.priority, QoSPriority.criticalP0);
+    await store.close();
+  });
+
+  test('LocalMeshService integrates SQLite + Crypto + Router + Wire transport end-to-end', () async {
+    final crypto = MeshCrypto();
+    final transport = LoopbackSimTransport(
+      crypto: crypto,
+      squadRootKey: kDefaultSquadRootKey,
+      autoTick: false,
+    );
+    final service = LocalMeshService(
+      crypto: crypto,
+      transport: transport,
+      storeFactory: () async => SqliteMeshStore(
+        factory: databaseFactoryFfi,
+        dbPath: inMemoryDatabasePath,
+      ),
+      autoTick: false,
+    );
+    await service.initialize();
+    expect(service.isInitialized, true);
+
+    // 1. Valid vs Spoofed Ed25519 Official Alert over wire transport
+    final beforeInvalid = service.router.packetsInvalidSignature;
+    await transport.emitOfficialAlertPacket(text: 'Fake Alert', spoofed: true);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(service.router.packetsInvalidSignature, beforeInvalid + 1);
+    expect(service.snapshot.messages.any((m) => m.text == 'Fake Alert'), false);
+
+    await transport.emitOfficialAlertPacket(text: 'Evacuare Poarta B', spoofed: false);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(service.snapshot.messages.any((m) => m.text == 'Evacuare Poarta B'), true);
+
+    // 2. Real AES-256-GCM incoming Squad DM
+    await transport.emitEncryptedSquadChat(
+      peerIndex: 0,
+      conversationId: 'dm:f-alex',
+      text: 'Mesaj criptat E2EE',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(
+      service.snapshot.messages.any(
+        (m) => m.text == 'Mesaj criptat E2EE' && m.encryptedE2EE,
+      ),
+      true,
+    );
+
+    // 3. QR friend exchange
+    final qr = service.buildQrInviteUri();
+    expect(qr.startsWith('crowdhops://invite?'), true);
+    expect(await service.acceptQrInvite(qr), true);
+
+    // 4. Private LostPhone toggle does not broadcast to Squad group chat
+    final squadBefore = service.snapshot.messages
+        .where((m) => m.conversationId == 'group:squad-bp42')
+        .length;
+    service.toggleLostPhone('f-alex');
+    expect(service.snapshot.friends.first.isLostPhone, true);
+    expect(
+      service.snapshot.messages
+          .where((m) => m.conversationId == 'group:squad-bp42')
+          .length,
+      squadBefore,
+    );
+
+    // 5. Changing first/last name wipes all history & rotates keys (unreachable by old identity)
+    final oldUserId = service.snapshot.me.id;
+    final oldSquadCode = service.snapshot.me.squadCode;
+    final oldQr = service.buildQrInviteUri();
+    expect(service.snapshot.messages.isNotEmpty, true);
+    expect(service.snapshot.friends.isNotEmpty, true);
+
+    service.updateProfile(firstName: 'Mihai', lastName: 'Stan');
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    expect(service.snapshot.me.firstName, 'Mihai');
+    expect(service.snapshot.me.lastName, 'Stan');
+    expect(service.snapshot.friends, isEmpty);
+    expect(service.snapshot.messages, isEmpty);
+    expect(service.snapshot.notifications, isEmpty);
+    expect(service.snapshot.conversations.length, 1);
+    expect(service.snapshot.conversations.first.id, 'channel:official');
+    expect(service.snapshot.me.id, isNot(oldUserId));
+    expect(service.snapshot.me.squadCode, isNot(oldSquadCode));
+    expect(service.buildQrInviteUri(), isNot(oldQr));
+
+    // Old squad packets from previous friends can no longer be decrypted after key rotation.
+    await transport.emitEncryptedSquadChat(
+      peerIndex: 0,
+      conversationId: 'dm:f-alex',
+      text: 'Mesaj catre vechiul cont',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(
+      service.snapshot.messages.any((m) => m.text == 'Mesaj catre vechiul cont'),
+      false,
+    );
+
+    service.dispose();
+  });
+
+  test('Adaptive MeshRouter switches between Sparse (10k scattered) and UltraDense (100k concert)', () {
+    expect(MeshRegimePolicy.classify(4), CrowdRegime.sparse);
+    expect(MeshRegimePolicy.classify(25), CrowdRegime.balanced);
+    expect(MeshRegimePolicy.classify(120), CrowdRegime.ultraDense);
+
+    final sparsePolicy = MeshRegimePolicy.forNeighbors(4);
+    final densePolicy = MeshRegimePolicy.forNeighbors(120);
+    expect(sparsePolicy.beaconIntervalMs < densePolicy.beaconIntervalMs, true);
+    expect(sparsePolicy.maxRelayFanout > densePolicy.maxRelayFanout, true);
+    expect(sparsePolicy.minRelayBatteryPct < densePolicy.minRelayBatteryPct, true);
+
+    final router = MeshRouter(maxSeenCache: 200, bucketCapacity: 20, refillTokensPerSec: 1);
+    final chatPkt = WireMeshPacket(
+      type: PacketType.squadChat,
+      priority: QoSPriority.normalP2,
+      ttl: 8,
+      hopCount: 0,
+      msgIdBytes: Uint8List.fromList([0, 0, 0, 0, 0, 0, 0, 0x77]),
+      senderKeyId: Uint8List.fromList([0, 0, 0, 1]),
+      timestampSec: 1797071000,
+      geoHint: const GeoDelta4(dx: 0, dy: 0),
+      payload: Uint8List.fromList([1, 2, 3]),
+    );
+
+    // In 100k ultraDense mode, phone with 50% battery does NOT relay P2 (min=60%),
+    // whereas P0 SOS bypasses down to >5%.
+    final dense50Decision = router.evaluateInbound(
+      packet: chatPkt,
+      signatureVerified: true,
+      relayRole: RelayRole.relay,
+      batteryPct: 50,
+      isCharging: false,
+      activeNeighbors: 120,
+    );
+    expect(dense50Decision, IngressDecision.acceptLocalOnly);
+
+    // Super-node with 85% battery queues forward, then cancels via Trickle when neighbor echoes it (k=2).
+    final chatPkt2 = WireMeshPacket(
+      type: PacketType.squadChat,
+      priority: QoSPriority.normalP2,
+      ttl: 8,
+      hopCount: 0,
+      msgIdBytes: Uint8List.fromList([0, 0, 0, 0, 0, 0, 0, 0x88]),
+      senderKeyId: Uint8List.fromList([0, 0, 0, 2]),
+      timestampSec: 1797071000,
+      geoHint: const GeoDelta4(dx: 0, dy: 0),
+      payload: Uint8List.fromList([1, 2, 3]),
+    );
+    expect(
+      router.evaluateInbound(
+        packet: chatPkt2,
+        signatureVerified: true,
+        relayRole: RelayRole.relay,
+        batteryPct: 85,
+        isCharging: false,
+        activeNeighbors: 120,
+      ),
+      IngressDecision.acceptLocalAndForward,
+    );
+    expect(router.pendingOutboundCount, 1);
+
+    // Overhearing the same packet relayed by another neighbor triggers Trickle suppression (k=2).
+    router.evaluateInbound(
+      packet: chatPkt2,
+      signatureVerified: true,
+      relayRole: RelayRole.relay,
+      batteryPct: 85,
+      isCharging: false,
+      activeNeighbors: 120,
+    );
+    expect(router.packetsSuppressedTrickle, 1);
+    expect(router.pendingOutboundCount, 0);
+  });
+}

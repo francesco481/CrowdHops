@@ -4,8 +4,20 @@ import 'package:crowdhops/domain/geo.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:crowdhops/main.dart';
 import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'package:crowdhops/services/offline_tile_provider.dart';
+import 'package:latlong2/latlong.dart';
 
 void main() {
+  test('OfflineMapPack uses bundled local assets with zero HTTP URLs', () {
+    expect(OfflineMapPack.tileUrlTemplate.startsWith('assets/map_tiles/'), true);
+    expect(OfflineMapPack.tileUrlTemplate.contains('http'), false);
+    expect(
+      OfflineMapPack.bounds.contains(
+        const LatLng(festivalAnchorLat, festivalAnchorLng),
+      ),
+      true,
+    );
+  });
   test('GeoDelta4 clamps coordinates to Int16 festival range', () {
     final clamped = clampGeoDelta4(45000.4, -99000.9);
     expect(clamped.dx, 32767);
@@ -33,15 +45,6 @@ void main() {
     expect(service.snapshot.sos.active, true);
     expect(service.snapshot.messages.first.type, PacketType.sos);
     expect(service.snapshot.messages.first.priority, QoSPriority.criticalP0);
-
-    service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
-    service.notifyLostItemFoundByName();
-    expect(
-      service.snapshot.messages.any((m) => m.text.contains('Radu Ionescu')),
-      true,
-    );
-    expect(service.snapshot.activeBanner, isNotNull);
-    expect(service.snapshot.activeBanner!.isOfficial, true);
 
     service.dismissNotificationBanner();
     expect(service.snapshot.activeBanner, isNull);
@@ -74,6 +77,17 @@ void main() {
           .length,
       squadMsgsBefore,
     );
+
+    service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
+    expect(service.snapshot.friends, isEmpty);
+    expect(service.snapshot.messages, isEmpty);
+    service.notifyLostItemFoundByName();
+    expect(
+      service.snapshot.messages.any((m) => m.text.contains('Radu Ionescu')),
+      true,
+    );
+    expect(service.snapshot.activeBanner, isNotNull);
+    expect(service.snapshot.activeBanner!.isOfficial, true);
     service.dispose();
   });
 

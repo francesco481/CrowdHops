@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CrowdHops — Beach, Please! Demo &amp; Download</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: #000000;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #121218;
+      border: 1px solid #262632;
+      border-radius: 24px;
+      padding: 28px 22px;
+      text-align: center;
+    }
+    .logo {
+      width: 68px;
+      height: 68px;
+      border-radius: 16px;
+      object-fit: contain;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.3px; }
+    .sub {
+      color: #9898a6;
+      font-size: 14px;
+      margin-top: 6px;
+      line-height: 1.45;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 15px 18px;
+      border-radius: 14px;
+      font-weight: 700;
+      font-size: 15px;
+      text-decoration: none;
+      margin-top: 14px;
+      transition: transform 0.12s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, #ff2d55, #9c27b0);
+      color: #ffffff;
+    }
+    .btn-android {
+      background: #1c1c24;
+      color: #ffffff;
+      border: 1px solid #2e2e3d;
+    }
+    .steps {
+      text-align: left;
+      margin-top: 20px;
+      padding: 14px;
+      border-radius: 14px;
+      background: #0a0a0f;
+      border: 1px solid #1e1e28;
+      font-size: 13px;
+      color: #b4b4c2;
+      line-height: 1.55;
+    }
+    .steps strong { color: #ffffff; }
+    .hint {
+      margin-top: 14px;
+      font-size: 12px;
+      color: #7c7c8a;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="logo" src="icons/Icon-192.png" alt="CrowdHops" />
+    <h1>CrowdHops · Beach, Please!</h1>
+    <p class="sub">
+      Rețea Mesh 100% offline pentru festival.<br />
+      Alege cum vrei să testezi aplicația:
+    </p>
+
+    <a class="btn btn-primary" href="./index.html">
+      Deschide Demo Instant (iPhone / Android / PC)
+    </a>
+
+    <a
+      class="btn btn-android"
+      id="apk-btn"
+      href="https://github.com/francesco481/CrowdHops/releases/latest/download/CrowdHops.apk"
+    >
+      Descarcă Android APK (Bluetooth &amp; Nearby Offline)
+    </a>
+
+    <div class="steps">
+      <strong>Instalare rapidă Android (30 sec):</strong><br />
+      1. Apasă <em>Descarcă Android APK</em> (fără ZIP, fără cont).<br />
+      2. Deschide fișierul <code>CrowdHops.apk</code> și apasă <em>Install</em>.<br />
+      3. Pornește Bluetooth + Locație (merge și pe Airplane Mode!).
+    </div>
+
+    <p class="hint">
+      iOS / macOS: folosește butonul roz de sus și „Add to Home Screen”.
+    </p>
+  </div>
+
+  <script>
+    // If CrowdHops.apk is hosted right alongside this page (e.g. local tunnel), prefer local link.
+    fetch('./CrowdHops.apk', { method: 'HEAD' })
+      .then((r) => {
+        if (r.ok) document.getElementById('apk-btn').href = './CrowdHops.apk';
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

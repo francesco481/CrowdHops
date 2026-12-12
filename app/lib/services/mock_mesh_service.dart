@@ -375,7 +375,7 @@ class MockMeshService extends MeshService {
     }
     final sim = await CryptoMeshSim.create(
       users: {
-        _snapshot.me.id: 'Tu',
+        _simMeId: 'Tu',
         for (final f in _snapshot.friends) f.id: f.name,
       },
       relayNames: const ['Relay-7f02', 'Relay-c812', 'Relay-11aa', 'Relay-a94f'],
@@ -466,7 +466,7 @@ class MockMeshService extends MeshService {
     final sim = await _sim;
     return ContactCode.encode(
       name: _snapshot.me.fullName,
-      identity: sim.publicIdentityOf(_snapshot.me.id),
+      identity: sim.publicIdentityOf(_simMeId),
     );
   }
 
@@ -474,7 +474,7 @@ class MockMeshService extends MeshService {
   Future<FriendAddResult> addFriendFromCode(String code) async {
     final contact = await ContactCode.parse(code);
     final sim = await _sim;
-    final mine = sim.publicIdentityOf(_snapshot.me.id);
+    final mine = sim.publicIdentityOf(_simMeId);
     if (constantTimeEquals(
         contact.identity.signPublicKey, mine.signPublicKey)) {
       throw const FormatException('This is your own code');
@@ -574,13 +574,19 @@ class MockMeshService extends MeshService {
 
   static const _demoSquadId = 'group:squad-bp42';
 
+  /// The local user's id inside the crypto simulation. Fixed, because the
+  /// profile id changes when the user renames themselves.
+  static const _simMeId = 'me-local';
+
   /// A simulated friend to show as the reader of squad messages the local
   /// user sends. Only the built-in demo squad has simulated members; any
   /// other group's members are real phones (they joined by QR), so null.
+  /// Also null when no simulated friend is left (e.g. after a profile reset).
   String? _squadReaderId(String conversationId) {
     if (conversationId != _demoSquadId) return null;
     final simulated =
         _snapshot.friends.where((f) => !_isQrContact(f.id)).toList();
+    if (simulated.isEmpty) return null;
     return simulated
         .firstWhere((f) => !f.isLostPhone, orElse: () => simulated.first)
         .id;
@@ -603,7 +609,7 @@ class MockMeshService extends MeshService {
       priority: QoSPriority.normalP2,
       ttl: d.ttl,
       hopCount: d.hopCount,
-      senderId: d.senderId,
+      senderId: d.senderId == _simMeId ? _snapshot.me.id : d.senderId,
       senderName: senderName,
       text: d.text,
       timestamp: timestamp,
@@ -614,7 +620,7 @@ class MockMeshService extends MeshService {
     );
   }
 
-  String _nameOf(String userId) => userId == _snapshot.me.id
+  String _nameOf(String userId) => userId == _simMeId || userId == _snapshot.me.id
       ? 'Tu'
       : _snapshot.friends
               .where((f) => f.id == userId)
@@ -807,7 +813,7 @@ class MockMeshService extends MeshService {
     final conv = convIdx == -1 ? null : _snapshot.conversations[convIdx];
     final dmFriendId =
         conv?.kind == ConversationKind.dm ? conv!.friendId : null;
-    final meId = _snapshot.me.id;
+    const meId = _simMeId;
     final timestamp = DateTime.now();
     final relays = _randomRelayCount();
 
@@ -860,7 +866,7 @@ class MockMeshService extends MeshService {
     _tickCount += 1;
     final (fromId, _, conversationId, text) = pick;
     final isDm = conversationId.startsWith('dm:');
-    final meId = _snapshot.me.id;
+    const meId = _simMeId;
     final msgId = 'in-${_randomHex(4)}';
     final timestamp = DateTime.now();
     final relays = _randomRelayCount();
@@ -1092,14 +1098,45 @@ class MockMeshService extends MeshService {
 
   @override
   void updateProfile({required String firstName, required String lastName}) {
+    final cleanFirst =
+        firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
+    final cleanLast =
+        lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim();
+    if (cleanFirst == _snapshot.me.firstName &&
+        cleanLast == _snapshot.me.lastName) {
+      return;
+    }
+
+    final officialOnly = _snapshot.conversations
+        .where((c) => c.id == 'channel:official')
+        .toList();
+    _seenMsgIds.clear();
     _snapshot = _copySnapshot(
-      me: _snapshot.me.copyWith(
-        firstName: firstName.trim().isEmpty
-            ? _snapshot.me.firstName
-            : firstName.trim(),
-        lastName: lastName.trim().isEmpty
-            ? _snapshot.me.lastName
-            : lastName.trim(),
+      me: LocalUserState(
+        id: 'me-${_randomHex(4)}',
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        delta: _snapshot.me.delta,
+        headingDeg: _snapshot.me.headingDeg,
+        ghostMode: _snapshot.me.ghostMode,
+        autoBatterySaver: _snapshot.me.autoBatterySaver,
+        notificationsEnabled: _snapshot.me.notificationsEnabled,
+        language: _snapshot.me.language,
+        flashSyncActive: _snapshot.me.flashSyncActive,
+        flashHue: _snapshot.me.flashHue,
+        squadCode: 'BP26-NEON-${_randomHex(2).toUpperCase()}',
+        medicalCard: _snapshot.me.medicalCard,
+      ),
+      friends: const [],
+      conversations: officialOnly,
+      messages: const [],
+      notifications: const [],
+      clearBanner: true,
+      clearMeeting: true,
+      sos: const SosState(active: false),
+      telemetry: _snapshot.telemetry.copyWith(
+        ephemeralIdHex: _randomHex(4),
+        seenCacheSize: 0,
       ),
     );
     notifyListeners();

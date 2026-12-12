@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'backend/local_mesh_service.dart';
 import 'crypto/key_vault.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
 import 'services/mesh_service.dart';
-import 'services/mock_mesh_service.dart';
 import 'ui/screens/chat_screen.dart';
 import 'ui/screens/map_screen.dart';
 import 'ui/screens/radar_screen.dart';
@@ -39,8 +39,9 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   void initState() {
     super.initState();
     _ownsService = widget.service == null;
+    // Real transport (mini-backend); QR contacts kept in secure storage.
     _service = widget.service ??
-        MockMeshService(keyVault: KeyVault(SecureSecretStore()));
+        LocalMeshService(keyVault: KeyVault(SecureSecretStore()));
   }
 
   @override
