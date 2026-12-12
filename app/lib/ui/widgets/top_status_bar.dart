@@ -62,10 +62,10 @@ class TopStatusBar extends StatelessWidget {
                         valueListenable: presence,
                         builder: (context, reading, _) {
                           final label = switch (reading.phase) {
-                            MeshPhase.setup => useNativeTransport
-                                ? '${l10n.t("Radio propriu", "Own radio")} · '
-                                    '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}'
-                                : 'Ditto · ${l10n.t("neconfigurat", "not configured")}',
+                            MeshPhase.setup => useDittoTransport
+                                ? 'Ditto · ${l10n.t("neconfigurat", "not configured")}'
+                                : '${useNativeTransport ? l10n.t("Radio propriu", "Own radio") : "Mesh v1"} · '
+                                    '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}',
                             MeshPhase.starting => 'Ditto · …',
                             MeshPhase.permissions => l10n.t(
                                 'Verifică permisiunile', 'Check permissions'),

@@ -74,7 +74,7 @@ class MemBackend extends Backend {
 class StoredEvent { final Envelope env; final int hops, recvAt; final bool origin;
   StoredEvent(this.env, this.hops, this.origin, this.recvAt); Uint8List get raw => env.raw; }
 
-int prioOf(int type) => switch (type) { EvType.sos || EvType.sosCancel => 5, EvType.keyrot || EvType.roster => 4, EvType.msg => 3, EvType.rcpt => 2, EvType.pos || EvType.presence => 1, _ => 0 };
+int prioOf(int type) => switch (type) { EvType.sos || EvType.sosCancel => 5, EvType.keyrot || EvType.roster => 4, EvType.msg || EvType.app => 3, EvType.rcpt => 2, EvType.pos || EvType.presence || EvType.appState => 1, _ => 0 };
 
 class EventStore {
   final Backend be; final int maxBytes; final double groupQuota;

@@ -1,0 +1,123 @@
+import 'dart:async';
+
+import 'package:crowdhops/backend/transport/mesh_v1_transport.dart';
+import 'package:mesh_core/mesh_core.dart' as core;
+
+/// Joins mesh v1 protocol cores in memory, link by link, in place of BLE.
+/// Frames travel only over links, so a phone two links away gets a packet
+/// only because the phone in between carries it.
+class MemoryAir {
+  final List<MemoryPhone> phones = [];
+  final Set<String> _links = {};
+  Timer? _pump, _tick;
+
+  MemoryPhone addPhone(String name) {
+    final phone = MemoryPhone._(this, name);
+    phones.add(phone);
+    return phone;
+  }
+
+  static String _key(MemoryPhone a, MemoryPhone b) =>
+      a.name.compareTo(b.name) < 0 ? '${a.name}|${b.name}' : '${b.name}|${a.name}';
+
+  bool linked(MemoryPhone a, MemoryPhone b) => _links.contains(_key(a, b));
+
+  void link(MemoryPhone a, MemoryPhone b) {
+    if (!_links.add(_key(a, b))) return;
+    a.node?.linkUp(b.name, mtu: 180);
+    b.node?.linkUp(a.name, mtu: 180);
+    _run();
+  }
+
+  void unlink(MemoryPhone a, MemoryPhone b) {
+    if (!_links.remove(_key(a, b))) return;
+    a.node?.linkDown(b.name);
+    b.node?.linkDown(a.name);
+  }
+
+  void _run() {
+    _pump ??= Timer.periodic(const Duration(milliseconds: 5), (_) {
+      for (final from in phones) {
+        final node = from.node;
+        if (node == null) continue;
+        for (final to in phones) {
+          if (identical(from, to) || !linked(from, to) || to.node == null) continue;
+          for (final frame in node.pull(to.name, 180 * 8)) {
+            to.node!.receive(from.name, frame);
+          }
+        }
+      }
+    });
+    _tick ??= Timer.periodic(const Duration(milliseconds: 100), (_) {
+      for (final phone in phones) {
+        phone.node?.tick();
+      }
+    });
+  }
+
+  void dispose() {
+    _pump?.cancel();
+    _tick?.cancel();
+  }
+}
+
+class MemoryPhone implements MeshV1Links {
+  MemoryPhone._(this.air, this.name);
+
+  final MemoryAir air;
+  final String name;
+  core.MeshNode? node;
+
+  /// Everything this phone's protocol core holds, as one byte list.
+  List<int> get allBytes => [
+        for (final e in node?.store.events.values ?? const <core.StoredEvent>[])
+          ...e.env.raw,
+      ];
+
+  int get storedEvents => node?.store.events.length ?? 0;
+
+  Future<core.MeshNode> open(core.Hooks hooks) async {
+    final opened = core.MeshNode(
+      name: name,
+      me: await core.newIdentity(),
+      backend: core.MemBackend(),
+      nowFn: () => DateTime.now().millisecondsSinceEpoch / 1000,
+      opts: core.MeshOptions(mode: 'sync'),
+      hooks: hooks,
+    );
+    node = opened;
+    return opened;
+  }
+
+  @override
+  Future<void> start() async {
+    // Links made before this phone's core existed.
+    for (final other in air.phones) {
+      if (!identical(other, this) && air.linked(this, other)) {
+        node?.linkUp(other.name, mtu: 180);
+        other.node?.linkUp(name, mtu: 180);
+      }
+    }
+    air._run();
+  }
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  int get uniquePeers => {
+        for (final other in air.phones)
+          if (!identical(other, this) &&
+              air.linked(this, other) &&
+              node?.sessions[other.name]?.hello != null)
+            other.name,
+      }.length;
+
+  MeshV1Transport transport() => MeshV1Transport(
+        openNode: open,
+        links: (_) => this,
+        positionGap: const Duration(milliseconds: 20),
+        beaconGap: const Duration(milliseconds: 60),
+        pollEvery: const Duration(milliseconds: 40),
+      );
+}

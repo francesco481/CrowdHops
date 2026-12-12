@@ -432,6 +432,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.13.0"
+  mesh_core:
+    dependency: "direct main"
+    description:
+      path: "../mock-protocol/lab/dart/mesh_core"
+      relative: true
+    source: path
+    version: "0.0.0"
   meta:
     dependency: transitive
     description:
@@ -489,7 +496,7 @@ packages:
     source: hosted
     version: "1.9.1"
   path_provider:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: path_provider
       sha256: a7f4874f987173da295a61c181b8ee71dab59b332a486b391babf26a1b884825

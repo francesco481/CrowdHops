@@ -11,6 +11,10 @@ dependencies:
     sdk: flutter
   ditto_live: 5.2.0
   permission_handler: ^12.0.1
+  path_provider: ^2.1.0
+  # The team's own offline mesh protocol (mock-protocol/PROTOCOL-V1.md).
+  mesh_core:
+    path: ../mock-protocol/lab/dart/mesh_core
   device_info_plus: ^13.3.0
   cupertino_icons: ^1.0.8
   flutter_map: ^8.4.0

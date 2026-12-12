@@ -22,7 +22,8 @@ class MeshOptions {
   MeshOptions({this.mode = 'cluster', this.mtu = 180, this.kbps = 160, this.hopLimit = 8, this.maxCopies = 4, this.futureSkewS = 120,
       this.staleAfterS = 1800, this.rcptBatchS = 10, this.rcptMax = 32, this.helloEveryS = 15, this.maxChecks = 3,
       this.maxNewPerMinPerPeer = 240, this.reasmBytes = 64 * 1024, this.storeBytes = 4 << 20, Map<int, int>? ttlMin})
-      : ttlMin = {EvType.msg: 360, EvType.pos: 30, EvType.sos: 120, EvType.sosCancel: 120, EvType.rcpt: 60, EvType.keyrot: 1440, EvType.roster: 1440, EvType.presence: 10, ...?ttlMin};
+      : ttlMin = {EvType.msg: 360, EvType.pos: 30, EvType.sos: 120, EvType.sosCancel: 120, EvType.rcpt: 60, EvType.keyrot: 1440, EvType.roster: 1440, EvType.presence: 10,
+          EvType.app: 360, EvType.appState: 2, ...?ttlMin};
 }
 
 class Hooks {
@@ -166,6 +167,14 @@ class MeshNode {
         store.setJSON('pseq:$gid', seq);
         return _publish(groups[gid]!, EvType.presence, Uint8List.fromList(utf8.encode(name.length > 32 ? name.substring(0, 32) : name)), seq: seq);
       });
+  /// Pachet opac al aplicației (deja criptat de ea): imuabil, fără confirmare de primire.
+  Future<String> sendApp(String gid, Uint8List bytes) => _serial(() => _publish(groups[gid]!, EvType.app, bytes));
+  /// Starea curentă a aplicației (poziții, beacon): înlocuiește starea anterioară a acestui telefon la fiecare hop.
+  Future<String> sendAppState(String gid, Uint8List bytes) => _serial(() async {
+        final last = (store.getJSON('aseq:$gid') as int?) ?? 0; final seq = math.max(last + 1, nowS());
+        store.setJSON('aseq:$gid', seq);
+        return _publish(groups[gid]!, EvType.appState, bytes, seq: seq);
+      });
   Future<String> sendSos(String gid, [int code = 1]) => _serial(() async {
         final id = await _publish(groups[gid]!, EvType.sos, Uint8List.fromList([code]));
         store.setJSON('sos:$id', {'from': hex(me.memberId), 'created': nowS(), 'active': true});
@@ -269,6 +278,14 @@ class MeshNode {
         final nm = utf8.decode(op.body, allowMalformed: true);
         store.setJSON(k, {'seq': env.seq, 'created': env.created, 'name': nm});
         hooks.onDisplay?.call(this, {'type': 'presence', 'id': id, 'from': from, 'gid': gid, 'name': nm, 'created': env.created, 'via': via, 'direct': hops == o.hopLimit - 1});
+      case EvType.app:
+        // Fără intrare în KV: depozitul respinge deja dublurile după ID, iar aplicația își ține propriul istoric.
+        hooks.onDisplay?.call(this, {'type': 'app', 'id': id, 'from': from, 'gid': gid, 'data': op.body, 'created': env.created, 'via': via, 'direct': hops == o.hopLimit - 1});
+      case EvType.appState:
+        final k = 'apps:$gid:$from'; final cur = store.getJSON(k);
+        if (cur != null && (cur as int) >= env.seq) { _rej('state_old'); return; }
+        store.setJSON(k, env.seq);
+        hooks.onDisplay?.call(this, {'type': 'appState', 'id': id, 'from': from, 'gid': gid, 'data': op.body, 'seq': env.seq, 'created': env.created, 'via': via, 'direct': hops == o.hopLimit - 1});
       case EvType.sosCancel:
         _applySosCancel(hex(op.body.sublist(0, 16)));
       case EvType.rcpt:

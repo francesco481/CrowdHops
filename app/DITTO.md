@@ -1,4 +1,6 @@
-# Test local Ditto pe două telefoane
+# Rularea și testarea pe telefoane
+
+> Pe branch-ul `integrare-mesh-v1`, `./run-device.sh ID` pornește protocolul propriu (mesh v1) și nu are nevoie de `.env` sau de internet. Paragrafele de mai jos despre `.env`, DittoChat și internetul de la prima lansare sunt valabile doar pentru varianta Ditto (`MESH_TRANSPORT=ditto`).
 
 Din acest director, cu Flutter stable și un SDK Dart compatibil cu pubspec.lock, rulează `flutter doctor -v`, `flutter pub get`, `flutter analyze` și `flutter test`.
 
@@ -11,11 +13,40 @@ La prima lansare lasă internetul activ și acordă permisiunile. Închide Ditto
 
 Indicatorul numără peer-ii la distanță din graful Presence, inclusiv conexiunile indirecte.
 
-## Ce trece prin Ditto
+## Pe acest branch: protocolul propriu (mesh v1)
 
-Pe telefon, aplicația folosește întotdeauna `DittoMeshTransport`: mesajele, pozițiile, SOS-ul și beacon-urile sunt documente Ditto în colecțiile `ch_packets` și `ch_beacons`. Un build fără `.env` nu trece pe alt transport: scrie `Ditto · neconfigurat` în bara de sus și nu trimite nimic. Pe web și desktop rulează simulatorul.
+Branch-ul `integrare-mesh-v1` pune aplicația completă pe protocolul echipei din `mock-protocol/` (specificația: `mock-protocol/PROTOCOL-V1.md`), prin Bluetooth, fără Ditto și fără internet la prima pornire.
 
-Tot ce ajunge în Ditto este deja criptat sau semnat de aplicație. Orice telefon cu aplicația primește toate documentele și le dă mai departe, dar le poate citi doar cine are cheia:
+| Variantă | Comandă | Ce scrie în bara de sus |
+|---|---|---|
+| Protocolul propriu (implicit aici) | `./run-device.sh ID` | `Mesh v1 · N în jur` |
+| Ditto | `MESH_TRANSPORT=ditto ./run-device.sh ID` | `Mesh · N vizibile` |
+| Transportul lui Francesco | `MESH_TRANSPORT=native ./run-device.sh ID` | `Radio propriu · N în jur` |
+
+Toate telefoanele dintr-un test trebuie să fie pe aceeași variantă. Pentru Android de pe Windows/Linux: `flutter run --release -d ID --dart-define=MESH_TRANSPORT=meshv1`.
+
+Cum e legat:
+- Pachetele aplicației (mesaje, cereri de prietenie, SOS), deja criptate de ea, călătoresc ca încărcătură în protocol. Toate telefoanele sunt într-un „grup purtător” cu cheie publică, deci fiecare cară totul, ca la Ditto; confidențialitatea vine din criptarea aplicației.
+- Pozițiile și beacon-ul merg ca „stare înlocuibilă”: fiecare telefon ține o singură stare, iar cea nouă o înlocuiește pe cea veche la fiecare salt.
+- Nucleului Dart (`mock-protocol/lab/dart/mesh_core`) i s-au adăugat două tipuri de evenimente pentru asta (`app` = 9, `appState` = 10). Referința Node și aplicația separată Mesh Chat nu le cunosc.
+- Bluetooth-ul nativ este copiat din `mock-protocol/lab/flutter_app` (`MeshV1Ble` în `ios/Runner/AppDelegate.swift` și `android/.../MeshV1Ble.kt`).
+
+Testat cu trei telefoane simulate (`test/mesh_v1_transport_test.dart`). **Pe telefoane reale nu a rulat încă; codul nativ nu a fost compilat în acest proiect.**
+
+## Ditto
+
+Cu `MESH_TRANSPORT=ditto`, mesajele, pozițiile, SOS-ul și beacon-urile sunt documente Ditto în colecțiile `ch_packets` și `ch_beacons`. Fără `.env`, bara de sus scrie `Ditto · neconfigurat` și nu se trimite nimic. Setările stau în `app/.env` (copiază `app/.env.template`; fișierul nu ajunge în git).
+
+| Text în bara de sus | Ce înseamnă |
+|---|---|
+| `Mesh · N vizibile` | Ditto e pornit; N telefoane în rețea |
+| `Ditto · neconfigurat` | build fără `.env`; nu se trimite nimic |
+| `Eroare autentificare` | prima pornire fără internet, sau token greșit |
+| `Verifică permisiunile` | Bluetooth sau rețea locală refuzate |
+
+## Cine poate citi ce
+
+Indiferent de transport, orice telefon cu aplicația cară toate pachetele, dar le poate citi doar cine are cheia:
 
 | Ce | Cine citește |
 |---|---|
@@ -25,25 +56,14 @@ Tot ce ajunge în Ditto este deja criptat sau semnat de aplicație. Orice telefo
 | Beacon | oricine; conține doar zona, nu poziția |
 | SOS | oricine: poartă cheia publică a expeditorului, deci orice telefon îi verifică semnătura |
 
-## Ce scrie în bara de sus
-
-| Text | Ce înseamnă |
-|---|---|
-| `Mesh · N vizibile` | Ditto e pornit; N telefoane în rețea |
-| `Ditto · neconfigurat` | build fără `.env`; nu se trimite nimic |
-| `Eroare autentificare` | prima pornire fără internet, sau token greșit |
-| `Verifică permisiunile` | Bluetooth sau rețea locală refuzate |
-
-Setările stau în `app/.env` (copiază `app/.env.template`; fișierul nu ajunge în git). `./run-device.sh ID` îl folosește singur. Pentru Android de pe Windows/Linux: `flutter run --release -d ID --dart-define-from-file=.env`.
-
 ## Opțiuni la build
 
 | Opțiune | Implicit | Ce face |
 |---|---|---|
+| `MESH_TRANSPORT` | `meshv1` | transportul: `meshv1`, `ditto` sau `native` (vezi mai sus) |
 | `MAP_REGION=costinesti` | `bucuresti` | harta și centrul ei: Romexpo sau Costinești. Toate telefoanele trebuie să aibă aceeași hartă. |
 | `TAP_TO_MOVE=false` | `true` | o atingere pe hartă mută poziția proprie (util în interior, fără GPS). Următoarea citire GPS o înlocuiește. |
-| `SHOW_HEATMAP=true` | `false` | harta de aglomerație, desenată din date demo |
-| `MESH_TRANSPORT=native` | `ditto` | transportul propriu al lui Francesco: BLE GATT comun pentru Android și iPhone, plus Multipeer/Nearby. `MESH_TRANSPORT=native ./run-device.sh ID`. În bara de sus scrie `Radio propriu · N în jur`. |
+| `SHOW_HEATMAP=true` | `false` | harta de aglomerație |
 
 Se adaugă cu `--dart-define=NUME=valoare`.
 

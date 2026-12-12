@@ -5,7 +5,12 @@ const int kVersion = 1;
 
 abstract final class EvType {
   static const msg = 1, pos = 2, sos = 3, sosCancel = 4, rcpt = 5, keyrot = 6, roster = 7, presence = 8;
-  static const all = [1, 2, 3, 4, 5, 6, 7, 8];
+  /// Extensie CrowdHops (nu există în referința Node): pachete opace ale aplicației, deja criptate de ea.
+  /// `app` = pachet imuabil (mesaj, SOS, cerere de prietenie); `appState` = stare înlocuibilă (poziții, beacon),
+  /// un singur slot per membru, seq-ul cel mai mare câștigă la fiecare hop.
+  static const app = 9, appState = 10;
+  static const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  static bool isReplaceable(int type) => type == pos || type == presence || type == appState;
 }
 
 abstract final class FrType {
@@ -85,7 +90,7 @@ Envelope decodeEnvelope(Uint8List buf) {
   _need(ttlMin >= 1 && ttlMin <= Limits.maxTtlMin, 'ttl invalid');
   Uint8List? slot; var seq = 0;
   if (flags & kReplaceable != 0) { slot = r.bytes(8); seq = r.u32(); }
-  _need((type != EvType.pos && type != EvType.presence) || slot != null, 'eveniment înlocuibil fără slot');
+  _need(!EvType.isReplaceable(type) || slot != null, 'eveniment înlocuibil fără slot');
   final ctLen = r.u16(); _need(ctLen >= 16 && ctLen <= Limits.maxCt, 'ctLen invalid');
   final headerLen = r.o;
   final ct = r.bytes(ctLen); r.end();

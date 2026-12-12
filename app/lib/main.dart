@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'backend/live_tuning.dart';
 import 'backend/local_mesh_service.dart';
 import 'backend/transport/ditto_mesh_transport.dart';
+import 'backend/transport/mesh_v1_factory.dart';
 import 'crypto/key_vault.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
@@ -54,11 +55,9 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ownsService = widget.service == null;
-    // On a phone, packets and beacons travel through Ditto. A build without
-    // the Ditto settings says so in the top bar and sends nothing; it does not
-    // fall back to another transport, so two phones cannot end up on
-    // different ones by accident. `--dart-define=MESH_TRANSPORT=native` asks
-    // for the app's own radios instead. Web and desktop run the simulator.
+    // On a phone the transport is chosen at build time (MESH_TRANSPORT, see
+    // live_tuning.dart) and never changes by itself, so two phones cannot end
+    // up on different ones by accident. Web and desktop run the simulator.
     _service = widget.service ??
         LocalMeshService(
           keyVault: KeyVault(SecureSecretStore()),
@@ -66,17 +65,20 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
           // per-sender budget is sized for that (see live_tuning.dart).
           positionThrottle: livePositionThrottle(),
           router: liveRouter(),
-          transport: _isPhone && !useNativeTransport
-              ? DittoMeshTransport(
-                  changes: _presence,
-                  currentStore: () => _presence.docStore,
-                  currentPeers: () => _presence.value.peers,
-                  gnss: NativeGnssSource(),
-                )
-              : null,
+          transport: !_isPhone || useNativeTransport
+              ? null
+              : useDittoTransport
+                  ? DittoMeshTransport(
+                      changes: _presence,
+                      currentStore: () => _presence.docStore,
+                      currentPeers: () => _presence.value.peers,
+                      gnss: NativeGnssSource(),
+                    )
+                  : createMeshV1Transport(),
           requireOnboarding: true,
         );
-    if (_ownsService) _presence.start();
+    // Ditto opens its own Bluetooth; it must not run next to another transport.
+    if (_ownsService && useDittoTransport) _presence.start();
   }
 
   @override

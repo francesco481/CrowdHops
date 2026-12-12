@@ -142,7 +142,7 @@ Future<Uint8List> sealEvent({required Group g, required Identity me, required in
   final eid = id ?? randomBytes(16);
   final key = g.epochs[epoch ?? g.cur]!.key; final day = dayOf(created);
   if (g.open) body = cat([me.signPub, body]);
-  final replaceable = type == EvType.pos || type == EvType.presence;
+  final replaceable = EvType.isReplaceable(type);
   final ctLen = 8 + 64 + body.length + 16;
   if (ctLen > Limits.maxCt) throw CryptoError('TOO_BIG', '$ctLen');
   final header = encodeEnvelopeHeader(type: type, flags: replaceable ? kReplaceable : 0, id: eid, gtag: groupTag(key, day), created: created,
