@@ -1126,8 +1126,30 @@ class MockMeshService extends MeshService {
   }
 
   @override
+  void leaveGroup(String conversationId) {
+    final exists = _snapshot.conversations
+        .any((c) => c.id == conversationId && c.kind == ConversationKind.group);
+    if (!exists) return;
+    _snapshot = _copySnapshot(
+      conversations: _snapshot.conversations
+          .where((c) => c.id != conversationId)
+          .toList(),
+      messages: _snapshot.messages
+          .where((m) => m.conversationId != conversationId)
+          .toList(),
+    );
+    notifyListeners();
+    unawaited(_keyVault.removeSquad(conversationId).catchError((_) {}));
+  }
+
+  @override
   void disconnectAllFriends() {
-    if (_snapshot.friends.isEmpty) return;
+    final groupIds = _snapshot.conversations
+        .where((c) => c.kind == ConversationKind.group)
+        .map((c) => c.id)
+        .toList();
+    if (_snapshot.friends.isEmpty && groupIds.isEmpty) return;
+
     final oldFriendIds = _snapshot.friends.map((f) => f.id).toList();
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
@@ -1148,13 +1170,13 @@ class MockMeshService extends MeshService {
     for (final id in oldFriendIds) {
       unawaited(_keyVault.removeContact(id).catchError((_) {}));
     }
+    for (final gid in groupIds) {
+      unawaited(_keyVault.removeSquad(gid).catchError((_) {}));
+    }
   }
 
   @override
   void updateProfile({required String firstName, required String lastName}) {
-    // Must disconnect from all friends before changing first/last name.
-    if (_snapshot.friends.isNotEmpty) return;
-
     final cleanFirst =
         firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
     final cleanLast =
@@ -1166,6 +1188,12 @@ class MockMeshService extends MeshService {
       return;
     }
 
+    // Before changing first/last name, disconnect from all friends & leave all groups.
+    final oldFriendIds = _snapshot.friends.map((f) => f.id).toList();
+    final oldGroupIds = _snapshot.conversations
+        .where((c) => c.kind == ConversationKind.group)
+        .map((c) => c.id)
+        .toList();
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
         .toList();
@@ -1200,6 +1228,12 @@ class MockMeshService extends MeshService {
       ),
     );
     notifyListeners();
+    for (final id in oldFriendIds) {
+      unawaited(_keyVault.removeContact(id).catchError((_) {}));
+    }
+    for (final gid in oldGroupIds) {
+      unawaited(_keyVault.removeSquad(gid).catchError((_) {}));
+    }
   }
 
   @override

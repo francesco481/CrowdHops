@@ -1448,9 +1448,45 @@ class LocalMeshService extends MeshService {
   }
 
   @override
+  void leaveGroup(String conversationId) {
+    final target = _snapshot.conversations
+        .where((c) => c.id == conversationId && c.kind == ConversationKind.group)
+        .firstOrNull;
+    if (target == null) return;
+
+    _groupSquadKeys.remove(conversationId);
+    _snapshot = _copySnapshot(
+      conversations: _snapshot.conversations
+          .where((c) => c.id != conversationId)
+          .toList(),
+      messages: _snapshot.messages
+          .where((m) => m.conversationId != conversationId)
+          .toList(),
+    );
+    notifyListeners();
+    unawaited(_leaveGroupPersistenceAsync(conversationId));
+  }
+
+  Future<void> _leaveGroupPersistenceAsync(String conversationId) async {
+    try {
+      await _keyVault.removeSquad(conversationId);
+    } on Object catch (_) {}
+    if (_initialized) {
+      await _store.deleteConversation(conversationId);
+    }
+  }
+
+  @override
   void disconnectAllFriends() {
-    if (_snapshot.friends.isEmpty) return;
+    final hasGroups = _snapshot.conversations
+        .any((c) => c.kind == ConversationKind.group);
+    if (_snapshot.friends.isEmpty && !hasGroups) return;
+
     final contactIds = _qrContacts.keys.toList();
+    final groupIds = _snapshot.conversations
+        .where((c) => c.kind == ConversationKind.group)
+        .map((c) => c.id)
+        .toList();
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
         .toList();
@@ -1471,13 +1507,21 @@ class LocalMeshService extends MeshService {
       telemetry: _snapshot.telemetry.copyWith(seenCacheSize: 0),
     );
     notifyListeners();
-    unawaited(_disconnectAllPersistenceAsync(contactIds));
+    unawaited(_disconnectAllPersistenceAsync(contactIds, groupIds));
   }
 
-  Future<void> _disconnectAllPersistenceAsync(List<String> contactIds) async {
+  Future<void> _disconnectAllPersistenceAsync(
+    List<String> contactIds,
+    List<String> groupIds,
+  ) async {
     for (final id in contactIds) {
       try {
         await _keyVault.removeContact(id);
+      } on Object catch (_) {}
+    }
+    for (final gid in groupIds) {
+      try {
+        await _keyVault.removeSquad(gid);
       } on Object catch (_) {}
     }
     if (_initialized) {
@@ -1490,9 +1534,6 @@ class LocalMeshService extends MeshService {
 
   @override
   void updateProfile({required String firstName, required String lastName}) {
-    // Must disconnect from all friends before changing first/last name.
-    if (_snapshot.friends.isNotEmpty) return;
-
     final cleanFirst =
         firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
     final cleanLast =
@@ -1504,12 +1545,14 @@ class LocalMeshService extends MeshService {
       return;
     }
 
-    // Changing first/last name after disconnecting burns any remaining history
-    // and rotates cryptographic keys so the old identity becomes unreachable.
+    // Before changing first/last name, disconnect from all friends and leave all groups,
+    // burn local chat history, and rotate cryptographic keys.
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
         .toList();
+    _qrContacts.clear();
     _friendPubKeys.clear();
+    _groupSquadKeys.clear();
     _router.resetAllState();
 
     _snapshot = _copySnapshot(

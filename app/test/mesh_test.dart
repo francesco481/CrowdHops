@@ -78,18 +78,26 @@ void main() {
       squadMsgsBefore,
     );
 
-    // Renaming is blocked while still connected to friends.
-    final prevName = service.snapshot.me.fullName;
-    service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
-    expect(service.snapshot.me.fullName, prevName);
-    expect(service.snapshot.friends.isNotEmpty, true);
-
-    // Must disconnect from all friends before changing name.
-    service.disconnectAllFriends();
-    expect(service.snapshot.friends, isEmpty);
+    // Changing name disconnects from all friends and leaves all groups first.
+    final extraGroup = service.createGroup('Camping Nord');
+    expect(
+      service.snapshot.conversations.any((c) => c.id == extraGroup),
+      true,
+    );
+    service.leaveGroup(extraGroup);
+    expect(
+      service.snapshot.conversations.any((c) => c.id == extraGroup),
+      false,
+    );
 
     service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
     expect(service.snapshot.me.fullName, 'Radu Ionescu');
+    expect(service.snapshot.friends, isEmpty);
+    expect(
+      service.snapshot.conversations
+          .where((c) => c.kind == ConversationKind.group),
+      isEmpty,
+    );
     expect(service.snapshot.messages, isEmpty);
     service.notifyLostItemFoundByName();
     expect(

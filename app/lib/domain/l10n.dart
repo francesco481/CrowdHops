@@ -180,27 +180,44 @@ class L10n {
       );
   String get continueBtn => t('Continuă', 'Continue');
 
-  // Disconnect friends before rename
+  // Disconnect friends & leave groups before rename
   String connectedFriendsTitle(int count) => t(
         'Prieteni conectați ($count)',
         'Connected friends ($count)',
       );
-  String renameLockedNotice(int count) => t(
-        'Pentru a schimba numele sau prenumele, trebuie mai întâi să te deconectezi de la prietenie cu toți cei $count prieteni conectați.',
-        'Before changing your first or last name, you must first disconnect from all $count connected friends.',
+  String joinedGroupsTitle(int count) => t(
+        'Grupuri active ($count)',
+        'Active groups ($count)',
+      );
+  String renameDisconnectNotice(int friends, int groups) => t(
+        'La schimbarea numelui/prenumelui te vei deconecta mai întâi de la prietenii tăi ($friends) și vei ieși din toate grupurile ($groups).',
+        'Before changing your name, you will be disconnected from all friends ($friends) and removed from all groups ($groups).',
       );
   String get disconnectFriendBtn => t('Deconectează', 'Disconnect');
-  String disconnectAllBtn(int count) => t(
-        'Deconectează-te de la toți prietenii ($count)',
-        'Disconnect from all friends ($count)',
+  String get leaveGroupBtn => t('Ieși din grup', 'Leave group');
+  String disconnectAllBtn(int friends, int groups) => t(
+        'Deconectează prietenii ($friends) și ieși din grupuri ($groups)',
+        'Disconnect friends ($friends) & leave groups ($groups)',
       );
   String get disconnectAllConfirmTitle => t(
-        'Te deconectezi de la toți prietenii?',
-        'Disconnect from all friends?',
+        'Te deconectezi și ieși din grupuri?',
+        'Disconnect friends & leave groups?',
       );
-  String disconnectAllConfirmBody(String names) => t(
-        'Vei întrerupe prietenia și conversațiile cu: $names. După deconectare vei putea schimba numele și prenumele.',
-        'You will disconnect and remove chats with: $names. After disconnecting you can change your first and last name.',
+  String disconnectAllConfirmBody(String summary) => t(
+        'Vei întrerupe prietenia și vei ieși din: $summary. Istoricul lor va fi șters local.',
+        'You will disconnect and leave: $summary. Local history for them will be wiped.',
+      );
+  String get renameConfirmTitle => t(
+        'Schimbi numele și prenumele?',
+        'Change your first and last name?',
+      );
+  String renameConfirmBody(int friends, int groups) => t(
+        'Înainte de a salva noul nume, te vei deconecta de la toți prietenii ($friends), vei ieși din toate grupurile ($groups) și cheile tale vor fi resetate.',
+        'Before saving your new name, you will disconnect from all friends ($friends), leave all groups ($groups), and reset your keys.',
+      );
+  String get renameConfirmBtn => t(
+        'Deconectează și salvează',
+        'Disconnect & Save',
       );
   String get pushInAppTitle => t('Notificări Push & In-App', 'Push & In-App Notifications');
   String get pushInAppSub => t(

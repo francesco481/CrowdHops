@@ -323,22 +323,26 @@ void main() {
       squadBefore,
     );
 
-    // 5. Must disconnect from all friends before changing first/last name
+    // 5. Changing first/last name disconnects all friends, leaves all groups, & rotates keys
     final oldUserId = service.snapshot.me.id;
     final oldSquadCode = service.snapshot.me.squadCode;
     final oldQr = service.buildQrInviteUri();
+    final extraGroupId = service.createGroup('Afterparty');
     expect(service.snapshot.messages.isNotEmpty, true);
     expect(service.snapshot.friends.isNotEmpty, true);
+    expect(
+      service.snapshot.conversations.any((c) => c.id == extraGroupId),
+      true,
+    );
 
-    // Blocked while still connected to friends
-    service.updateProfile(firstName: 'Mihai', lastName: 'Stan');
-    expect(service.snapshot.me.firstName, isNot('Mihai'));
-    expect(service.snapshot.friends.isNotEmpty, true);
+    // Leaving a group individually works
+    service.leaveGroup(extraGroupId);
+    expect(
+      service.snapshot.conversations.any((c) => c.id == extraGroupId),
+      false,
+    );
 
-    // Disconnect from all friends first, then rename & rotate keys
-    service.disconnectAllFriends();
-    expect(service.snapshot.friends, isEmpty);
-
+    // Renaming disconnects remaining friends & leaves remaining groups before rotating keys
     service.updateProfile(firstName: 'Mihai', lastName: 'Stan');
     await Future<void>.delayed(const Duration(milliseconds: 40));
 
