@@ -30,7 +30,7 @@ Standard BLE Legacy Advertising allows only **31 bytes** total. Furthermore, iOS
 
 ## 2. 4-Byte Festival-Relative GPS Compression (`GeoDelta4`)
 
-Given a festival anchor `(lat0, lon0)` (e.g., Costinești / Beach, Please! perimeter `43.947500, 28.634500`):
+Given a festival anchor `(lat0, lon0)` (e.g., Costinești / Beach, Please! — Nibiru Festival City perimeter `43.964269, 28.642998`):
 
 - `dx = clamp(round((lon - lon0) * 111_320.0 * cos(radians(lat0))), -32767, 32767)` (`Int16`, big-endian)
 - `dy = clamp(round((lat - lat0) * 110_574.0), -32767, 32767)` (`Int16`, big-endian)

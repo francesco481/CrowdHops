@@ -2,8 +2,8 @@ import 'dart:math' as math;
 import 'package:latlong2/latlong.dart';
 import 'models.dart';
 
-const festivalAnchorLat = 43.9475;
-const festivalAnchorLng = 28.6345;
+const festivalAnchorLat = 43.964269;
+const festivalAnchorLng = 28.642998;
 
 LatLng deltaToLatLng(GeoDelta4 delta) {
   final lat = festivalAnchorLat + delta.dy / 110574.0;

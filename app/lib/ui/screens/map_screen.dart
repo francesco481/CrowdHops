@@ -340,7 +340,7 @@ class _MapScreenState extends State<MapScreen> {
                               size: 13, color: Colors.white),
                           SizedBox(width: 4),
                           Text(
-                            'Costinești',
+                            'Beach, Please!',
                             style: TextStyle(
                                 fontSize: 11.5, fontWeight: FontWeight.w700),
                           ),
@@ -580,11 +580,11 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
         nodes.add(_HeatNode(deltaToLatLng(GeoDelta4(dx: dx, dy: dy)), baseW * 0.55, 28));
       }
     }
-    // Organic crowd flow corridors bridging Main Stage <-> Bar #1 <-> Essence
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: 55, dy: 140)), 0.52, 34));
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -115, dy: 140)), 0.40, 34));
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: 50, dy: 15)), 0.34, 34));
-    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -10, dy: -110)), 0.28, 32));
+    // Organic crowd flow corridors bridging Main Stage <-> Bar #1 <-> Essence <-> Entrance
+    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -55, dy: -25)), 0.54, 36));
+    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -5, dy: 95)), 0.44, 34));
+    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: 120, dy: -5)), 0.36, 34));
+    nodes.add(_HeatNode(deltaToLatLng(const GeoDelta4(dx: -95, dy: 30)), 0.30, 32));
     return nodes;
   }
 
