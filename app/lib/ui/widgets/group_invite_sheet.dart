@@ -3,7 +3,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../domain/l10n.dart';
 import '../../services/mesh_service.dart';
-import '../theme/crowdhops_theme.dart';
 
 /// Shows the QR code that lets someone join a group. It carries the group
 /// key, so the sheet says plainly who should see it.
@@ -67,34 +66,6 @@ class _GroupInviteSheetState extends State<GroupInviteSheet> {
             Text(
               widget.groupName,
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l10n.groupInviteHint,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: CrowdHopsColors.gold.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.warning_amber_rounded,
-                      size: 18, color: CrowdHopsColors.gold),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.groupInviteWarning,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),

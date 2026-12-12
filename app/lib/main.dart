@@ -269,11 +269,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                       Column(
                         children: [
                           TopStatusBar(
-                            presence: _presence,
                             snapshot: snapshot,
                             service: _service,
-                            onOpenQr: () =>
-                                _showQrModal(context, snapshot.me.fullName, l10n),
                             onOpenNotifications: () => showModalBottomSheet(
                               context: context,
                               isScrollControlled: true,

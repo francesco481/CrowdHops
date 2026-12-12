@@ -14,7 +14,6 @@ import '../../domain/models.dart';
 import '../protocol/wire_codec.dart';
 import 'ditto_mesh_transport.dart' show GnssSource;
 import 'mesh_transport.dart';
-import 'mesh_v1_status.dart';
 
 /// The radio links under the protocol core. The BLE implementation is
 /// [MeshV1BleLinks]; tests join cores in memory.
@@ -28,11 +27,6 @@ abstract class MeshV1Links {
   /// `on`, `off`, `unauthorized`, `unsupported` or `unknown`.
   String get radioState => 'on';
 
-  /// Connections, with or without a finished HELLO.
-  int get linkCount => uniquePeers;
-  int get framesOut => 0;
-  int get framesIn => 0;
-  String? get lastError => null;
 }
 
 /// Every phone with the app is in this group, so every phone carries every
@@ -94,12 +88,9 @@ class MeshV1Transport implements MeshTransport {
   final Future<bool> Function()? _hasPermissions;
   final GnssSource? _gnss;
 
-  MeshV1Phase _phase = MeshV1Phase.idle;
-  String? _error;
   bool _starting = false;
   DateTime _lastTry = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime? _radioDownSince;
-  int _packetsOut = 0, _packetsIn = 0, _statesOut = 0, _statesIn = 0;
 
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
   final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
@@ -170,15 +161,11 @@ class MeshV1Transport implements MeshTransport {
     if (_disposed || !_started || _starting || _node != null) return;
     _starting = true;
     _lastTry = DateTime.now();
-    _setPhase(MeshV1Phase.starting);
     try {
       final allowed = prompt
           ? await (_askPermissions?.call() ?? Future.value(true))
           : await (_hasPermissions?.call() ?? Future.value(true));
-      if (!allowed) {
-        _setPhase(MeshV1Phase.noPermission);
-        return;
-      }
+      if (!allowed) return; // tried again from _everyPoll
       final hooks = core.Hooks()..onDisplay = _onDisplay;
       final node = await _openNode(hooks);
       if (_disposed) return;
@@ -193,7 +180,6 @@ class MeshV1Transport implements MeshTransport {
       unawaited(_gnss?.start());
       // Say "nobody yet" once, so the app does not keep a count it started with.
       if (!_peerCountCtrl.isClosed) _peerCountCtrl.add(_peers);
-      _error = null;
       _everyPoll();
 
       final pending = List.of(_pending);
@@ -206,8 +192,6 @@ class MeshV1Transport implements MeshTransport {
       debugPrint('CrowdHops: mesh v1 did not start (${error.runtimeType}: $error)');
       _node = null;
       _links = null;
-      _error = '${error.runtimeType}: $error';
-      _setPhase(MeshV1Phase.failed);
     } finally {
       _starting = false;
     }
@@ -227,7 +211,6 @@ class MeshV1Transport implements MeshTransport {
     _links = null;
     _node = null;
     _setPeers(0);
-    _setPhase(MeshV1Phase.idle);
     await _gnss?.stop();
   }
 
@@ -240,21 +223,12 @@ class MeshV1Transport implements MeshTransport {
       if (!_starting && now.difference(_lastTry) >= retryEvery) {
         unawaited(_tryStart(prompt: false));
       }
-      _publishStatus();
       return;
     }
     _setPeers(links.uniquePeers);
-    final radio = links.radioState;
-    if (radio == 'on') {
+    if (links.radioState == 'on') {
       _radioDownSince = null;
-      _phase = _peers > 0 ? MeshV1Phase.connected : MeshV1Phase.searching;
     } else {
-      _phase = switch (radio) {
-        'off' => MeshV1Phase.bluetoothOff,
-        'unauthorized' => MeshV1Phase.unauthorized,
-        'unsupported' => MeshV1Phase.unsupported,
-        _ => MeshV1Phase.starting,
-      };
       // Bluetooth was off or not ready when the radio started: start it
       // again from time to time, so that turning Bluetooth on is enough.
       _radioDownSince ??= now;
@@ -263,7 +237,6 @@ class MeshV1Transport implements MeshTransport {
         unawaited(_restartLinks(links));
       }
     }
-    _publishStatus();
   }
 
   Future<void> _restartLinks(MeshV1Links links) async {
@@ -272,38 +245,8 @@ class MeshV1Transport implements MeshTransport {
       if (_disposed || !identical(links, _links)) return;
       await links.start();
     } catch (error) {
-      _error = '${error.runtimeType}: $error';
+      debugPrint('CrowdHops: mesh v1 radio restart failed (${error.runtimeType})');
     }
-  }
-
-  String _rejectedSummary() {
-    final rejected = _node?.stats['rejected'];
-    if (rejected is! Map || rejected.isEmpty) return '';
-    return [for (final e in rejected.entries) '${e.key} ${e.value}'].join(', ');
-  }
-
-  void _setPhase(MeshV1Phase phase) {
-    _phase = phase;
-    _publishStatus();
-  }
-
-  void _publishStatus() {
-    if (_disposed) return;
-    final links = _links;
-    meshV1Status.value = MeshV1Status(
-      phase: _phase,
-      peers: _peers,
-      links: links?.linkCount ?? 0,
-      framesOut: links?.framesOut ?? 0,
-      framesIn: links?.framesIn ?? 0,
-      packetsOut: _packetsOut,
-      packetsIn: _packetsIn,
-      statesOut: _statesOut,
-      statesIn: _statesIn,
-      stored: _node?.store.events.length ?? 0,
-      rejected: _rejectedSummary(),
-      error: _error ?? links?.lastError,
-    );
   }
 
   void _setPeers(int peers) {
@@ -337,13 +280,11 @@ class MeshV1Transport implements MeshTransport {
       _inboundMsgIds.remove(_inboundMsgIds.first);
     }
     _inboundMsgIds.add(msgId);
-    _packetsIn++;
     _packetCtrl.add(InboundPacketEvent(peerId: 'meshv1', rawPacket: bytes));
   }
 
   /// A state event is a list of `kind (1 B) ‖ length (2 B) ‖ bytes`.
   void _deliverState(Uint8List state, String from) {
-    _statesIn++;
     var at = 0;
     while (at + 3 <= state.length) {
       final kind = state[at];
@@ -374,10 +315,8 @@ class MeshV1Transport implements MeshTransport {
     if (node == null) return;
     try {
       await node.sendApp(_gid, bytes);
-      _packetsOut++;
     } catch (error) {
       debugPrint('CrowdHops: mesh v1 send failed (${error.runtimeType})');
-      _error = 'send: ${error.runtimeType}: $error';
     }
   }
 
@@ -460,10 +399,8 @@ class MeshV1Transport implements MeshTransport {
     if (out.isEmpty) return;
     try {
       await node.sendAppState(_gid, out.takeBytes());
-      _statesOut++;
     } catch (error) {
       debugPrint('CrowdHops: mesh v1 state send failed (${error.runtimeType})');
-      _error = 'state: ${error.runtimeType}: $error';
     }
   }
 

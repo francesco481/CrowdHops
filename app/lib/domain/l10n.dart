@@ -30,7 +30,7 @@ class L10n {
   // Map
   String get invite => t('Invită', 'Invite');
   String get distance => t('distanță', 'distance');
-  String get findFriend => t('Găsește-l', 'Find');
+  String get findFriend => t('Găsește', 'Find');
   String get message => t('Mesaj', 'Message');
   String get lost => t('Pierdut', 'Lost');
 
@@ -148,14 +148,6 @@ class L10n {
   String get scanAgain => t('Scanează alt cod', 'Scan another code');
   String get openChat => t('Deschide chat', 'Open chat');
   String get inviteToGroup => t('Invită în grup', 'Invite to group');
-  String get groupInviteHint => t(
-        'Prietenul scanează codul din tab-ul Scanează și intră în grup.',
-        'Your friend scans this from the Scan tab to join the group.',
-      );
-  String get groupInviteWarning => t(
-        'Codul conține cheia grupului: oricine îl scanează sau îl fotografiază poate citi mesajele. Arată-l doar celor care intră în grup.',
-        'This code holds the group key: anyone who scans or photographs it can read the messages. Show it only to the people joining.',
-      );
   String joinedGroup(String name) => t('Ai intrat în $name', 'You joined $name');
   String alreadyInGroup(String name) =>
       t('Ești deja în $name', 'You are already in $name');

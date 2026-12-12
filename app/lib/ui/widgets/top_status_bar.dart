@@ -1,28 +1,19 @@
 import 'package:flutter/material.dart';
-import 'mesh_panel.dart';
-import 'mesh_v1_panel.dart';
-import '../../backend/live_tuning.dart';
-import '../../backend/transport/mesh_v1_status.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
-import '../../services/ditto_presence.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
 
 class TopStatusBar extends StatelessWidget {
-  final DittoPresence presence;
   final MeshSnapshot snapshot;
   final MeshService service;
-  final VoidCallback onOpenQr;
   final VoidCallback onOpenNotifications;
   final VoidCallback onOpenProfile;
 
   const TopStatusBar({
     super.key,
-    required this.presence,
     required this.snapshot,
     required this.service,
-    required this.onOpenQr,
     required this.onOpenNotifications,
     required this.onOpenProfile,
   });
@@ -30,7 +21,6 @@ class TopStatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final me = snapshot.me;
-    final sos = snapshot.sos;
     final l10n = L10n(me.language);
     final unreadNotifs = snapshot.notifications.where((n) => !n.read).length;
 
@@ -60,61 +50,6 @@ class TopStatusBar extends StatelessWidget {
                         style: TextStyle(
                             fontWeight: FontWeight.w800, fontSize: 17),
                       ),
-                      ListenableBuilder(
-                        listenable: Listenable.merge([presence, meshV1Status]),
-                        builder: (context, _) {
-                          final reading = presence.value;
-                          final label = switch (reading.phase) {
-                            MeshPhase.setup => useDittoTransport
-                                ? 'Ditto · ${l10n.t("neconfigurat", "not configured")}'
-                                : useNativeTransport
-                                    ? '${l10n.t("Radio propriu", "Own radio")} · '
-                                        '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}'
-                                    : meshV1Label(meshV1Status.value, l10n),
-                            MeshPhase.starting => 'Ditto · …',
-                            MeshPhase.permissions => l10n.t(
-                                'Verifică permisiunile', 'Check permissions'),
-                            MeshPhase.authError =>
-                              l10n.t('Eroare autentificare', 'Login failed'),
-                            MeshPhase.failed =>
-                              l10n.t('Eroare Ditto', 'Ditto error'),
-                            MeshPhase.ready =>
-                              'Mesh · ${reading.peers} ${l10n.t("vizibile", "visible")}',
-                          };
-                          return Tooltip(
-                            message: l10n.t('Dispozitive mesh', 'Mesh devices'),
-                            child: InkWell(
-                              onTap: () => showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                backgroundColor: CrowdHopsColors.surface,
-                                builder: (_) => useMeshV1Transport
-                                    ? MeshV1Panel(l10n)
-                                    : MeshPanel(presence, l10n),
-                              ),
-                              child: SizedBox(
-                                height: 34,
-                                child: Row(children: [
-                                  Icon(Icons.cell_tower,
-                                      size: 17,
-                                      color: sos.active
-                                          ? CrowdHopsColors.red
-                                          : CrowdHopsColors.mint),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                      child: Text(
-                                          sos.active ? 'SOS · demo' : label,
-                                          overflow: TextOverflow.ellipsis,
-                                          style:
-                                              const TextStyle(fontSize: 12))),
-                                  const Icon(Icons.expand_more, size: 16),
-                                ]),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
                     ],
                   ),
                 ),
@@ -124,7 +59,10 @@ class TopStatusBar extends StatelessWidget {
           const SizedBox(width: 8),
           Row(
             children: [
-              _IconBtn(icon: Icons.qr_code, onTap: onOpenQr),
+              _BluetoothBadge(
+                connected: snapshot.telemetry.activeBlePeers > 0,
+                l10n: l10n,
+              ),
               const SizedBox(width: 8),
               Stack(
                 clipBehavior: Clip.none,
@@ -197,6 +135,41 @@ class _IconBtn extends StatelessWidget {
           shape: BoxShape.circle,
         ),
         child: Icon(icon, size: 17, color: CrowdHopsColors.text),
+      ),
+    );
+  }
+}
+
+/// Whether this phone is connected to at least one other phone over the
+/// mesh. It replaces the status line and its details sheet.
+class _BluetoothBadge extends StatelessWidget {
+  final bool connected;
+  final L10n l10n;
+
+  const _BluetoothBadge({required this.connected, required this.l10n});
+
+  @override
+  Widget build(BuildContext context) {
+    final label = connected
+        ? l10n.t('Conectat prin Bluetooth', 'Connected over Bluetooth')
+        : l10n.t('Niciun telefon conectat', 'No phone connected');
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: const BoxDecoration(
+            color: CrowdHopsColors.surface2,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            connected ? Icons.bluetooth_connected : Icons.bluetooth_disabled,
+            size: 18,
+            color: connected ? CrowdHopsColors.mint : CrowdHopsColors.muted,
+          ),
+        ),
       ),
     );
   }
