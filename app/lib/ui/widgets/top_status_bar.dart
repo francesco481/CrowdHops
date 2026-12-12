@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'mesh_panel.dart';
+import '../../backend/live_tuning.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/ditto_presence.dart';
@@ -61,11 +62,10 @@ class TopStatusBar extends StatelessWidget {
                         valueListenable: presence,
                         builder: (context, reading, _) {
                           final label = switch (reading.phase) {
-                            // Built without the Ditto settings: the app's
-                            // own radios (or the simulator) are in use.
-                            MeshPhase.setup =>
-                              '${l10n.t("Fără Ditto", "No Ditto")} · '
-                                  '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}',
+                            MeshPhase.setup => useNativeTransport
+                                ? '${l10n.t("Radio propriu", "Own radio")} · '
+                                    '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}'
+                                : 'Ditto · ${l10n.t("neconfigurat", "not configured")}',
                             MeshPhase.starting => 'Ditto · …',
                             MeshPhase.permissions => l10n.t(
                                 'Verifică permisiunile', 'Check permissions'),

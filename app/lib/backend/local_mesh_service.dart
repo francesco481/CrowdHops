@@ -95,6 +95,7 @@ class LocalMeshService extends MeshService {
   Future<void>? _initFuture;
   bool _initialized = false;
   bool _disposed = false;
+  bool _hasLocationFix = false;
 
   late MeshSnapshot _snapshot;
 
@@ -127,6 +128,17 @@ class LocalMeshService extends MeshService {
 
   @override
   MeshSnapshot get snapshot => _snapshot;
+
+  @override
+  bool get usesSimulatedLocations =>
+      _injectedTransport is LoopbackSimTransport ||
+      (_injectedTransport == null &&
+          (kIsWeb ||
+              (defaultTargetPlatform != TargetPlatform.android &&
+                  defaultTargetPlatform != TargetPlatform.iOS)));
+
+  @override
+  bool get hasLocationFix => _hasLocationFix || usesSimulatedLocations;
 
   bool get isInitialized => _initialized;
   MeshRouter get router => _router;
@@ -282,7 +294,15 @@ class LocalMeshService extends MeshService {
     _subs.add(_transport.inboundBeacons.listen(_onInboundBeacon));
     _subs.add(_transport.inboundPackets.listen((e) => unawaited(_onInboundPacket(e))));
     _subs.add(_transport.peerCountStream.listen(_onPeerCountChanged));
-    _subs.add(_transport.gnssDeltaStream.listen((d) => setMyDelta(d)));
+    _subs.add(_transport.gnssDeltaStream.listen((delta) {
+      if (delta != null) {
+        setMyDelta(delta);
+      } else if (_hasLocationFix) {
+        _hasLocationFix = false;
+        _positionThrottle.reset();
+        notifyListeners();
+      }
+    }));
 
     await _transport.start(displayName: _snapshot.me.fullName);
     await _ensureE2eeReady();
@@ -982,7 +1002,11 @@ class LocalMeshService extends MeshService {
           // A friend in trouble is shown where they are, at once.
           final friends = _snapshot.friends
               .map((f) => f.ephemeralIdHex == packet.senderKeyIdHex
-                  ? f.copyWith(delta: sosAt, lastSeenAt: DateTime.now())
+                  ? f.copyWith(
+                      delta: sosAt,
+                      lastSeenAt: DateTime.now(),
+                      positionUpdatedAt: DateTime.now(),
+                    )
                   : f)
               .toList();
           _snapshot = _copySnapshot(friends: friends);
@@ -1341,6 +1365,8 @@ class LocalMeshService extends MeshService {
   @visibleForTesting
   Future<void> publishEncryptedPosition() async {
     if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
+    // Without a GPS fix the position is a default, not where the phone is.
+    if (!hasLocationFix) return;
     if (_transport.connectedPeerCount == 0) return;
     final epoch = _rekeyEpoch;
     // The slot rotates with the 15-minute beacon id, so a stored position
@@ -1444,6 +1470,8 @@ class LocalMeshService extends MeshService {
       delta: position.delta,
       batteryPct: position.batteryPct,
       lastSeenAt: DateTime.fromMillisecondsSinceEpoch(packet.timestampSec * 1000),
+      positionUpdatedAt:
+          DateTime.fromMillisecondsSinceEpoch(packet.timestampSec * 1000),
       hops: packet.hopCount,
     );
     final friends = [..._snapshot.friends]..[idx] = updated;
@@ -1480,6 +1508,8 @@ class LocalMeshService extends MeshService {
       delta: position.delta,
       batteryPct: position.batteryPct,
       lastSeenAt: DateTime.fromMillisecondsSinceEpoch(packet.timestampSec * 1000),
+      positionUpdatedAt:
+          DateTime.fromMillisecondsSinceEpoch(packet.timestampSec * 1000),
       hops: packet.hopCount,
     );
     final friends = [..._snapshot.friends]..[idx] = updated;
@@ -2747,6 +2777,7 @@ class LocalMeshService extends MeshService {
 
   @override
   void setMyDelta(GeoDelta4 delta) {
+    _hasLocationFix = true;
     final clamped = clampGeoDelta4(delta.dx, delta.dy);
     String? nearestAnchorName;
     var bestAnchorDist = 45;

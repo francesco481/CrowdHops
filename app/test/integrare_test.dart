@@ -149,6 +149,13 @@ void main() {
     final toAlice = await bob.addFriendFromCode(await alice.myContactCode());
     await settle();
 
+    expect(
+      bob.snapshot.friends
+          .singleWhere((f) => f.id == toAlice.friendId)
+          .positionUpdatedAt,
+      isNull,
+    );
+
     alice.setMyDelta(const GeoDelta4(dx: 123, dy: -77));
     await settle();
 
@@ -156,6 +163,7 @@ void main() {
         bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId);
     expect(aliceOnBobsMap.delta.dx, 123);
     expect(aliceOnBobsMap.delta.dy, -77);
+    expect(aliceOnBobsMap.positionUpdatedAt, isNotNull);
     expect(aliceOnBobsMap.name, 'Alice Test');
 
     // Carol relayed everything and learned nothing about where Alice is.
@@ -182,6 +190,7 @@ void main() {
     mesh.link(pa, pb);
     await alice.addFriendFromCode(await bob.myContactCode());
     await bob.addFriendFromCode(await alice.myContactCode());
+    alice.setMyDelta(const GeoDelta4(dx: 0, dy: 0));
     await settle();
     alice.setMyDelta(const GeoDelta4(dx: 5, dy: 5));
     await settle();

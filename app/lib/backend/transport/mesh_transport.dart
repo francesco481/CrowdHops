@@ -34,7 +34,8 @@ abstract class MeshTransport {
   Stream<InboundBeaconEvent> get inboundBeacons;
   Stream<InboundPacketEvent> get inboundPackets;
   Stream<int> get peerCountStream;
-  Stream<GeoDelta4> get gnssDeltaStream;
+  /// A null update means GPS has no fix within the festival area.
+  Stream<GeoDelta4?> get gnssDeltaStream;
 
   bool get isNativeHardware;
   int get connectedPeerCount;
@@ -57,9 +58,12 @@ abstract class MeshTransport {
 }
 
 /// GPS coordinates as metres east and north of the festival anchor.
-GeoDelta4 gnssToDelta(double lat, double lng) {
-  // Same conversion as a tap on the map, so GPS and map agree to the metre.
-  return latLngToDelta(LatLng(lat, lng));
+GeoDelta4? gnssToDelta(double lat, double lng) {
+  if (!lat.isFinite || !lng.isFinite) return null;
+  final delta = latLngToDelta(LatLng(lat, lng));
+  // The wire format cannot represent fixes outside the festival area.
+  if (delta.dx.abs() == 32767 || delta.dy.abs() == 32767) return null;
+  return delta;
 }
 
 /// Native MethodChannel/EventChannel bridge to:
@@ -72,7 +76,7 @@ class NativePlatformMeshTransport implements MeshTransport {
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
   final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
   final _peerCountCtrl = StreamController<int>.broadcast();
-  final _gnssCtrl = StreamController<GeoDelta4>.broadcast();
+  final _gnssCtrl = StreamController<GeoDelta4?>.broadcast();
 
   StreamSubscription<dynamic>? _sub;
   int _peerCount = 0;
@@ -88,7 +92,7 @@ class NativePlatformMeshTransport implements MeshTransport {
   Stream<int> get peerCountStream => _peerCountCtrl.stream;
 
   @override
-  Stream<GeoDelta4> get gnssDeltaStream => _gnssCtrl.stream;
+  Stream<GeoDelta4?> get gnssDeltaStream => _gnssCtrl.stream;
 
   @override
   bool get isNativeHardware => !kIsWeb;
@@ -114,11 +118,13 @@ class NativePlatformMeshTransport implements MeshTransport {
       _handleNativeEvent,
       onError: (_) {},
     );
-    // Android grants Bluetooth, nearby-device and location access only when
-    // asked; without it the radios stay silent and nothing says why.
-    await requestPermissions()
-        .timeout(const Duration(minutes: 2), onTimeout: () => false);
     try {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        // Android grants Bluetooth, nearby-device and location access only
+        // when asked; without it the radios stay silent.
+        await requestPermissions()
+            .timeout(const Duration(minutes: 2), onTimeout: () => false);
+      }
       await _method.invokeMethod<void>('start', {'displayName': displayName});
       _started = true;
     } on MissingPluginException {
@@ -164,9 +170,7 @@ class NativePlatformMeshTransport implements MeshTransport {
       case 'gnss':
         final lat = (event['lat'] as num?)?.toDouble();
         final lng = (event['lng'] as num?)?.toDouble();
-        if (lat != null && lng != null) {
-          _gnssCtrl.add(gnssToDelta(lat, lng));
-        }
+        _gnssCtrl.add(lat != null && lng != null ? gnssToDelta(lat, lng) : null);
         break;
     }
   }

@@ -1,8 +1,8 @@
 # CrowdHops Protocol v1 — Canonical Cross-Platform Wire Specification
 
-Target platforms: **Android (Kotlin / Android BLE)** and **iOS (Swift / CoreBluetooth)** using 100% free OS APIs (zero paid SDKs, zero API keys, zero internet required during the festival).
+The app is written in Flutter for **Android** and **iOS**. The bytes defined here are the same on both platforms and do not depend on what carries them.
 
-Both platforms MUST implement this binary specification identically so Android and iOS devices interoperate bit-for-bit over BLE.
+**Transport.** The app carries these beacons and packets through the Ditto SDK (Bluetooth LE, local Wi-Fi, AWDL), as described in §6. Ditto is a third-party SDK and needs internet once, at first start, to sign in; after that the phones sync with no internet. The app's own radio transport (§1: BLE, plus Multipeer on iOS and Nearby on Android) is still in the code as a fallback, built only on request, and uses only OS APIs.
 
 ---
 

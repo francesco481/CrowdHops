@@ -13,7 +13,7 @@ Indicatorul numără peer-ii la distanță din graful Presence, inclusiv conexiu
 
 ## Ce trece prin Ditto
 
-Când build-ul primește fișierul `.env` (`./run-device.sh` îl dă automat), aplicația folosește `DittoMeshTransport`: mesajele, pozițiile, SOS-ul și beacon-urile sunt documente Ditto în colecțiile `ch_packets` și `ch_beacons`. Fără `.env`, aplicația pornește transportul propriu (Nearby / Multipeer + BLE). Nu pornesc niciodată amândouă.
+Pe telefon, aplicația folosește întotdeauna `DittoMeshTransport`: mesajele, pozițiile, SOS-ul și beacon-urile sunt documente Ditto în colecțiile `ch_packets` și `ch_beacons`. Un build fără `.env` nu trece pe alt transport: scrie `Ditto · neconfigurat` în bara de sus și nu trimite nimic. Pe web și desktop rulează simulatorul.
 
 Tot ce ajunge în Ditto este deja criptat sau semnat de aplicație. Orice telefon cu aplicația primește toate documentele și le dă mai departe, dar le poate citi doar cine are cheia:
 
@@ -21,31 +21,38 @@ Tot ce ajunge în Ditto este deja criptat sau semnat de aplicație. Orice telefo
 |---|---|
 | Mesaj privat | doar prietenul adăugat prin QR |
 | Mesaj de grup | doar cine a intrat în grup prin QR |
-| Poziția exactă | prietenii QR și membrii grupurilor |
+| Poziția exactă | prietenii adăugați prin QR |
 | Beacon | oricine; conține doar zona, nu poziția |
-| SOS | oricine îl transportă; îl afișează doar prietenii QR, care îi pot verifica semnătura |
+| SOS | oricine: poartă cheia publică a expeditorului, deci orice telefon îi verifică semnătura |
 
-## Cum știi că rulezi pe Ditto
+## Ce scrie în bara de sus
 
-Bara de sus spune care transport e pornit:
-
-| Ce scrie sus | Ce înseamnă |
+| Text | Ce înseamnă |
 |---|---|
 | `Mesh · N vizibile` | Ditto e pornit; N telefoane în rețea |
-| `Fără Ditto · N în jur` | build fără `.env`: rulează transportul propriu (Multipeer/Nearby + BLE), cu N telefoane conectate |
+| `Ditto · neconfigurat` | build fără `.env`; nu se trimite nimic |
 | `Eroare autentificare` | prima pornire fără internet, sau token greșit |
 | `Verifică permisiunile` | Bluetooth sau rețea locală refuzate |
 
-Pentru un test cu transportul propriu, fără Ditto: `MESH_TRANSPORT=native ./run-device.sh ID` (sau `flutter run --release -d ID`, fără `--dart-define-from-file`). Toate telefoanele din test trebuie să ruleze același transport; iPhone și Android nu se văd între ele pe transportul propriu.
-
 Setările stau în `app/.env` (copiază `app/.env.template`; fișierul nu ajunge în git). `./run-device.sh ID` îl folosește singur. Pentru Android de pe Windows/Linux: `flutter run --release -d ID --dart-define-from-file=.env`.
 
-## Harta și poziția
+## Opțiuni la build
 
-- Harta implicită este **Romexpo, București** (aprox. 3,3 km în jur), ca GPS-ul real să cadă pe hartă la test. Pentru Costinești: adaugă `--dart-define=MAP_REGION=costinesti`. Toate telefoanele trebuie construite cu aceeași hartă.
-- Harta de aglomerație (heatmap) este oprită deocamdată; revine cu `--dart-define=SHOW_HEATMAP=true`.
-- Plăcile hărții se desenează local cu `tool/render_map_tiles.py`, din date OpenStreetMap (© OpenStreetMap contributors, ODbL).
-- Poziția pleacă la fiecare mișcare, cel mult o dată pe secundă, și la 10 secunde când stai pe loc. O atingere pe hartă mută poziția proprie (util în interior, unde GPS-ul e slab); următoarea citire GPS o înlocuiește.
+| Opțiune | Implicit | Ce face |
+|---|---|---|
+| `MAP_REGION=costinesti` | `bucuresti` | harta și centrul ei: Romexpo sau Costinești. Toate telefoanele trebuie să aibă aceeași hartă. |
+| `TAP_TO_MOVE=false` | `true` | o atingere pe hartă mută poziția proprie (util în interior, fără GPS). Următoarea citire GPS o înlocuiește. |
+| `SHOW_HEATMAP=true` | `false` | harta de aglomerație, desenată din date demo |
+| `MESH_TRANSPORT=native` | `ditto` | transportul propriu (Multipeer/Nearby + BLE), păstrat ca rezervă. `MESH_TRANSPORT=native ./run-device.sh ID`. Nu leagă iPhone cu Android. |
+
+Se adaugă cu `--dart-define=NUME=valoare`.
+
+## Poziția și busola
+
+- Poziția pleacă la fiecare mișcare de cel puțin 2 m, cel mult o dată pe secundă, și la circa 10 secunde când stai pe loc.
+- Fără o poziție cunoscută (GPS fără semnal și nicio atingere pe hartă) telefonul nu își trimite poziția. La prieten, radarul scrie „Se așteaptă locația prietenului”; pe hartă rămâne desenat la poziția celui care se uită, până sosește poziția reală.
+- Radarul folosește busola telefonului pentru direcția spre prieten. Ține telefonul orizontal; fără busolă scrie „Busola nu este disponibilă”.
+- Plăcile hărții București se desenează local cu `tool/render_map_tiles.py`, din date OpenStreetMap (© OpenStreetMap contributors, ODbL).
 
 ## De verificat pe telefoane
 

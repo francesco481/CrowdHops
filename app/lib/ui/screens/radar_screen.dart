@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../domain/geo.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
@@ -11,12 +13,14 @@ class RadarScreen extends StatefulWidget {
   final MeshSnapshot snapshot;
   final MeshService service;
   final String? initialFriendId;
+  final ValueChanged<String>? onFriendSelected;
 
   const RadarScreen({
     super.key,
     required this.snapshot,
     required this.service,
     this.initialFriendId,
+    this.onFriendSelected,
   });
 
   @override
@@ -30,7 +34,12 @@ class _RadarScreenState extends State<RadarScreen> {
     Color(0xFF00E5A3),
   ];
 
+  static const _headingChannel = EventChannel('crowdhops/heading');
+
   Timer? _flashTimer;
+  StreamSubscription<dynamic>? _headingSubscription;
+  double? _heading;
+  bool _headingUnavailable = false;
   String? _selectedFriendId;
   String _searchQuery = '';
   int _flashIdx = 0;
@@ -40,6 +49,29 @@ class _RadarScreenState extends State<RadarScreen> {
   void initState() {
     super.initState();
     _selectedFriendId = widget.initialFriendId;
+    final hasNativeHeading = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    _headingUnavailable = !hasNativeHeading;
+    if (hasNativeHeading) {
+      _headingSubscription = _headingChannel.receiveBroadcastStream().listen(
+        (reading) {
+          final heading = reading is num && reading.isFinite
+              ? reading.toDouble() % 360
+              : null;
+          if (mounted && heading != _heading) {
+            setState(() => _heading = heading);
+          }
+        },
+        onError: (Object _) {
+          if (!mounted) return;
+          setState(() {
+            _heading = null;
+            _headingUnavailable = true;
+          });
+        },
+      );
+    }
     _flashTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (!mounted) return;
       final ms = DateTime.now().millisecondsSinceEpoch;
@@ -61,6 +93,7 @@ class _RadarScreenState extends State<RadarScreen> {
 
   @override
   void dispose() {
+    _headingSubscription?.cancel();
     _flashTimer?.cancel();
     super.dispose();
   }
@@ -72,23 +105,15 @@ class _RadarScreenState extends State<RadarScreen> {
     final me = snapshot.me;
     final l10n = L10n(me.language);
     final friends = snapshot.friends;
-    final targets = <({
-      String id,
-      String name,
-      GeoDelta4 delta,
-      DateTime lastSeen,
-      bool isAlert,
-    })>[
-      for (final f in friends)
-        (
-          id: f.id,
-          name: f.name,
-          delta: f.delta,
-          lastSeen: f.lastSeenAt,
-          isAlert: f.isLostPhone,
-        ),
-    ];
-    if (targets.isEmpty) {
+    final isSimulation = service.usesSimulatedLocations;
+    DateTime? positionTime(FriendNode friend) =>
+        friend.positionUpdatedAt ?? (isSimulation ? friend.lastSeenAt : null);
+    int? distanceTo(FriendNode friend) =>
+        service.hasLocationFix && positionTime(friend) != null
+            ? distanceMeters(me.delta, friend.delta)
+            : null;
+
+    if (friends.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -137,21 +162,21 @@ class _RadarScreenState extends State<RadarScreen> {
 
     final q = _searchQuery.trim().toLowerCase();
     final filtered = q.isEmpty
-        ? targets
-        : targets.where((f) => f.name.toLowerCase().contains(q)).toList();
+        ? friends
+        : friends.where((f) => f.name.toLowerCase().contains(q)).toList();
 
-    final target = filtered.isEmpty
-        ? null
-        : filtered.firstWhere(
-            (f) => f.id == _selectedFriendId,
-            orElse: () => filtered.first,
-          );
+    final target = _selectedFriendId == null
+        ? filtered.firstOrNull
+        : friends.where((f) => f.id == _selectedFriendId).firstOrNull;
+    final dist = target == null ? null : distanceTo(target);
+    final waitingForLocation = !service.hasLocationFix
+        ? l10n.waitingForGps
+        : l10n.waitingForFriendLocation;
 
     final flashColor = _flashColors[_flashIdx];
     final now = DateTime.now();
 
     if (me.flashSyncActive && target != null) {
-      final dist = distanceMeters(me.delta, target.delta);
       return Container(
         color: _flashOn ? flashColor : CrowdHopsColors.bg,
         padding: const EdgeInsets.all(24),
@@ -168,9 +193,10 @@ class _RadarScreenState extends State<RadarScreen> {
             Column(
               children: [
                 Text(
-                  '$dist m',
+                  dist == null ? waitingForLocation : '$dist m',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 52,
+                    fontSize: dist == null ? 18 : 52,
                     fontWeight: FontWeight.w900,
                     color: _flashOn ? CrowdHopsColors.bg : flashColor,
                   ),
@@ -240,22 +266,26 @@ class _RadarScreenState extends State<RadarScreen> {
                     itemBuilder: (_, idx) {
                       final f = filtered[idx];
                       final active = f.id == target?.id;
+                      final meters = distanceTo(f);
                       return OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           backgroundColor:
                               active ? Colors.white : CrowdHopsColors.surface2,
                           foregroundColor: active ? Colors.black : Colors.white,
                         ),
-                        onPressed: () =>
-                            setState(() => _selectedFriendId = f.id),
+                        onPressed: () {
+                          setState(() => _selectedFriendId = f.id);
+                          widget.onFriendSelected?.call(f.id);
+                        },
                         child: Text(
-                          '${f.name} · ${distanceMeters(me.delta, f.delta)} m',
-                        ),
+                            meters == null ? f.name : '${f.name} · $meters m'),
                       );
                     },
                   ),
           ),
           const SizedBox(height: 10),
+          if (target == null && filtered.isNotEmpty)
+            Text(l10n.selectRadarFriend),
           if (target != null)
             Expanded(
               child: Card(
@@ -282,41 +312,66 @@ class _RadarScreenState extends State<RadarScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Builder(
-                        builder: (context) {
-                          final dist = distanceMeters(me.delta, target.delta);
-                          final absBearing =
-                              bearingDegrees(me.delta, target.delta);
-                          final relAngle = relativeAngleDeg(
-                              me.delta, target.delta, me.headingDeg);
-                          return SizedBox(
-                            width: 190,
-                            height: 190,
-                            child: CustomPaint(
-                              painter: _DialPainter(
-                                targetAngleRad: relAngle * math.pi / 180.0,
-                                arrowColor: target.isAlert
-                                    ? CrowdHopsColors.red
-                                    : CrowdHopsColors.instaRose,
-                              ),
-                              child: Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
+                      SizedBox(
+                        width: 190,
+                        height: 190,
+                        child: CustomPaint(
+                          painter: _DialPainter(
+                            targetAngleRad:
+                                dist != null && dist > 0 && _heading != null
+                                    ? relativeAngleDeg(
+                                            me.delta, target.delta, _heading!) *
+                                        math.pi /
+                                        180
+                                    : null,
+                            arrowColor: target.isLostPhone
+                                ? CrowdHopsColors.red
+                                : CrowdHopsColors.instaRose,
+                          ),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (dist == null)
                                     Text(
-                                      '$dist m',
+                                      waitingForLocation,
+                                      textAlign: TextAlign.center,
                                       style: const TextStyle(
-                                        fontSize: 40,
+                                        fontSize: 16,
                                         fontWeight: FontWeight.w900,
                                       ),
                                     ),
-                                    Text(
-                                      l10n.toward(
-                                        cardinalDirection(absBearing,
-                                            isEn: l10n.isEn),
-                                        formatAgeSeconds(target.lastSeen, now,
-                                            isEn: l10n.isEn),
+                                  if (dist != null)
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        '$dist m',
+                                        style: const TextStyle(
+                                          fontSize: 40,
+                                          fontWeight: FontWeight.w900,
+                                        ),
                                       ),
+                                    ),
+                                  if (dist != null)
+                                    Text(
+                                      dist == 0
+                                          ? l10n.sameLocation
+                                          : l10n.toward(
+                                              cardinalDirection(
+                                                bearingDegrees(
+                                                  me.delta,
+                                                  target.delta,
+                                                ),
+                                                isEn: l10n.isEn,
+                                              ),
+                                              formatAgeSeconds(
+                                                positionTime(target)!,
+                                                now,
+                                                isEn: l10n.isEn,
+                                              ),
+                                            ),
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(
                                         fontSize: 12,
@@ -324,42 +379,30 @@ class _RadarScreenState extends State<RadarScreen> {
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                ],
                               ),
                             ),
-                          );
-                        },
+                          ),
+                        ),
                       ),
+                      if (isSimulation || (dist != null && dist > 0)) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          isSimulation
+                              ? l10n.simulatedLocations
+                              : _headingUnavailable
+                                  ? l10n.compassUnavailable
+                                  : l10n.holdPhoneFlat,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: CrowdHopsColors.muted,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Column(
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  l10n.yourHeading(me.headingDeg.round()),
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      color: CrowdHopsColors.muted),
-                                ),
-                              ),
-                              Text(
-                                l10n.rotatePhone,
-                                style: const TextStyle(
-                                    fontSize: 12, color: CrowdHopsColors.muted),
-                              ),
-                            ],
-                          ),
-                          Slider(
-                            min: 0,
-                            max: 359,
-                            value: me.headingDeg,
-                            activeColor: CrowdHopsColors.instaRose,
-                            onChanged: service.setHeadingDeg,
-                          ),
                           Row(
                             children: [
                               Expanded(
@@ -410,7 +453,7 @@ class _RadarScreenState extends State<RadarScreen> {
 }
 
 class _DialPainter extends CustomPainter {
-  final double targetAngleRad;
+  final double? targetAngleRad;
   final Color arrowColor;
 
   _DialPainter({required this.targetAngleRad, required this.arrowColor});
@@ -434,9 +477,12 @@ class _DialPainter extends CustomPainter {
         ..strokeWidth = 1.2,
     );
 
+    final angle = targetAngleRad;
+    if (angle == null) return;
+
     canvas.save();
     canvas.translate(center.dx, center.dy);
-    canvas.rotate(targetAngleRad);
+    canvas.rotate(angle);
     final path = Path()
       ..moveTo(0, -radius + 10)
       ..lineTo(11, -radius + 32)

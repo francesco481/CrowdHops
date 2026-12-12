@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'backend/live_tuning.dart';
 import 'backend/local_mesh_service.dart';
@@ -33,6 +34,11 @@ class CrowdHopsRoot extends StatefulWidget {
   State<CrowdHopsRoot> createState() => _CrowdHopsRootState();
 }
 
+bool get _isPhone =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
 class _CrowdHopsRootState extends State<CrowdHopsRoot>
     with WidgetsBindingObserver {
   final _presence = DittoPresence();
@@ -48,10 +54,11 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ownsService = widget.service == null;
-    // With the Ditto settings in the build, packets and beacons travel
-    // through Ditto. Without them the service picks its own radio transport
-    // (phones) or the simulator (web, desktop). Never both: they would
-    // compete for Bluetooth.
+    // On a phone, packets and beacons travel through Ditto. A build without
+    // the Ditto settings says so in the top bar and sends nothing; it does not
+    // fall back to another transport, so two phones cannot end up on
+    // different ones by accident. `--dart-define=MESH_TRANSPORT=native` asks
+    // for the app's own radios instead. Web and desktop run the simulator.
     _service = widget.service ??
         LocalMeshService(
           keyVault: KeyVault(SecureSecretStore()),
@@ -59,7 +66,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
           // per-sender budget is sized for that (see live_tuning.dart).
           positionThrottle: livePositionThrottle(),
           router: liveRouter(),
-          transport: DittoPresence.isConfigured
+          transport: _isPhone && !useNativeTransport
               ? DittoMeshTransport(
                   changes: _presence,
                   currentStore: () => _presence.docStore,
@@ -321,6 +328,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                                   snapshot: snapshot,
                                   service: _service,
                                   initialFriendId: _radarFriendId,
+                                  onFriendSelected: (id) =>
+                                      setState(() => _radarFriendId = id),
                                 ),
                               2 => ChatScreen(
                                   snapshot: snapshot,

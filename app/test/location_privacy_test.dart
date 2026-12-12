@@ -322,6 +322,8 @@ void main() {
         clock: () => now,
       );
       await service.initialize();
+      // A position goes out only once the phone knows where it is.
+      service.setMyDelta(const GeoDelta4(dx: 0, dy: 0));
       await settle();
 
       int distinctPositions() => transport.sentPackets

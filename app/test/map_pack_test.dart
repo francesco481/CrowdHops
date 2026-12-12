@@ -31,7 +31,7 @@ void main() {
   test('GPS at the venue lands on the map, a few metres from the anchor', () {
     // 100 m north and 100 m east of the anchor.
     final delta = gnssToDelta(festivalAnchorLat + 100 / 110574.0,
-        festivalAnchorLng + 100 / (111320.0 * 0.7135));
+        festivalAnchorLng + 100 / (111320.0 * 0.7135))!;
     expect(delta.dy, closeTo(100, 1));
     expect(delta.dx, closeTo(100, 1));
     expect(OfflineMapPack.bounds.contains(deltaToLatLng(delta)), isTrue);
@@ -39,7 +39,7 @@ void main() {
 
   test('GPS and a tap on the map give the same position', () {
     const here = LatLng(44.4790, 26.0700);
-    final fromGps = gnssToDelta(here.latitude, here.longitude);
+    final fromGps = gnssToDelta(here.latitude, here.longitude)!;
     final fromTap = latLngToDelta(here);
     expect(fromGps.dx, fromTap.dx);
     expect(fromGps.dy, fromTap.dy);

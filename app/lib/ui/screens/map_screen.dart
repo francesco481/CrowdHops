@@ -96,9 +96,10 @@ class _MapScreenState extends State<MapScreen> {
               onPositionChanged: (pos, _) {
                 _currentZoom = pos.zoom;
               },
-              onTap: (_, latLng) {
-                widget.service.setMyDelta(latLngToDelta(latLng));
-              },
+              onTap: widget.service.usesSimulatedLocations || _tapToMove
+                  ? (_, latLng) =>
+                      widget.service.setMyDelta(latLngToDelta(latLng))
+                  : null,
             ),
             children: [
               TileLayer(
@@ -527,6 +528,11 @@ class _ZoomBtn extends StatelessWidget {
     );
   }
 }
+
+/// A tap on the map moves this phone's own position. Useful indoors, where
+/// GPS has no fix; the next real fix replaces it. Turn it off for a build
+/// that must show GPS positions only: `--dart-define=TAP_TO_MOVE=false`.
+const bool _tapToMove = bool.fromEnvironment('TAP_TO_MOVE', defaultValue: true);
 
 /// The crowd heatmap is off for now: it is drawn from demo zone data, not
 /// from phones. `--dart-define=SHOW_HEATMAP=true` brings it back.

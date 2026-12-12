@@ -42,6 +42,18 @@ class L10n {
       t('spre $dir · $age', 'toward $dir · $age');
   String yourHeading(int deg) => t('Direcția ta: $deg°', 'Your heading: $deg°');
   String get rotatePhone => t('Rotește telefonul', 'Rotate phone');
+  String get waitingForGps =>
+      t('Se așteaptă poziția GPS', 'Waiting for your GPS location');
+  String get waitingForFriendLocation =>
+      t('Se așteaptă locația prietenului', 'Waiting for your friend’s location');
+  String get sameLocation =>
+      t('Sunteți în același loc', 'You’re at the same location');
+  String get holdPhoneFlat =>
+      t('Ține telefonul orizontal', 'Hold your phone flat');
+  String get compassUnavailable =>
+      t('Busola nu este disponibilă', 'Compass unavailable');
+  String get simulatedLocations => t('Locații simulate', 'Simulated locations');
+  String get selectRadarFriend => t('Alege un prieten', 'Select a friend');
   String get findMeFlash => 'Find Me Flash';
   String get flashHint => t(
         'Ridică telefonul — clipește sincron cu grupul',

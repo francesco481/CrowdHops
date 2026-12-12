@@ -15,6 +15,9 @@ import 'local_push_bridge.dart';
 import 'mesh_service.dart';
 
 class MockMeshService extends MeshService {
+  @override
+  bool get usesSimulatedLocations => true;
+
   /// [keyVault] stores this device's identity and squad keys. Without one,
   /// keys live in memory only and change on every start (fine for tests).
   MockMeshService({

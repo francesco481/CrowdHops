@@ -1,6 +1,12 @@
 import 'position_share.dart';
 import 'routing/mesh_router.dart';
 
+/// True for a build that asked for the app's own radios (Multipeer / Nearby +
+/// BLE) instead of Ditto: `--dart-define=MESH_TRANSPORT=native`. Kept as a
+/// fallback; every phone in a mesh must use the same transport.
+const bool useNativeTransport =
+    String.fromEnvironment('MESH_TRANSPORT', defaultValue: 'ditto') == 'native';
+
 /// Settings for live positions on the map, used where the app is put
 /// together (`main.dart`). They belong together: a phone that sends its
 /// position every second sends `1 + friends` packets a second, and every

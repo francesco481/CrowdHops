@@ -22,6 +22,11 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             MeshTransportPlugin.EVENT_CHANNEL
         ).setStreamHandler(plugin)
+
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "crowdhops/heading"
+        ).setStreamHandler(plugin.headingStream)
     }
 
     override fun onRequestPermissionsResult(
@@ -31,5 +36,10 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         meshPlugin?.onRequestPermissionsResult(requestCode, grantResults)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        meshPlugin?.headingStream?.onCancel(null)
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }
