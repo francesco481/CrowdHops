@@ -1,6 +1,0 @@
-// Ditto 5.2.0 Android AARs require API 36 even though the Flutter plugin pins 34.
-pluginManager.withPlugin('com.android.library') {
-    project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
-        dsl.compileSdk = 36
-    }
-}

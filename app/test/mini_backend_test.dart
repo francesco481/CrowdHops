@@ -203,16 +203,6 @@ void main() {
       isNull,
     );
 
-    final qr = crypto.buildQrInviteUri(
-      squadId: 'BP26-NEON-7C4D',
-      squadRootKey: squadKey,
-      mySigningPubKey: pub,
-      myName: 'Andrei Popescu',
-    );
-    final parsed = crypto.parseQrInviteUri(qr);
-    expect(parsed, isNotNull);
-    expect(parsed!.peerName, 'Andrei Popescu');
-    expect(parsed.squadRootKey, squadKey);
   });
 
   test('MeshRouter enforces QoS order, dedup, anti-flood rate limit, and digest', () {
@@ -377,11 +367,6 @@ void main() {
       true,
     );
 
-    // 3. QR friend exchange
-    final qr = service.buildQrInviteUri();
-    expect(qr.startsWith('crowdhops://invite?'), true);
-    expect(await service.acceptQrInvite(qr), true);
-
     // 4. Private LostPhone toggle does not broadcast to Squad group chat
     final squadBefore = service.snapshot.messages
         .where((m) => m.conversationId == 'group:squad-bp42')
@@ -398,7 +383,7 @@ void main() {
     // 5. Changing first/last name disconnects all friends, leaves all groups, & rotates keys
     final oldUserId = service.snapshot.me.id;
     final oldSquadCode = service.snapshot.me.squadCode;
-    final oldQr = service.buildQrInviteUri();
+    final oldQr = await service.myContactCode();
     final extraGroupId = service.createGroup('Afterparty');
     expect(service.snapshot.messages.isNotEmpty, true);
     expect(service.snapshot.friends.isNotEmpty, true);
@@ -429,7 +414,7 @@ void main() {
     expect(service.snapshot.conversations.first.id, 'channel:official');
     expect(service.snapshot.me.id, isNot(oldUserId));
     expect(service.snapshot.me.squadCode, isNot(oldSquadCode));
-    expect(service.buildQrInviteUri(), isNot(oldQr));
+    expect(await service.myContactCode(), isNot(oldQr));
 
     // Old squad packets from previous friends can no longer be decrypted after key rotation.
     await transport.emitEncryptedSquadChat(

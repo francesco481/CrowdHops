@@ -47,8 +47,3 @@ kotlin {
 flutter {
     source = "../.."
 }
-
-dependencies {
-    // 100% free Google Nearby Connections API (no API key or billing required).
-    implementation("com.google.android.gms:play-services-nearby:19.3.0")
-}

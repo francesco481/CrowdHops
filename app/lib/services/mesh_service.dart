@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import '../domain/models.dart';
 
-/// Clean transport-agnostic boundary. UI depends only on this interface;
-/// swap MockMeshService with NativeBleMeshService without rewriting UI.
+/// What the interface knows about the mesh: one immutable [MeshSnapshot] to
+/// draw and a set of commands. The UI depends only on this class, never on
+/// the transport, the storage or the encryption behind it
+/// (`LocalMeshService`).
 abstract class MeshService extends ChangeNotifier {
   MeshSnapshot get snapshot;
 
@@ -10,7 +12,6 @@ abstract class MeshService extends ChangeNotifier {
   bool get hasLocationFix => usesSimulatedLocations;
 
   void sendMessage(String conversationId, String text);
-  void sendSquadMessage(String text);
   void sendQuickStatus(String conversationId, String status);
   void markConversationRead(String conversationId);
   String createGroup(String title);
@@ -35,6 +36,7 @@ abstract class MeshService extends ChangeNotifier {
   /// Joins a group from its scanned invite QR payload.
   /// Throws [FormatException] if the code is invalid.
   Future<GroupJoinResult> joinGroupFromCode(String code);
+
   /// [description]: a few words from the person in trouble, sent with the SOS.
   void triggerSos({String description = ''});
   void cancelSos();
@@ -47,9 +49,7 @@ abstract class MeshService extends ChangeNotifier {
   void markAllNotificationsRead();
   void simulateIncomingMessage();
   void proposeSmartMeeting(String conversationId, MeetingRecommendation rec);
-  void clearActiveMeeting();
   void completeOnboarding({required String firstName, required String lastName});
-  void removeFriend(String friendId);
   void leaveGroup(String conversationId);
   bool isGroupAdmin(String conversationId);
   void deleteGroup(String conversationId);
@@ -64,7 +64,5 @@ abstract class MeshService extends ChangeNotifier {
   void setHeadingDeg(double deg);
   void setMyDelta(GeoDelta4 delta);
   Future<void> flushLastKnownLocation();
-  void setNetworkMode(NetworkMode mode);
   void injectOfficialAlert(String text, {bool spoofed = false});
-  void stepSimulation();
 }

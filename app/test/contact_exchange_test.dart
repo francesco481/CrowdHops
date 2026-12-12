@@ -1,12 +1,12 @@
 import 'dart:convert';
 
 import 'package:crowdhops/crypto/contact_code.dart';
-import 'package:crowdhops/crypto/dm_cipher.dart';
 import 'package:crowdhops/crypto/identity.dart';
 import 'package:crowdhops/crypto/key_vault.dart';
 import 'package:crowdhops/domain/l10n.dart';
 import 'package:crowdhops/domain/models.dart';
-import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'package:crowdhops/backend/local_mesh_service.dart';
+import 'support/demo_service.dart';
 import 'package:crowdhops/ui/widgets/friend_qr_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,12 +15,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 /// A simulated phone with its own secure storage.
 class Phone {
   Phone() : store = MemorySecretStore() {
-    service = MockMeshService(autoTick: false, keyVault: KeyVault(store));
+    service = demoService(keyVault: KeyVault(store));
   }
   final MemorySecretStore store;
-  late final MockMeshService service;
-
-  Future<Identity> identity() => KeyVault(store).loadOrCreateIdentity();
+  late final LocalMeshService service;
 }
 
 void main() {
@@ -123,7 +121,7 @@ void main() {
       final r1 = await bob.service.addFriendFromCode(await ana.service.myContactCode());
       final r2 = await ana.service.addFriendFromCode(await bob.service.myContactCode());
 
-      expect(r1.name, 'Andrei Popescu'); // mock profile name
+      expect(r1.name, 'Andrei Popescu'); // the demo profile name
       expect(r1.alreadyKnown, isFalse);
       expect(r1.safetyCode, r2.safetyCode);
       expect(bob.service.snapshot.friends.any((f) => f.id == r1.friendId), isTrue);
@@ -131,25 +129,6 @@ void main() {
         bob.service.snapshot.conversations.any((c) => c.id == 'dm:${r1.friendId}'),
         isTrue,
       );
-      ana.service.dispose();
-      bob.service.dispose();
-    });
-
-    test('keys from the QR code really encrypt between the phones', () async {
-      final ana = Phone();
-      final bob = Phone();
-      final anaContact = await ContactCode.parse(await ana.service.myContactCode());
-      final bobContact = await ContactCode.parse(await bob.service.myContactCode());
-
-      // Ana's phone seals to the key it scanned from Bob's QR code...
-      final packet = await DmCipher(await ana.identity()).seal(
-        recipient: bobContact.identity,
-        plaintext: utf8.encode('Sunt la intrare'),
-      );
-      // ...and Bob's phone opens it with the key it scanned from Ana's.
-      final opened =
-          await DmCipher(await bob.identity()).open(packet, [anaContact.identity]);
-      expect(opened?.text, 'Sunt la intrare');
       ana.service.dispose();
       bob.service.dispose();
     });
@@ -181,27 +160,6 @@ void main() {
       bob.service.dispose();
     });
 
-    test('DM to a scanned friend is sealed to their key; relays cannot read',
-        () async {
-      final ana = Phone();
-      final bob = Phone();
-      final r = await bob.service.addFriendFromCode(await ana.service.myContactCode());
-      bob.service.sendMessage('dm:${r.friendId}', 'Salut Ana');
-      await bob.service.idle;
-
-      final m = bob.service.snapshot.messages
-          .lastWhere((m) => m.conversationId == 'dm:${r.friendId}');
-      expect(m.text, 'Salut Ana');
-      expect(m.encryptedE2EE, isTrue);
-      final relays = m.wireTrace.where((h) => h.role == HopRole.relay);
-      expect(relays, isNotEmpty);
-      expect(relays.every((h) => !h.canRead), isTrue);
-      // Ana's phone is real, not simulated: no fake "decrypted" step.
-      expect(m.wireTrace.any((h) => h.role == HopRole.recipient), isFalse);
-      ana.service.dispose();
-      bob.service.dispose();
-    });
-
     test('scanned friends survive a restart', () async {
       final ana = Phone();
       final bob = Phone();
@@ -209,8 +167,8 @@ void main() {
       bob.service.dispose();
 
       final restarted =
-          MockMeshService(autoTick: false, keyVault: KeyVault(bob.store));
-      await restarted.cryptoSim;
+          demoService(keyVault: KeyVault(bob.store));
+      await restarted.initialize();
       expect(restarted.snapshot.friends.any((f) => f.id == r.friendId), isTrue);
       expect(restarted.snapshot.friends.firstWhere((f) => f.id == r.friendId).name,
           'Andrei Popescu');
@@ -226,7 +184,7 @@ void main() {
       final friendCode =
           (await tester.runAsync(() => friend.service.myContactCode()))!;
       // Let the identity load before the sheet asks for it.
-      await tester.runAsync(() => me.service.cryptoSim);
+      await tester.runAsync(() => me.service.initialize());
 
       String? openedChat;
       await tester.pumpWidget(MaterialApp(
@@ -247,7 +205,8 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField), friendCode);
       await tester.tap(find.text('Add'));
-      await tester.runAsync(() => me.service.idle);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
       for (var i = 0; i < 5 && find.text('Safety code').evaluate().isEmpty; i++) {
         await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)));

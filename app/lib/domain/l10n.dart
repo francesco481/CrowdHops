@@ -16,11 +16,6 @@ class L10n {
   String get navSos => 'SOS';
 
   // Top bar
-  String statusSubtitle({required bool sosActive, required bool offline, required int peers}) {
-    if (sosActive) return t('SOS trimis', 'SOS sent');
-    if (offline) return t('Offline Mesh · $peers aproape', 'Offline Mesh · $peers nearby');
-    return 'Online';
-  }
 
   String get lastBreathBanner => t(
         'Baterie scăzută (≤15%) — ultimul tău loc rămâne vizibil grupului.',
@@ -40,8 +35,6 @@ class L10n {
   String get lookingFor => t('Îl cauți pe', 'Looking for');
   String toward(String dir, String age) =>
       t('spre $dir · $age', 'toward $dir · $age');
-  String yourHeading(int deg) => t('Direcția ta: $deg°', 'Your heading: $deg°');
-  String get rotatePhone => t('Rotește telefonul', 'Rotate phone');
   String get waitingForGps =>
       t('Se așteaptă poziția GPS', 'Waiting for your GPS location');
   String get waitingForFriendLocation =>
@@ -202,32 +195,11 @@ class L10n {
       );
 
   // Disconnect friends & leave groups before rename
-  String connectedFriendsTitle(int count) => t(
-        'Prieteni conectați ($count)',
-        'Connected friends ($count)',
-      );
-  String joinedGroupsTitle(int count) => t(
-        'Grupuri active ($count)',
-        'Active groups ($count)',
-      );
   String renameDisconnectNotice(int friends, int groups) => t(
         'Dacă îți schimbi numele, vei fi șters de peste tot (prieteni, grupuri și istoricul local).',
         'Changing your name will remove you from everywhere (all friends, groups, and local history).',
       );
-  String get disconnectFriendBtn => t('Deconectează', 'Disconnect');
   String get leaveGroupBtn => t('Ieși din grup', 'Leave group');
-  String disconnectAllBtn(int friends, int groups) => t(
-        'Deconectează prietenii ($friends) și ieși din grupuri ($groups)',
-        'Disconnect friends ($friends) & leave groups ($groups)',
-      );
-  String get disconnectAllConfirmTitle => t(
-        'Te deconectezi și ieși din grupuri?',
-        'Disconnect friends & leave groups?',
-      );
-  String disconnectAllConfirmBody(String summary) => t(
-        'Vei întrerupe prietenia și vei ieși din: $summary. Istoricul lor va fi șters local.',
-        'You will disconnect and leave: $summary. Local history for them will be wiped.',
-      );
   String get renameConfirmTitle => t(
         'Schimbi numele și prenumele?',
         'Change your first and last name?',
@@ -329,8 +301,6 @@ class L10n {
   String avgMaxStats(int avg, int max) =>
       t('Medie $avg m · Max $max m', 'Avg $avg m · Max $max m');
   String get proposeMeetingBtn => t('Propune aici', 'Suggest spot');
-  String get activeMeetingLabel => t('Întâlnire', 'Meetup');
-  String get navigateMeeting => t('Mergi spre loc', 'Navigate');
   String get clearMeeting => t('Anulează', 'Clear');
   String meetingProposedMsg(String zone, int avg) => t(
         '📍 Smart Meeting propus: $zone (medie $avg m)',

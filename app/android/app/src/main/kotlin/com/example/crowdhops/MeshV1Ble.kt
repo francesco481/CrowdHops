@@ -1,4 +1,4 @@
-// Copiat din mock-protocol/lab/flutter_app (MeshBle.kt); doar pachetul și numele clasei diferă.
+// Legăturile BLE ale protocolului mesh v1 (docs/protocol/mesh-v1.md §8).
 // Transport BLE nativ Android (android.bluetooth, API-uri publice). Simultan:
 //  • periferic: BluetoothLeAdvertiser + BluetoothGattServer (RX write/write-no-response, TX notify cu CCCD);
 //  • central: BluetoothLeScanner (filtru pe UUID) + connectGatt(TRANSPORT_LE), MTU 517, abonare la TX, scriere în RX.

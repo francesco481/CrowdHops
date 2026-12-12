@@ -7,13 +7,13 @@ import '../protocol/wire_codec.dart';
 
 /// The festival organizer's Ed25519 PUBLIC key, pinned in the app: official
 /// alerts must verify against it. The private seed is NOT in this repository
-/// (docs/CONTRACT.md: only the organizer holds it); regenerate the pair with
+/// (only the organizer holds it); regenerate the pair with
 /// `dart run tool/organizer_keygen.dart` and update this constant.
 const String kOrganizerPublicKeyHex =
     'd2e5c3c35f68479e2f9c2a18737c13e062ca35576a48ec7cd8803db34df02c53';
 
 /// Cryptographic identity, QR key exchange, Squad AEAD (AES-256-GCM + HKDF),
-/// and Ed25519 signature verification matching `spec/PROTOCOL.md`.
+/// and Ed25519 signature verification matching `docs/protocol/app-packets.md`.
 class MeshCrypto {
   final Ed25519 _ed25519 = Ed25519();
   final AesGcm _aesGcm = AesGcm.with256bits();
@@ -71,20 +71,6 @@ class MeshCrypto {
       secretKey: SecretKey(squadRootKey),
     );
     return Uint8List.fromList(mac.bytes.sublist(0, 6));
-  }
-
-  Future<bool> verifySquadTag({
-    required Uint8List squadRootKey,
-    required Uint8List ephemeralNodeId,
-    required Uint8List candidateTag,
-  }) async {
-    if (candidateTag.length != 6) return false;
-    final expected = await computeSquadTag(squadRootKey, ephemeralNodeId);
-    var diff = 0;
-    for (var i = 0; i < 6; i++) {
-      diff |= expected[i] ^ candidateTag[i];
-    }
-    return diff == 0;
   }
 
   /// `squadEncKey = HKDF-SHA256(ikm: squadRootKey, info: "crowdhops-squad-v1")` (32B).
@@ -167,49 +153,6 @@ class MeshCrypto {
       );
     } catch (_) {
       return false;
-    }
-  }
-
-  /// Builds an offline QR invite URI carrying the Squad symmetric key and sender public key.
-  String buildQrInviteUri({
-    required String squadId,
-    required Uint8List squadRootKey,
-    required Uint8List mySigningPubKey,
-    required String myName,
-  }) {
-    final params = <String, String>{
-      'sq': squadId,
-      'k': base64UrlEncode(squadRootKey),
-      'pk': base64UrlEncode(mySigningPubKey),
-      'n': myName,
-    };
-    return Uri(scheme: 'crowdhops', host: 'invite', queryParameters: params).toString();
-  }
-
-  ({
-    String squadId,
-    Uint8List squadRootKey,
-    Uint8List peerSigningPubKey,
-    String peerName,
-  })? parseQrInviteUri(String uriString) {
-    final uri = Uri.tryParse(uriString.trim());
-    if (uri == null || uri.scheme != 'crowdhops' || uri.host != 'invite') {
-      return null;
-    }
-    final sq = uri.queryParameters['sq'];
-    final k = uri.queryParameters['k'];
-    final pk = uri.queryParameters['pk'];
-    final n = uri.queryParameters['n'];
-    if (sq == null || k == null || pk == null || n == null) return null;
-    try {
-      return (
-        squadId: sq,
-        squadRootKey: Uint8List.fromList(base64Url.decode(k)),
-        peerSigningPubKey: Uint8List.fromList(base64Url.decode(pk)),
-        peerName: n,
-      );
-    } catch (_) {
-      return null;
     }
   }
 }

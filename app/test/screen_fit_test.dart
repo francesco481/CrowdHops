@@ -1,7 +1,7 @@
 // The interface on phones of different sizes: nothing overflows, the layout
 // is always done at the design width, and the bottom bar works.
 import 'package:crowdhops/main.dart';
-import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'support/demo_service.dart';
 import 'package:crowdhops/ui/widgets/screen_fit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +33,7 @@ void main() {
   for (final phone in phones.entries) {
     testWidgets('every tab fits on a ${phone.key} screen', (tester) async {
       usePhone(tester, phone.value);
-      final service = MockMeshService(autoTick: false);
+      final service = demoService();
       addTearDown(service.dispose);
       await tester.pumpWidget(CrowdHopsRoot(service: service));
       await tester.pump(const Duration(milliseconds: 300));
@@ -56,7 +56,7 @@ void main() {
   testWidgets('the QR button is in the middle of the bottom bar and opens the code',
       (tester) async {
     usePhone(tester, const Size(390, 844));
-    final service = MockMeshService(autoTick: false);
+    final service = demoService();
     addTearDown(service.dispose);
     await tester.pumpWidget(CrowdHopsRoot(service: service));
     await tester.pump(const Duration(milliseconds: 300));

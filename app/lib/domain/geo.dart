@@ -59,7 +59,7 @@ GeoDelta4 clampGeoDelta4(num dx, num dy) {
   );
 }
 
-/// Hysteresis relay selection matching spec/PROTOCOL.md:
+/// Hysteresis relay selection matching docs/protocol/app-packets.md:
 /// ON >=45% or charging, OFF <=30%, Last Breath <=15%.
 RelayRole computeRelayRole(
   int batteryPct,

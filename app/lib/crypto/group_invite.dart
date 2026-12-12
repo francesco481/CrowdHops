@@ -27,7 +27,7 @@ class GroupInvite {
   });
 }
 
-/// The group join QR code from docs/CONTRACT.md:
+/// The group join QR code (docs/protocol/app-packets.md §6.2):
 /// `crowdhops://join?v=1&name=<group>&k=<root key, base64url, no padding>`,
 /// plus optional `&id=<conversation id>`, `&by=<inviter 8-hex keyId>`, and
 /// `&adm=<admin 8-hex keyId>` (codes without them still parse).

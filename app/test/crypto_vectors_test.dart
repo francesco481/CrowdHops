@@ -1,7 +1,6 @@
-// Shared cryptographic test vectors (docs/CONTRACT.md: "Exemple comune de
-// test"). Every CrowdHops implementation (this app, the Node simulation in
-// sim/, a future native client) must reproduce docs/vectors/crypto.json
-// byte for byte.
+// Shared cryptographic test vectors. Every CrowdHops implementation (this
+// app, a future native client) must reproduce test/vectors/crypto.json byte
+// for byte.
 //
 // Regenerate after an intentional format change:
 //   CROWDHOPS_WRITE_VECTORS=1 flutter test test/crypto_vectors_test.dart
@@ -21,7 +20,7 @@ import 'package:crowdhops/crypto/squad_cipher.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const vectorsPath = '../docs/vectors/crypto.json';
+const vectorsPath = 'test/vectors/crypto.json';
 
 /// `count` bytes start, start+1, ... (mod 256): fixed, readable inputs.
 Uint8List seq(int start, [int count = 32]) =>
@@ -165,7 +164,7 @@ Future<Map<String, dynamic>> computeVectors() async {
 
   return {
     'description': 'CrowdHops shared crypto test vectors. Byte strings are '
-        'lowercase hex. Formats: spec/PROTOCOL.md. Regenerate: '
+        'lowercase hex. Formats: docs/protocol/app-packets.md. Regenerate: '
         'CROWDHOPS_WRITE_VECTORS=1 flutter test test/crypto_vectors_test.dart',
     'version': 1,
     'identities': {
@@ -240,7 +239,7 @@ Future<Map<String, dynamic>> computeVectors() async {
 }
 
 void main() {
-  test('the app reproduces docs/vectors/crypto.json byte for byte', () async {
+  test('the app reproduces test/vectors/crypto.json byte for byte', () async {
     final computed = await computeVectors();
     final file = File(vectorsPath);
 

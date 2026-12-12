@@ -1,19 +1,6 @@
 import 'position_share.dart';
 import 'routing/mesh_router.dart';
 
-/// Which transport carries the app's packets on a phone. Set at build time
-/// with `--dart-define=MESH_TRANSPORT=...`; every phone in a mesh must use the
-/// same one.
-/// - `meshv1` (default on this branch): the team's own protocol over native
-///   BLE (mock-protocol/PROTOCOL-V1.md).
-/// - `ditto`: the Ditto SDK; needs the Ditto settings in the build.
-/// - `native`: the app's first radio transport (BLE GATT + Multipeer/Nearby).
-const String meshTransportMode =
-    String.fromEnvironment('MESH_TRANSPORT', defaultValue: 'meshv1');
-const bool useDittoTransport = meshTransportMode == 'ditto';
-const bool useNativeTransport = meshTransportMode == 'native';
-const bool useMeshV1Transport = !useDittoTransport && !useNativeTransport;
-
 /// Settings for live positions on the map, used where the app is put
 /// together (`main.dart`). They belong together: a phone that sends its
 /// position every second sends `1 + friends` packets a second, and every

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import '../domain/models.dart';
 import 'bytes.dart';
 
-/// Binary `MeshPacket` from spec/PROTOCOL.md §4 (big-endian, max 180 bytes).
+/// Binary `MeshPacket` from docs/protocol/app-packets.md §4 (big-endian, max 180 bytes).
 ///
 /// | 0 version | 1 type<<4 \| priority | 2 ttl | 3 hopCount | 4..12 msgId |
 /// | 12..16 senderKeyId | 16..20 timestampSec | 20..24 geoHint | 24 payloadLen |

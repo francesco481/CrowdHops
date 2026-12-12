@@ -1,7 +1,5 @@
 // BLE links for the mesh v1 protocol core, over the native MeshBle modules
-// (ios/Runner/AppDelegate.swift, android MeshV1Ble.kt). Taken from
-// mock-protocol/lab/flutter_app/lib/ble_transport.dart, without its telemetry
-// log. Flow control: a new batch goes out only after the native side reports
+// (ios/Runner/AppDelegate.swift, android MeshV1Ble.kt). Flow control: a new batch goes out only after the native side reports
 // the previous one drained. Double connections (A central→B and B central→A)
 // are reduced to one after HELLO: the link started by the smaller eph stays.
 import 'dart:async';

@@ -2,10 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-test -f ../../demoapp-chat/.env || { echo "Lipsește .env din demoapp-chat"; exit 1; }
-team=$(awk '/DEVELOPMENT_TEAM = / {sub(/;/,"",$3); print $3; exit}' ../../demoapp-chat/iOS/DittoChat.xcodeproj/project.pbxproj)
+# Installs the app on up to five connected iPhones (three signed by the first
+# Apple team, two by an optional second one).
+#   TEAM_ID=ABCDE12345 ./install-iphones.sh
+#   TEAM_ID=ABCDE12345 SECOND_TEAM_ID=FGHIJ67890 ./install-iphones.sh
+team="${TEAM_ID:-}"
 first="$team"
-[[ "$first" =~ ^[A-Z0-9]{10}$ ]] || exit 1
+[[ "$first" =~ ^[A-Z0-9]{10}$ ]] || { echo "Setează TEAM_ID la ID-ul echipei Apple (10 caractere)."; exit 1; }
 second="${SECOND_TEAM_ID:-}"
 known=$(python3 - "$first" <<'PROFILES'
 import pathlib, plistlib, re, sys, datetime
@@ -19,14 +22,14 @@ for path in root.glob("*.mobileprovision"):
             print(device.upper().replace("-", ""))
 PROFILES
 )
-[[ -n "$known" ]] || { echo "Nu găsesc profilul activ DittoChat."; exit 1; }
+[[ -n "$known" ]] || { echo "Nu găsesc un profil de semnare activ pentru echipa $first."; exit 1; }
 n1=0
 n2=0
 if ! command -v flutter >/dev/null; then brew install --cask flutter; fi
 if ! command -v pod >/dev/null; then brew install cocoapods; fi
 flutter precache --ios
 flutter pub get
-flutter build ios --release --no-codesign --dart-define-from-file=../../demoapp-chat/.env
+flutter build ios --release --no-codesign
 install_one() {
   local id="$1"
   local out="$PWD/build/ios/iphoneos"

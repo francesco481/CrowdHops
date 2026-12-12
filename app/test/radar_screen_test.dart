@@ -1,15 +1,27 @@
 import 'dart:math' as math;
 
 import 'package:crowdhops/domain/models.dart';
-import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'package:crowdhops/backend/crypto/mesh_crypto.dart';
+import 'package:crowdhops/backend/local_mesh_service.dart';
+import 'package:crowdhops/backend/transport/loopback_sim_transport.dart';
+import 'package:crowdhops/backend/storage/local_store.dart';
 import 'package:crowdhops/ui/screens/radar_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class RadarTestService extends MockMeshService {
-  RadarTestService() : super(autoTick: false);
+class RadarTestService extends LocalMeshService {
+  RadarTestService()
+      : super(
+          transport: LoopbackSimTransport(
+            crypto: MeshCrypto(),
+            squadRootKey: kDefaultSquadRootKey,
+            autoTick: false,
+          ),
+          storeFactory: () async => InMemoryMeshStore(),
+          autoTick: false,
+        );
 
   @override
   bool get usesSimulatedLocations => false;

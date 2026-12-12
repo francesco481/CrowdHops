@@ -3,8 +3,7 @@
 //   dart run tool/organizer_keygen.dart
 //
 // Put the PUBLIC key in kOrganizerPublicKeyHex (lib/backend/crypto/mesh_crypto.dart).
-// Keep the PRIVATE seed outside git (docs/CONTRACT.md: only the organizer
-// holds it). Anyone with the seed can sign "verified" official alerts.
+// Keep the PRIVATE seed outside git: only the organizer holds it. Anyone with the seed can sign "verified" official alerts.
 // ignore_for_file: avoid_print
 import 'dart:math';
 

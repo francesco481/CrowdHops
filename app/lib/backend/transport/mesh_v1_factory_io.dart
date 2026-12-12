@@ -7,7 +7,7 @@ import 'package:mesh_core/mesh_core.dart' as core;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import 'ditto_mesh_transport.dart' show NativeGnssSource;
+import 'gnss_source.dart';
 import 'mesh_transport.dart';
 import 'mesh_v1_ble.dart';
 import 'mesh_v1_transport.dart';
@@ -58,7 +58,7 @@ Future<core.MeshNode> _openNode(core.Hooks hooks) async {
     backend: core.FileBackend('${dir.path}/mesh.log'),
     localKey: localKey,
     nowFn: () => DateTime.now().millisecondsSinceEpoch / 1000,
-    // `sync`: every phone carries every packet, as on the Ditto transport.
+    // `sync`: every phone carries every packet.
     // The limit of new events per neighbour is raised from 240 a minute: a
     // neighbour relays every phone's position, about one a second each.
     opts: core.MeshOptions(mode: 'sync', maxNewPerMinPerPeer: 3000),

@@ -16,8 +16,6 @@ enum PacketType {
 
 enum RelayRole { relay, leaf, lastBreath }
 
-enum NetworkMode { meshOffline, onlineFailover }
-
 enum ZoneKind { stage, bar, medical, gate, lostFound }
 
 enum ConversationKind { dm, group, channel }
@@ -223,32 +221,6 @@ class GroupJoinResult {
   });
 }
 
-enum HopRole { sender, relay, recipient }
-
-/// What one node on the path saw of a message: the bytes on air, and whether
-/// it could decrypt them. Filled by the crypto simulation, shown in chat.
-class HopObservation {
-  final String node;
-  final HopRole role;
-  final bool canRead;
-  final int ttl;
-  final int hopCount;
-
-  /// Short hex preview of the encrypted payload as this node received it.
-  final String wirePreview;
-  final int bytesOnAir;
-
-  const HopObservation({
-    required this.node,
-    required this.role,
-    required this.canRead,
-    required this.ttl,
-    required this.hopCount,
-    required this.wirePreview,
-    required this.bytesOnAir,
-  });
-}
-
 class MeshMessage {
   final String msgId;
   final String conversationId;
@@ -263,7 +235,6 @@ class MeshMessage {
   final bool verifiedEd25519;
   final bool encryptedE2EE;
   final List<String> hopTrace;
-  final List<HopObservation> wireTrace;
 
   const MeshMessage({
     required this.msgId,
@@ -279,7 +250,6 @@ class MeshMessage {
     required this.verifiedEd25519,
     required this.encryptedE2EE,
     required this.hopTrace,
-    this.wireTrace = const [],
   });
 }
 
@@ -319,7 +289,6 @@ class MeshTelemetry {
   final int batteryPct;
   final bool isCharging;
   final RelayRole relayRole;
-  final NetworkMode networkMode;
   final int activeBlePeers;
   final int seenCacheSize;
   final int packetsForwarded;
@@ -334,7 +303,6 @@ class MeshTelemetry {
     required this.batteryPct,
     required this.isCharging,
     required this.relayRole,
-    required this.networkMode,
     required this.activeBlePeers,
     required this.seenCacheSize,
     required this.packetsForwarded,
@@ -350,7 +318,6 @@ class MeshTelemetry {
     int? batteryPct,
     bool? isCharging,
     RelayRole? relayRole,
-    NetworkMode? networkMode,
     int? activeBlePeers,
     int? seenCacheSize,
     int? packetsForwarded,
@@ -365,7 +332,6 @@ class MeshTelemetry {
       batteryPct: batteryPct ?? this.batteryPct,
       isCharging: isCharging ?? this.isCharging,
       relayRole: relayRole ?? this.relayRole,
-      networkMode: networkMode ?? this.networkMode,
       activeBlePeers: activeBlePeers ?? this.activeBlePeers,
       seenCacheSize: seenCacheSize ?? this.seenCacheSize,
       packetsForwarded: packetsForwarded ?? this.packetsForwarded,

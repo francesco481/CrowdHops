@@ -1,0 +1,86 @@
+{
+  "description": "CrowdHops shared crypto test vectors. Byte strings are lowercase hex. Formats: docs/protocol/app-packets.md. Regenerate: CROWDHOPS_WRITE_VECTORS=1 flutter test test/crypto_vectors_test.dart",
+  "version": 1,
+  "identities": {
+    "alice": {
+      "dhSeed": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+      "signSeed": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+      "x25519PublicKey": "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c",
+      "ed25519PublicKey": "e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0",
+      "keyId": "c945cbf2"
+    },
+    "bob": {
+      "dhSeed": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+      "signSeed": "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+      "x25519PublicKey": "64b101b1d0be5a8704bd078f9895001fc03e8e9f9522f188dd128d9846d48466",
+      "ed25519PublicKey": "882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd",
+      "keyId": "b4cb4b93"
+    }
+  },
+  "friendQrCode": {
+    "identity": "alice",
+    "name": "Ana Pop",
+    "code": "crowdhops://friend?v=1&n=Ana+Pop&x=B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9_AsrhtHHw&s=5_FioQvsVZr-oZXk3OhLaVaNXSywlj60RsBoXisX8vA"
+  },
+  "safetyCode": {
+    "a": "alice",
+    "b": "bob",
+    "code": "1516 8682"
+  },
+  "groupInvite": {
+    "name": "Plaja",
+    "conversationId": "group:a1b2c3",
+    "rootKey": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "groupTag": "3ae540967ada1c2c2d6e4df0a960156b",
+    "squadEncKey": "ca48710d4a724306226a38834bd70d55cb0047088164772853065eb2b1ea3d84",
+    "code": "crowdhops://join?v=1&name=Plaja&k=wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t8&id=group%3Aa1b2c3"
+  },
+  "directMessage": {
+    "from": "alice",
+    "to": "bob",
+    "ephemeralSeed": "8182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0",
+    "msgId": "a0a1a2a3a4a5a6a7",
+    "timestampSec": 1797066000,
+    "ttl": 8,
+    "text": "Ne vedem la Main Stage",
+    "recipientTag": "fe5191a0",
+    "packet": "01620800a0a1a2a3a4a5a6a70411f6cc6b1d0d10800080004afe5191a0883186b800b41d5cf0429695da9b3cc4f328ebcd184a6e482fa578c103f06c77ea8fab22062c2816f3288d452bf716b33c507640a15eb0005ee547b09adb9e41ac11fe87c62e"
+  },
+  "squadChat": {
+    "rootKey": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "nonce": "e0e1e2e3e4e5e6e7e8e9eaeb",
+    "senderKeyId": "c945cbf2",
+    "msgId": "b0b1b2b3b4b5b6b7",
+    "timestampSec": 1797066000,
+    "conversationId": "group:a1b2c3",
+    "text": "Am ajuns la poarta B",
+    "plaintext": "0c67726f75703a61316232633300416d20616a756e73206c6120706f617274612042",
+    "aad": "0122b0b1b2b3b4b5b6b7c945cbf26b1d0d1080008000",
+    "packet": "01220600b0b1b2b3b4b5b6b7c945cbf26b1d0d10800080003ee0e1e2e3e4e5e6e7e8e9eaebe371468c2065fa8e7e4eb7a687ed4259122a9e6b533127459588408e75a84bf93c2ca4fed79cee554b9a34d983d8d6af2861"
+  },
+  "position": {
+    "rootKey": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "nonce": "f0f1f2f3f4f5f6f7f8f9fafb",
+    "senderKeyId": "c945cbf2",
+    "msgId": "b8b9babbbcbdbebf",
+    "timestampSec": 1797066000,
+    "dx": 120,
+    "dy": -45,
+    "batteryPct": 64,
+    "needsHelp": false,
+    "plaintext": "00030078ffd34000",
+    "packet": "01320600b8b9babbbcbdbebfc945cbf26b1d0d108000800024f0f1f2f3f4f5f6f7f8f9fafbed9d2f242d0478cb3efdc11c2a63f32351bdc15ff669c17e"
+  },
+  "sos": {
+    "signer": "alice (Ed25519 seed = signSeed)",
+    "msgId": "d0d1d2d3d4d5d6d7",
+    "timestampSec": 1797066000,
+    "geoHint": {
+      "dx": -175,
+      "dy": 55
+    },
+    "medicalCard": "Ana Pop|A+|Penicilina|Astm",
+    "payload": "e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0416e6120506f707c412b7c50656e6963696c696e617c4173746d",
+    "packet": "01000c00d0d1d2d3d4d5d6d7c945cbf26b1d0d10ff5100373ae7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0416e6120506f707c412b7c50656e6963696c696e617c4173746dc82d8f75243a916ec6293483c0cea5877ffe23193c4da40a7a9faf861f5f2c0a4e5537741492b2540379c0329b7a42776a150188a0fb2a6428740aba93a4fa02"
+  }
+}

@@ -1,5 +1,5 @@
 // The app's packets and beacons carried by the team's own offline mesh
-// protocol (mock-protocol/PROTOCOL-V1.md, Dart core `mesh_core`), over the
+// protocol (docs/protocol/mesh-v1.md, Dart core `mesh_core`), over the
 // native BLE links in mesh_v1_ble.dart.
 //
 // This file is never imported on the web: `mesh_core` uses dart:io. Go through
@@ -12,7 +12,7 @@ import 'package:mesh_core/mesh_core.dart' as core;
 
 import '../../domain/models.dart';
 import '../protocol/wire_codec.dart';
-import 'ditto_mesh_transport.dart' show GnssSource;
+import 'gnss_source.dart';
 import 'mesh_transport.dart';
 
 /// The radio links under the protocol core. The BLE implementation is
@@ -31,8 +31,7 @@ abstract class MeshV1Links {
 
 /// Every phone with the app is in this group, so every phone carries every
 /// packet. Its key is public on purpose: the group is only the envelope. What
-/// is inside is already encrypted or signed by the app (spec/PROTOCOL.md §4),
-/// exactly as on the Ditto transport.
+/// is inside is already encrypted or signed by the app (docs/protocol/app-packets.md §4).
 core.Group meshV1CarrierGroup() => core.Group(
       gid: core.sha256([core.L('crowdhops carrier group v1')]).sublist(0, 16),
       admin: Uint8List(32),

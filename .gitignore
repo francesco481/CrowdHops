@@ -26,9 +26,6 @@ node_modules/
 dist/
 coverage/
 
-# Bazele de date locale Ditto create de simulare
-sim/data/
-
 # Sistem
 .DS_Store
 Thumbs.db

@@ -438,11 +438,6 @@ class _ChatScreenState extends State<ChatScreen> {
                                   ),
                                 Text(m.text,
                                     style: const TextStyle(fontSize: 14)),
-                                if (m.wireTrace.isNotEmpty)
-                                  _WireTrace(
-                                    trace: m.wireTrace,
-                                    isEn: l10n.isEn,
-                                  ),
                               ],
                             ),
                           ),
@@ -870,98 +865,6 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Collapsible "what each phone saw" view under an encrypted message.
-class _WireTrace extends StatefulWidget {
-  final List<HopObservation> trace;
-  final bool isEn;
-
-  const _WireTrace({required this.trace, required this.isEn});
-
-  @override
-  State<_WireTrace> createState() => _WireTraceState();
-}
-
-class _WireTraceState extends State<_WireTrace> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final isEn = widget.isEn;
-    final relays = widget.trace.where((h) => h.role == HopRole.relay).length;
-    final summary = isEn
-        ? 'E2EE · $relays ${relays == 1 ? 'relay' : 'relays'}'
-        : 'E2EE · $relays ${relays == 1 ? 'releu' : 'relee'}';
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.lock, size: 11, color: Colors.white70),
-                const SizedBox(width: 4),
-                Text(
-                  summary,
-                  style: const TextStyle(fontSize: 10.5, color: Colors.white70),
-                ),
-                Icon(
-                  _expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 14,
-                  color: Colors.white70,
-                ),
-              ],
-            ),
-          ),
-          if (_expanded)
-            for (final hop in widget.trace) _hopRow(hop, isEn),
-        ],
-      ),
-    );
-  }
-
-  Widget _hopRow(HopObservation hop, bool isEn) {
-    final status = switch (hop.role) {
-      HopRole.sender => isEn ? 'encrypted' : 'a criptat',
-      HopRole.recipient => isEn ? 'decrypted ✓' : 'a decriptat ✓',
-      HopRole.relay => hop.canRead
-          ? (isEn ? 'READ IT ⚠' : 'A CITIT ⚠')
-          : (isEn ? 'forwarded, cannot read' : 'a transmis, nu poate citi'),
-    };
-    final color = hop.role == HopRole.relay
-        ? (hop.canRead ? CrowdHopsColors.red : Colors.white60)
-        : CrowdHopsColors.mint;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 5),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${hop.node} · $status',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-          Text(
-            'ttl ${hop.ttl} · hop ${hop.hopCount} · ${hop.bytesOnAir} B · ${hop.wirePreview}',
-            style: const TextStyle(
-              fontSize: 10,
-              fontFamily: 'monospace',
-              color: Colors.white60,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

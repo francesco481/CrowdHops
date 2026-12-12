@@ -10,7 +10,7 @@ import 'mesh_packet.dart';
 
 /// A group's shared key, from the join QR code. Every member can decrypt.
 class SquadKey {
-  /// `HMAC-SHA256(rootKey, "group")[0..<16]` in hex (CONTRACT.md `groupTag`).
+  /// `HMAC-SHA256(rootKey, "group")[0..<16]` in hex (the `groupTag`).
   /// Local lookup only; never put on air.
   final String groupTag;
   final SecretKey encKey;
@@ -56,7 +56,7 @@ class OpenedSquadMessage {
   String get text => utf8.decode(plaintext, allowMalformed: true);
 }
 
-/// Squad AEAD from spec/PROTOCOL.md §4:
+/// Squad AEAD from docs/protocol/app-packets.md §4:
 /// payload = `nonce (12) || ciphertext || gcmTag (16)`, AAD = immutable header.
 class SquadCipher {
   static const int nonceLength = 12;

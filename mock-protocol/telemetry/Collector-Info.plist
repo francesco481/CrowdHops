@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.mesh.telemetry.collector</string>
-<key>CFBundleName</key><string>Mesh Telemetry Collector</string>
-<key>NSBluetoothAlwaysUsageDescription</key><string>Collect an explicitly authorized offline mesh telemetry export.</string>
-</dict></plist>

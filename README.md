@@ -1,130 +1,128 @@
-# CrowdHops
+<div align="center">
 
-# Festival mesh SOS app: technical summary
+# 🎪 CrowdHops
 
-Dec 11, 2026
+### Îți găsești gașca la festival chiar și fără semnal
 
-## Technologies
+Telefoanele din mulțime își trec din aproape în aproape pozițiile și mesajele, criptate.<br/>
+Fără internet. Fără cont. Fără server.
 
-The core stack is Core Bluetooth for the mesh, MapLibre for the offline map, Noise/MLS-style encryption, and a small MQTT/HTTPS backend for the organizer dashboard. Figures and links come from memory and were not re-opened; verify before presenting.
+![Flutter](https://img.shields.io/badge/Flutter-Android%20%7C%20iOS-02569B?logo=flutter&logoColor=white)
+![Offline](https://img.shields.io/badge/internet-nu%20este%20necesar-2ea44f)
+![Bluetooth LE](https://img.shields.io/badge/re%C8%9Bea-Bluetooth%20LE%20mesh-0082FC?logo=bluetooth&logoColor=white)
+![Criptare](https://img.shields.io/badge/criptare-cap%20la%20cap-8A2BE2)
+![Teste](https://img.shields.io/badge/teste-133%20trecute-brightgreen)
 
-| Layer | Choice | Link |
-| --- | --- | --- |
-| Phone-to-phone radio | Core Bluetooth (BLE, L2CAP). The only dependable background option on iOS. | [docs](https://developer.apple.com/documentation/corebluetooth) |
-| Fast burst transfer | Multipeer Connectivity (BLE + peer Wi-Fi, Apple-only, about 8 peers, foreground-oriented) | [docs](https://developer.apple.com/documentation/multipeerconnectivity) |
-| New in iOS 26 | Wi-Fi Aware (check supported devices and OS versions) | [docs](https://developer.apple.com/documentation/wifiaware) |
-| Close-range finding | Nearby Interaction (UWB) | [docs](https://developer.apple.com/documentation/nearbyinteraction) |
-| Offline map | MapLibre Native with PMTiles/MBTiles from OpenStreetMap (MapKit has no real offline mode) | [MapLibre](https://maplibre.org/maplibre-native/), [PMTiles](https://docs.protomaps.com/pmtiles/), [Planetiler](https://github.com/onthegomap/planetiler) |
-| Crypto | CryptoKit or libsodium; Noise Protocol for hops and pairing; MLS or a sender key for the group key | [CryptoKit](https://developer.apple.com/documentation/cryptokit), [Noise](https://noiseprotocol.org), [MLS RFC 9420](https://www.rfc-editor.org/rfc/rfc9420), [OpenMLS](https://github.com/openmls/openmls) |
-| Wire format | Protobuf or CBOR, packets under about 180 bytes to fit one BLE write |  |
-| Gateway uplink | HTTPS or MQTT, APNs push for announcements | [MQTT](https://mqtt.org) |
-| Backend and dashboard | Supabase (Postgres/PostGIS, realtime) and a Next.js dashboard with MapLibre | [Supabase](https://supabase.com) |
-| Reference code | Bitchat (Swift BLE mesh with Noise) | [GitHub](https://github.com/permissionlesstech/bitchat) |
-| Related projects | Meshtastic (LoRa), Briar, Berty | [Meshtastic](https://meshtastic.org), [Briar](https://briarproject.org), [Berty](https://berty.tech) |
+[▶ Demo video](https://youtu.be/oVRboQXp_mk) · [📖 Documentație](docs/README.md) · [📱 Ghidul utilizatorului](docs/user-guide.md)
 
-Biggest technical risk: iOS limits BLE in the background (throttled advertising, required scan filters, state restoration). Test it in the first hour; see [Apple's background BLE guide](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html).
+</div>
 
-## Licences and legal
+---
 
-You need an Apple Developer account and several Info.plist permissions; BLE and Wi-Fi need no radio licence. Location data brings GDPR duties.
+## 🤔 Problema
 
-| Item | Notes | Link |
-| --- | --- | --- |
-| Apple Developer Program | About $99/year. Needed for TestFlight and long-lived device builds. | [link](https://developer.apple.com/programs/) |
-| Info.plist permissions | Bluetooth, Location, Local Network, background modes (bluetooth-central, bluetooth-peripheral, location) |  |
-| Critical Alerts entitlement | Lets an SOS override silent mode. Apple must approve the request. | [request](https://developer.apple.com/contact/request/notifications-critical-alerts-entitlement/) |
-| App Review | Safety apps and always-on location get scrutiny. Add a "not a replacement for 112" disclaimer. | [guidelines](https://developer.apple.com/app-store/review/guidelines/) |
-| Encryption export | Declare ITSAppUsesNonExemptEncryption; standard crypto usually qualifies for an exemption | [link](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) |
-| GDPR | Location is personal data: consent, short retention, a data-processing agreement with organizers | [gdpr.eu](https://gdpr.eu) |
-| Map data | OSM is ODbL (attribution required); MapLibre is BSD-3 | [OSM](https://www.openstreetmap.org/copyright) |
-| Open-source code | Check each licence before copying. Meshtastic is GPL (viral). Bitchat is, I believe, public domain; verify. |  |
-| Radio spectrum | BLE and Wi-Fi are unlicensed ISM bands. LoRa is licence-free with duty-cycle limits (about 1% in EU868). |  |
-| Offline Protocol SDK | Commercial. Ask about pricing, per-user fees and what you may modify. | [link](https://www.offlineprotocol.com/technology/mesh-networking) |
+La un festival cu zeci de mii de oameni, rețeaua mobilă cedează exact când ai nevoie de ea. Mesajul „unde ești?” ajunge după o oră, iar pe prietenul rătăcit îl cauți pe jos.
 
-## Protocols and speeds
+## 💡 Ideea
 
-BLE is the right main transport: payloads are about 130 bytes, so even 10 KB/s is plenty, and latency, battery and reliability matter more than throughput. Speeds are rough real-world figures; a dense crowd will be worse.
+Dacă antenele nu mai fac față, **mulțimea devine rețeaua**. Fiecare telefon cu CrowdHops duce mai departe, prin Bluetooth, pachetele celorlalți. Străinii dintre tine și prietenul tău îți transportă poziția, dar nu o pot citi.
 
-| Protocol | Raw speed | Realistic on iPhone | Range | Fit |
-| --- | --- | --- | --- | --- |
-| BLE 4.2 / 5 (1M PHY) | 1 Mbps | About 10–100 KB/s (L2CAP best) | 10–30 m in a crowd | Main transport |
-| BLE 5 Coded PHY | 125–500 kbps | Not controllable by iOS apps | Up to about 4× further | Not usable |
-| Multipeer Connectivity | Wi-Fi class | 1–10+ MB/s in good conditions, about 8 peers, weak in background | 30–60 m | Map or tile bursts |
-| Wi-Fi Aware | 100+ Mbps | New API; verify | 50–100 m | Experimental |
-| Bluetooth SIG Mesh | 1 Mbps (BLE) | Not exposed on iOS | n/a | Not usable |
-| LoRa | 0.3–50 kbps | Needs external hardware (for example ESP32) | 1–10 km | Stretch goal |
+```mermaid
+flowchart LR
+    A["📱 Tu"] -- "Bluetooth" --> S1["📱 un străin"]
+    S1 -- "Bluetooth" --> S2["📱 alt străin"]
+    S2 -- "Bluetooth" --> B["📱 Ana"]
+    B -. "poziția Anei, criptată" .-> A
+    style S1 stroke-dasharray: 5 5
+    style S2 stroke-dasharray: 5 5
+```
 
-**Routing ideas to cite or implement**
+Cu cât sunt mai mulți oameni, cu atât rețeaua este mai deasă. Este o rețea care funcționează mai bine tocmai când celelalte cad.
 
-- Baselines: flooding, Epidemic, Spray-and-Wait.
-- Delay-tolerant: [PRoPHET RFC 6693](https://www.rfc-editor.org/rfc/rfc6693), [Bundle Protocol v7 RFC 9171](https://www.rfc-editor.org/rfc/rfc9171).
-- Classic ad-hoc: [AODV RFC 3561](https://www.rfc-editor.org/rfc/rfc3561), [OLSR RFC 3626](https://www.rfc-editor.org/rfc/rfc3626).
-- Geographic (your core idea): GPSR, greedy forwarding toward last-known coordinates.
-- Cluster leader election: Bully algorithm, lowest-ID or highest-battery rule, WCA.
+## ✨ Ce poți face
 
-## Offline Protocol SDK
+| | Funcție | Cum arată |
+|---|---|---|
+| 🤝 | **Prieteni printr-un cod QR** | O scanare, față în față. Fără cont, fără număr de telefon. |
+| 🗺️ | **Hartă fără internet** | Îți vezi prietenii pe hartă, cu vârsta fiecărei poziții. |
+| 🧭 | **Radar** | O săgeată îți arată încotro să mergi și câți metri mai ai. |
+| 💬 | **Chat criptat** | Mesaje private și de grup. Dacă nu e nimeni în jur, mesajul așteaptă și pleacă singur. |
+| 🆘 | **SOS** | O apăsare lungă trimite poziția ta și fișa medicală tuturor telefoanelor din jur. |
+| 👻 | **Mod invizibil** | Oprești trimiterea poziției oricând. |
 
-Treat the [Offline Protocol mesh SDK](https://www.offlineprotocol.com/technology/mesh-networking) as an option, not a given: its page was not read for this summary. Answer these in the first 2 hours.
+## 🔒 Confidențialitate
 
-1. Does it work in the iOS background, and how well?
-2. Can you plug in your own routing (geographic, cluster leader), or is it fixed?
-3. Is there end-to-end encryption, and who holds the keys?
-4. What are the price and licence terms?
-5. Can you hook in your own gateway and uplink logic?
-6. Does it support Android as well as iOS?
+- Pozițiile și mesajele sunt **criptate cap la cap**. Telefoanele care le transportă văd doar octeți.
+- Poziția ta o văd **doar prietenii adăugați prin QR** și grupul tău.
+- **Nu există server** și nici cont. Datele tale stau pe telefonul tău.
+- Singura excepție, aleasă de tine: un SOS pleacă în clar, ca oricine să te poată găsi.
 
-Recommendation: put your own `Transport` interface in front of it. You can then swap between the SDK, raw Core Bluetooth and an in-memory simulator, which protects you if the SDK does not fit.
+## ⚙️ Cum funcționează
 
-## Simulation
+```mermaid
+flowchart TB
+    UI["Interfața<br/>Hartă · Radar · Chat · SOS"]
+    BE["Backendul de pe telefon<br/>criptare · rutare · stocare"]
+    MESH["Protocolul mesh v1<br/>stochează · cară · predă"]
+    BLE["Bluetooth LE"]
+    UI --> BE --> MESH --> BLE
+```
 
-The iOS Simulator has no Bluetooth, so simulate the routing logic in software and confirm radio behaviour on real phones.
+Am scris de la zero atât aplicația, cât și protocolul care duce datele între telefoane. Protocolul păstrează fiecare pachet până când întâlnește un telefon care nu îl are, trimite doar ce lipsește și înlocuiește pozițiile vechi cu cele noi, ca rețeaua să nu se aglomereze.
 
-| Layer | Tool | Purpose |
-| --- | --- | --- |
-| Logic simulation (best value) | Your Swift routing code on an in-memory `Transport` with simulated range, packet loss and mobility; 100–1000 nodes in unit tests | Proves routing, cluster election, delivery rate |
-| Research simulators | [The ONE](https://akeranen.github.io/the-one/) (delay-tolerant networks), [ns-3](https://www.nsnam.org), [OMNeT++](https://omnetpp.org), Python with [SimPy](https://simpy.readthedocs.io) or [Mesa](https://mesa.readthedocs.io) | Charts for the pitch |
-| Crowd mobility | Random waypoint or Lévy walk with stage and gate attractors; [SUMO](https://eclipse.dev/sumo) for pedestrians | Realistic movement |
-| Real devices | 4–8 iPhones via TestFlight; Xcode GPX files for fake GPS | The only true BLE test |
-| Debug tools | nRF Connect or LightBlue; Apple PacketLogger (Additional Tools for Xcode, [downloads](https://developer.apple.com/download/all/)) | See what is on the air |
-| Bad network | Network Link Conditioner (Xcode tools) | Slow or no data |
+Detalii în [Arhitectură](docs/architecture.md) și [Protocolul mesh v1](docs/protocol/mesh-v1.md).
 
-Metrics to report: delivery ratio, latency by hop count, overhead (transmissions per message) against flooding, and battery drain per hour.
+## 🚀 Pornire rapidă
 
-## 20-hour plan
+**În browser, fără telefon** (rulează peste un simulator):
 
-The plan builds the simulator first, then real BLE, then encryption, map, SOS and the pitch. If time runs short, cut Wi-Fi Aware, LoRa, UWB and MLS (use a pre-shared group key). Do not cut the simulator, the encryption or the real-phone test.
+```bash
+cd app
+flutter pub get
+flutter run -d chrome
+```
 
-| Hours | Goal | Deliverable |
-| --- | --- | --- |
-| 0–2 | Evaluate the Offline Protocol SDK; run a Core Bluetooth background test on 2 phones; decide build or buy | Go/no-go note |
-| 2–4 | Define the packet format (group ID, type, TTL, geo-hint, sequence number); write the `Transport` protocol and in-memory simulator | Project skeleton |
-| 4–8 | Routing: flooding baseline, then geo-directed forwarding with cluster leaders; run simulations | Comparison graphs |
-| 8–11 | BLE transport on real phones: advertise, scan, L2CAP link; test with 3–4 phones | Message crosses 2+ hops |
-| 11–13 | Crypto: group key, encrypted location and messages, signed SOS | Relays cannot read content |
-| 13–15 | Offline map with MapLibre and PMTiles of one festival area; friends' last-known positions with age | Map screen |
-| 15–17 | SOS button, gateway mode, MQTT/HTTPS backend, minimal organizer dashboard with announcements | End-to-end SOS demo |
-| 17–19 | Field test, crowd-density test, battery measurement, bug fixing | Real metrics |
-| 19–20 | Pitch: architecture diagram, simulation graphs, demo video, privacy and legal slide | Final deck |
+**Pe telefon:**
 
-## Risks and extras
+```bash
+cd app
+./run-device.sh          # arată telefoanele conectate
+./run-device.sh <ID>     # compilează și pornește aplicația
+```
 
-The main risks are iOS background limits and battery drain; the main differentiators are geographic routing, cluster leaders, organizer integration and encrypted location.
+**Android, gata compilat:** [CrowdHops.apk](https://github.com/francesco481/CrowdHops/releases/latest/download/CrowdHops.apk)
 
-**Risks to address in the pitch**
+Nu există chei sau fișiere de configurat. Pașii compleți sunt în [Ghidul de dezvoltare](docs/development.md).
 
-- iOS background BLE limits.
-- Battery drain: adaptive scan duty cycles, location updates every 30–60 s.
-- Radio congestion in a dense crowd.
-- Spoofed or false SOS: signatures and rate limits.
-- Metadata leaks to relays: rotate BLE identifiers.
-- Bridgefy was publicly broken on security; search the paper "Mesh Messaging in Large-scale Protests: Breaking Bridgefy" and cite it as a lesson.
+## 📂 Ce este în repository
 
-**Product extras**
+| Folder | Conținut |
+|---|---|
+| [`app/`](app) | Aplicația Flutter pentru Android și iOS |
+| [`packages/mesh_core/`](packages/mesh_core) | Nucleul protocolului nostru mesh |
+| [`tools/protocol-lab/`](tools/protocol-lab) | Implementarea de referință, simulatorul și vectorii de compatibilitate |
+| [`landing/`](landing) | Pagina de prezentare |
+| [`presentation/`](presentation) | Sursa prezentării; PDF-ul este [`CrowdHops-Prezentare.pdf`](CrowdHops-Prezentare.pdf) |
+| [`docs/`](docs/README.md) | Documentația |
 
-- Pre-download the map by QR code or Wi-Fi at the gate.
-- Ghost mode to stop sharing location.
-- Organizer crowd-density heatmap from anonymized data only.
-- Group "meet here" pins and low-battery alerts.
-- SOS countdown to prevent accidental triggers.
+## 📖 Documentație
 
-**Competitors to compare against:** Bitchat, Bridgefy, Meshtastic, Find My.
+| | |
+|---|---|
+| 📱 [Ghidul utilizatorului](docs/user-guide.md) | Cum folosești aplicația, pas cu pas |
+| 🏗️ [Arhitectura](docs/architecture.md) | Din ce este făcută și cum circulă datele |
+| 📦 [Pachetele aplicației](docs/protocol/app-packets.md) | Formatele binare și criptarea |
+| 📡 [Protocolul mesh v1](docs/protocol/mesh-v1.md) | Transportul din telefon în telefon |
+| 🔐 [Securitate](docs/security.md) | Cine ce vede și care sunt limitele |
+| 🛠️ [Ghid de dezvoltare](docs/development.md) | Rulare, teste, structura codului |
+
+## ✅ Stare
+
+| Verificare | Rezultat |
+|---|---|
+| Testele aplicației | 133 trecute |
+| Testele nucleului de protocol | 23 trecute |
+| Implementarea de referință | 31 de teste, 93 de verificări în scenariul cu șase telefoane |
+| Compatibilitate între implementări | Plicurile produse în Dart, Java și Swift sunt deschise de implementarea de referință (Node) |
+
+Ce nu este încă făcut este scris deschis în [limitările cunoscute](docs/architecture.md#10-limitări-cunoscute).

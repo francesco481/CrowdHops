@@ -2801,7 +2801,7 @@ let bt=0;const heroRO=new ResizeObserver(()=>{const b=camp.getBoundingClientRect
 document.fonts?.ready.then(()=>{if(W)build()});
 if(!calm){const loop=t=>{if(W&&visible.has('camp'))frame(t);requestAnimationFrame(loop)};requestAnimationFrame(loop)}
 
-/* ===== Grup: cod QR real, în formatul din docs/CONTRACT.md ===== */
+/* ===== Grup: cod QR real, în formatul din docs/protocol/app-packets.md ===== */
 const cam=$('cam'),PRI=['Ana','Mihai','Ioana'];let joined=0,gk='',busy=false,cx=0,cy=0,grab=null;
 const newKey=()=>{const u=crypto.getRandomValues(new Uint8Array(32));gk=btoa(String.fromCharCode(...u)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
 function drawQR(){

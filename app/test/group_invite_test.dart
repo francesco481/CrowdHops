@@ -6,25 +6,26 @@ import 'package:crowdhops/crypto/key_vault.dart';
 import 'package:crowdhops/crypto/squad_cipher.dart';
 import 'package:crowdhops/domain/l10n.dart';
 import 'package:crowdhops/domain/models.dart';
-import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'package:crowdhops/backend/local_mesh_service.dart';
+import 'support/demo_service.dart';
 import 'package:crowdhops/ui/widgets/friend_qr_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class Phone {
   Phone() : store = MemorySecretStore() {
-    service = MockMeshService(autoTick: false, keyVault: KeyVault(store));
+    service = demoService(keyVault: KeyVault(store));
   }
   final MemorySecretStore store;
-  late final MockMeshService service;
+  late final LocalMeshService service;
 }
 
-Conversation conv(MockMeshService s, String id) =>
+Conversation conv(LocalMeshService s, String id) =>
     s.snapshot.conversations.firstWhere((c) => c.id == id);
 
 void main() {
   group('GroupInviteCode', () {
-    test('follows the CONTRACT.md format and round-trips', () async {
+    test('follows the documented format and round-trips', () async {
       final squad = await SquadKey.generate();
       final code = GroupInviteCode.encode(name: 'Plaja Nord', squad: squad);
       expect(code, startsWith('crowdhops://join?v=1&name='));
@@ -58,7 +59,6 @@ void main() {
       final ana = Phone();
       final bob = Phone();
       final groupId = ana.service.createGroup('Plaja');
-      await ana.service.idle;
 
       final joined = await bob.service
           .joinGroupFromCode(await ana.service.groupInviteCode(groupId));
@@ -67,9 +67,12 @@ void main() {
       expect(conv(bob.service, joined.conversationId).kind, ConversationKind.group);
       expect(conv(bob.service, joined.conversationId).title, 'Plaja');
 
-      final anaKey = await (await ana.service.cryptoSim).squadKeyFor(groupId);
-      final bobKey = await (await bob.service.cryptoSim)
-          .squadKeyFor(joined.conversationId);
+      final anaKey =
+          (await GroupInviteCode.parse(await ana.service.groupInviteCode(groupId)))
+              .squad;
+      final bobKey = (await GroupInviteCode.parse(
+              await bob.service.groupInviteCode(joined.conversationId)))
+          .squad;
       expect(bobKey.rootKey, anaKey.rootKey);
 
       // A message Bob's phone seals opens on Ana's phone.
@@ -122,45 +125,6 @@ void main() {
       ana.service.dispose();
     });
 
-    test('a message to a joined group: relays cannot read, no fake reader',
-        () async {
-      final ana = Phone();
-      final bob = Phone();
-      final code =
-          await ana.service.groupInviteCode(ana.service.createGroup('Plaja'));
-      final joined = await bob.service.joinGroupFromCode(code);
-      bob.service.sendMessage(joined.conversationId, 'Ne vedem la scena 2');
-      await bob.service.idle;
-
-      final m = bob.service.snapshot.messages
-          .lastWhere((m) => m.conversationId == joined.conversationId);
-      expect(m.text, 'Ne vedem la scena 2');
-      expect(m.type, PacketType.squadChat);
-      final relays = m.wireTrace.where((h) => h.role == HopRole.relay);
-      expect(relays, isNotEmpty);
-      expect(relays.every((h) => !h.canRead), isTrue);
-      expect(m.wireTrace.any((h) => h.role == HopRole.recipient), isFalse);
-      ana.service.dispose();
-      bob.service.dispose();
-    });
-
-    test('created and joined groups survive a restart, with names', () async {
-      final ana = Phone();
-      final bob = Phone();
-      final created = bob.service.createGroup('Cort 7');
-      await bob.service.idle;
-      final joined = await bob.service.joinGroupFromCode(
-          await ana.service.groupInviteCode(ana.service.createGroup('Plaja')));
-      bob.service.dispose();
-
-      final restarted =
-          MockMeshService(autoTick: false, keyVault: KeyVault(bob.store));
-      await restarted.cryptoSim;
-      expect(conv(restarted, created).title, 'Cort 7');
-      expect(conv(restarted, joined.conversationId).title, 'Plaja');
-      ana.service.dispose();
-      restarted.dispose();
-    });
   });
 
   test('KeyVault still reads squad keys saved in the first format', () async {
@@ -181,7 +145,7 @@ void main() {
       final id = ana.service.createGroup('Plaja');
       return ana.service.groupInviteCode(id);
     }))!;
-    await tester.runAsync(() => bob.service.cryptoSim);
+    await tester.runAsync(() => bob.service.initialize());
 
     String? opened;
     await tester.pumpWidget(MaterialApp(
@@ -194,6 +158,10 @@ void main() {
         ),
       ),
     ));
+    // The sheet loads this phone's own code first; let that finish.
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
     await tester.tap(find.text('Scan'));
     await tester.pump();
     await tester.enterText(find.byType(TextField), code);

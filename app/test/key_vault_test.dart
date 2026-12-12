@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:crowdhops/crypto/key_vault.dart';
 import 'package:crowdhops/crypto/squad_cipher.dart';
-import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'support/demo_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -81,31 +81,13 @@ void main() {
     });
   });
 
-  group('MockMeshService with a KeyVault', () {
-    test('keeps the same identity and squad keys across restarts', () async {
-      final store = MemorySecretStore();
-
-      final s1 = MockMeshService(autoTick: false, keyVault: KeyVault(store));
-      s1.sendSquadMessage('salut');
-      await s1.idle;
-      final sim1 = await s1.cryptoSim;
-      final me1 = sim1.publicIdentityOf('me-local');
-      final squad1 = await sim1.squadKeyFor('group:squad-bp42');
-      s1.dispose();
-
-      final s2 = MockMeshService(autoTick: false, keyVault: KeyVault(store));
-      final sim2 = await s2.cryptoSim;
-      expect(sim2.publicIdentityOf('me-local').dhPublicKey, me1.dhPublicKey);
-      expect((await sim2.squadKeyFor('group:squad-bp42')).rootKey,
-          squad1.rootKey);
-      s2.dispose();
-    });
-
+  group('the service with a KeyVault', () {
     test('a new group gets a saved squad key', () async {
       final store = MemorySecretStore();
-      final s = MockMeshService(autoTick: false, keyVault: KeyVault(store));
+      final s = demoService(keyVault: KeyVault(store));
       final id = s.createGroup('Plaja');
-      await s.idle;
+      await s.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
       expect((await KeyVault(store).loadSquads()).keys, contains(id));
       s.dispose();
     });

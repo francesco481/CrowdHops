@@ -5,7 +5,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   /// BLE links of the mesh v1 protocol (channels mesh/ble). Idle until the
-  /// Dart side starts it, which only the meshv1 transport does.
+  /// Dart side starts it.
   let meshV1Ble = MeshV1Ble()
 
   override func application(
@@ -26,7 +26,7 @@ import UIKit
   }
 }
 
-// Copiat din mock-protocol/lab/flutter_app (AppDelegate.swift); doar numele clasei diferă.
+// Legăturile BLE ale protocolului mesh v1 (docs/protocol/mesh-v1.md §8).
 // Transport BLE nativ iOS (CoreBluetooth, API-uri publice). Fiecare telefon este simultan:
 //  • periferic: advertising cu UUID-ul de serviciu mesh, caracteristici RX (write / write-without-response) și TX (notify);
 //  • central: scanare după același UUID, conectare, abonare la TX, scriere în RX.

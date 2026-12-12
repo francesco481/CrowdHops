@@ -104,7 +104,7 @@ class PeerRouteHint {
   });
 }
 
-/// Smart Mesh Routing & Anti-Storm Engine implementing `spec/PROTOCOL.md` Section 5:
+/// Smart Mesh Routing & Anti-Storm Engine implementing `docs/protocol/app-packets.md` §5:
 /// - Strict P0 -> P1 -> P2 -> P3 outbound QoS scheduler
 /// - Bounded 4,096-entry LRU deduplication
 /// - Per-sender token-bucket rate limiter (bypassed for verified organizer alerts)
@@ -154,8 +154,6 @@ class MeshRouter {
       lane.clear();
     }
   }
-
-  List<String> exportSeenIds() => _seenIds.toList(growable: false);
 
   bool hasSeen(String msgIdHex) => _seenIds.contains(msgIdHex);
 

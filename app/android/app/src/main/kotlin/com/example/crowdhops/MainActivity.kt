@@ -30,19 +30,10 @@ class MainActivity : FlutterActivity() {
         ).setStreamHandler(plugin.headingStream)
 
         // BLE links of the mesh v1 protocol (channels mesh/ble). Idle until
-        // the Dart side starts it, which only the meshv1 transport does.
+        // the Dart side starts it.
         meshV1Ble = MeshV1Ble(applicationContext).also {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        meshPlugin?.onRequestPermissionsResult(requestCode, grantResults)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

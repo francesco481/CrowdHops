@@ -55,14 +55,6 @@
 	<string>CrowdHops transmite beacon-ul criptat al echipei prin BLE fără internet.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>CrowdHops folosește GPS-ul telefonului (fără internet) pentru radar și urgențe SOS.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>CrowdHops conectează telefoanele din apropiere prin Multipeer fără internet.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_http-alt._tcp.</string>
-		<string>_crowdhops._tcp</string>
-		<string>_crowdhops._udp</string>
-	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

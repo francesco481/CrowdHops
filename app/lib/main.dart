@@ -3,12 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'backend/live_tuning.dart';
 import 'backend/local_mesh_service.dart';
-import 'backend/transport/ditto_mesh_transport.dart';
 import 'backend/transport/mesh_v1_factory.dart';
 import 'crypto/key_vault.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
-import 'services/ditto_presence.dart';
 import 'services/mesh_service.dart';
 import 'ui/screens/chat_screen.dart';
 import 'ui/screens/map_screen.dart';
@@ -43,7 +41,6 @@ bool get _isPhone =>
 
 class _CrowdHopsRootState extends State<CrowdHopsRoot>
     with WidgetsBindingObserver {
-  final _presence = DittoPresence();
   late final MeshService _service;
   late final bool _ownsService;
   int _tabIndex = 0;
@@ -56,9 +53,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ownsService = widget.service == null;
-    // On a phone the transport is chosen at build time (MESH_TRANSPORT, see
-    // live_tuning.dart) and never changes by itself, so two phones cannot end
-    // up on different ones by accident. Web and desktop run the simulator.
+    // A phone talks to other phones through the team's own mesh protocol.
+    // Web and desktop have no such radio and run the built-in simulator.
     _service = widget.service ??
         LocalMeshService(
           keyVault: KeyVault(SecureSecretStore()),
@@ -66,20 +62,9 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
           // per-sender budget is sized for that (see live_tuning.dart).
           positionThrottle: livePositionThrottle(),
           router: liveRouter(),
-          transport: !_isPhone || useNativeTransport
-              ? null
-              : useDittoTransport
-                  ? DittoMeshTransport(
-                      changes: _presence,
-                      currentStore: () => _presence.docStore,
-                      currentPeers: () => _presence.value.peers,
-                      gnss: NativeGnssSource(),
-                    )
-                  : createMeshV1Transport(),
+          transport: _isPhone ? createMeshV1Transport() : null,
           requireOnboarding: true,
         );
-    // Ditto opens its own Bluetooth; it must not run next to another transport.
-    if (_ownsService && useDittoTransport) _presence.start();
   }
 
   @override
@@ -94,7 +79,6 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _presence.dispose();
     if (_ownsService) {
       _service.dispose();
     }

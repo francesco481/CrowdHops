@@ -15,18 +15,7 @@ const int kEd25519SignatureBytes = 64;
 const int kMaxSignedPayloadBytes = 191; // 25 + 191 + 64 = 280
 const int kMaxUnsignedPayloadBytes = 155; // 25 + 155 = 180
 
-/// Canonical BLE GATT UUIDs matching `spec/PROTOCOL.md`.
-class CrowdHopsBleUuids {
-  static const String primaryService = '7C4D0001-5A2E-4B8F-9E10-C40B1D000001';
-  static const String packetIngressRx = '7C4D0002-5A2E-4B8F-9E10-C40B1D000001';
-  static const String packetEgressTx = '7C4D0003-5A2E-4B8F-9E10-C40B1D000001';
-  static const String beaconDigestRead = '7C4D0004-5A2E-4B8F-9E10-C40B1D000001';
-}
-
-/// Zero-NTP GNSS clock phase calculation for Find-Me-Flash.
-bool isFindMeFlashOn(int gnssTimestampMs) => ((gnssTimestampMs ~/ 400) % 2) == 0;
-
-/// 18-byte Plane 1 BeaconFrame (Big-Endian) matching `spec/PROTOCOL.md` Section 3.
+/// 18-byte Plane 1 BeaconFrame (Big-Endian) matching `docs/protocol/app-packets.md` §3.
 class BeaconFrame {
   final int version;
   final bool isSos;
@@ -130,7 +119,7 @@ class BeaconFrame {
   }
 }
 
-/// Plane 2 `MeshPacket` (max 180 bytes, Big-Endian) matching `spec/PROTOCOL.md` Section 4.
+/// Plane 2 `MeshPacket` (max 180 bytes, Big-Endian) matching `docs/protocol/app-packets.md` §4.
 class WireMeshPacket {
   final int version;
   final PacketType type;
@@ -183,8 +172,22 @@ class WireMeshPacket {
       type == PacketType.groupLeave ||
       type == PacketType.groupDelete;
 
-  static bool usesSquadAead(PacketType type) =>
-      type == PacketType.squadChat || type == PacketType.squadLocation;
+  /// The same header around another payload. A packet is built in two
+  /// steps: the header first, because the encryption authenticates it
+  /// ([aeadAad]), then the header again around the ciphertext.
+  WireMeshPacket withPayload(Uint8List payload) => WireMeshPacket(
+        version: version,
+        type: type,
+        priority: priority,
+        ttl: ttl,
+        hopCount: hopCount,
+        msgIdBytes: msgIdBytes,
+        senderKeyId: senderKeyId,
+        timestampSec: timestampSec,
+        geoHint: geoHint,
+        payload: payload,
+        signature: signature,
+      );
 
   String get msgIdHex => WireCodec.bytesToHex(msgIdBytes);
   String get senderKeyIdHex => WireCodec.bytesToHex(senderKeyId);

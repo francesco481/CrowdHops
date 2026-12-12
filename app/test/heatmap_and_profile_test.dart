@@ -7,7 +7,7 @@ import 'package:crowdhops/backend/storage/local_store.dart';
 import 'package:crowdhops/backend/transport/mesh_transport.dart';
 import 'package:crowdhops/crypto/key_vault.dart';
 import 'package:crowdhops/domain/models.dart';
-import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'support/demo_service.dart';
 import 'package:crowdhops/ui/screens/map_screen.dart';
 import 'package:crowdhops/ui/theme/crowdhops_theme.dart';
 import 'package:crowdhops/ui/widgets/profile_sheet.dart';
@@ -185,7 +185,7 @@ void main() {
 
   testWidgets('ProfileSheet shows clean muted rename notice without red border box',
       (tester) async {
-    final service = MockMeshService(autoTick: false);
+    final service = demoService();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

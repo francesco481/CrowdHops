@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/domain/models.dart';
-import 'package:crowdhops/services/mock_mesh_service.dart';
+import 'support/demo_service.dart';
 import 'package:crowdhops/ui/screens/sos_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,7 +71,7 @@ void main() {
   });
 
   testWidgets('the SOS screen has a description field of limited length', (tester) async {
-    final service = MockMeshService(autoTick: false);
+    final service = demoService();
     addTearDown(service.dispose);
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
