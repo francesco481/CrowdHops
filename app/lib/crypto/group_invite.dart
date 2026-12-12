@@ -9,16 +9,23 @@ class GroupInvite {
   /// group's messages under the same conversation. Null in codes without it.
   final String? conversationId;
 
+  /// Optional 8-char hex keyId of the member who generated this invite, so
+  /// the joiner immediately knows the inviter is in the group before any chat
+  /// message is exchanged.
+  final String? inviterKeyIdHex;
+
   const GroupInvite({
     required this.name,
     required this.squad,
     this.conversationId,
+    this.inviterKeyIdHex,
   });
 }
 
 /// The group join QR code from docs/CONTRACT.md:
 /// `crowdhops://join?v=1&name=<group>&k=<root key, base64url, no padding>`,
-/// plus an optional `&id=<conversation id>` (codes without it still parse).
+/// plus optional `&id=<conversation id>` and `&by=<inviter 8-hex keyId>`
+/// (codes without them still parse).
 ///
 /// Unlike the friend code, this one CONTAINS THE GROUP SECRET: whoever scans
 /// or photographs it can read every message of the group. Show it only to
@@ -30,9 +37,13 @@ class GroupInviteCode {
     required String name,
     required SquadKey squad,
     String? conversationId,
+    String? inviterKeyIdHex,
   }) {
     final id = conversationId != null && isValidConversationId(conversationId)
         ? conversationId
+        : null;
+    final by = inviterKeyIdHex != null && isValidKeyIdHex(inviterKeyIdHex)
+        ? inviterKeyIdHex.toLowerCase()
         : null;
     return Uri(
       scheme: 'crowdhops',
@@ -42,6 +53,7 @@ class GroupInviteCode {
         'name': cleanDisplayName(name, fallback: 'Grup'),
         'k': encodeKey32(squad.rootKey),
         if (id != null) 'id': id,
+        if (by != null) 'by': by,
       },
     ).toString();
   }
@@ -50,6 +62,10 @@ class GroupInviteCode {
   /// 32-byte conversation id field of the squad plaintext).
   static bool isValidConversationId(String id) =>
       RegExp(r'^group:[A-Za-z0-9_-]{1,26}$').hasMatch(id);
+
+  /// 8 lowercase/uppercase hex characters (4-byte senderKeyId).
+  static bool isValidKeyIdHex(String hex) =>
+      RegExp(r'^[0-9a-fA-F]{8}$').hasMatch(hex);
 
   /// Throws [FormatException] for anything that is not a valid v1 invite.
   static Future<GroupInvite> parse(String raw) async {
@@ -68,11 +84,14 @@ class GroupInviteCode {
     }
     final squad = await SquadKey.fromRootKey(decodeKey32(q['k'], 'k'));
     final id = q['id'];
+    final by = q['by'];
     return GroupInvite(
       name: cleanDisplayName(q['name'] ?? '', fallback: 'Grup'),
       squad: squad,
       // An unusable id is ignored rather than rejecting the whole invite.
       conversationId: id != null && isValidConversationId(id) ? id : null,
+      inviterKeyIdHex:
+          by != null && isValidKeyIdHex(by) ? by.toLowerCase() : null,
     );
   }
 }

@@ -571,6 +571,9 @@ class LocalMeshService extends MeshService {
       name: conv.title,
       squad: squad,
       conversationId: conversationId,
+      inviterKeyIdHex: _mySenderKeyId.length == 4
+          ? WireCodec.bytesToHex(_mySenderKeyId)
+          : null,
     );
   }
 
@@ -596,7 +599,11 @@ class LocalMeshService extends MeshService {
       _groupSquadKeys[conversationId] = invite.squad;
       await _persistIdentity();
       await _publishLocalBeacon(); // the squad tag depends on the key
-      await _ensureGroupConversation(conversationId, invite.name);
+      await _ensureGroupConversation(
+        conversationId,
+        invite.name,
+        inviterKeyIdHex: invite.inviterKeyIdHex,
+      );
       notifyListeners();
     }
     return GroupJoinResult(
@@ -606,10 +613,24 @@ class LocalMeshService extends MeshService {
     );
   }
 
-  Future<void> _ensureGroupConversation(String id, String name) async {
+  Future<void> _ensureGroupConversation(
+    String id,
+    String name, {
+    String? inviterKeyIdHex,
+  }) async {
     if (_snapshot.conversations.any((c) => c.id == id)) return;
     final words = name.split(' ').where((w) => w.isNotEmpty).toList();
     final initials = words.take(2).map((w) => w[0]).join().toUpperCase();
+    final myKeyHex = _mySenderKeyId.length == 4
+        ? WireCodec.bytesToHex(_mySenderKeyId)
+        : '';
+    final initialMembers = <String>[
+      _snapshot.me.id,
+      if (inviterKeyIdHex != null &&
+          inviterKeyIdHex.isNotEmpty &&
+          inviterKeyIdHex != myKeyHex)
+        'f-$inviterKeyIdHex',
+    ];
     final conv = Conversation(
       id: id,
       kind: ConversationKind.group,
@@ -617,6 +638,7 @@ class LocalMeshService extends MeshService {
       subtitle: 'Grup privat · E2EE',
       avatarText: initials.isEmpty ? 'GR' : initials,
       unreadCount: 0,
+      memberIds: initialMembers,
     );
     _snapshot = _copySnapshot(conversations: [conv, ..._snapshot.conversations]);
     await _store.upsertConversation(conv);
@@ -748,6 +770,12 @@ class LocalMeshService extends MeshService {
         // it. The key must match the header's senderKeyId, so a forger cannot
         // swap in their own key and keep someone else's id.
         signatureVerified = await _verifySelfSignedSos(packet);
+      } else if (packet.type == PacketType.groupLeave) {
+        signatureVerified = await _verifySelfSignedGroupLeave(packet);
+      } else if (packet.type == PacketType.unfriend) {
+        final pub = _friendPubKeys[packet.senderKeyIdHex];
+        signatureVerified = pub != null &&
+            await _crypto.verifyPacketSignature(packet, pub);
       } else {
         final pub = _friendPubKeys[packet.senderKeyIdHex] ?? _myPubKey;
         signatureVerified = await _crypto.verifyPacketSignature(packet, pub);
@@ -828,6 +856,7 @@ class LocalMeshService extends MeshService {
         }
         final decoded = WireCodec.decodeSquadPlaintext(plain);
         final senderName = _resolvePeerName(peerId, packet.senderKeyIdHex);
+        _recordGroupMember(decoded.conversationId, 'f-${packet.senderKeyIdHex}');
         await _appendUiMessage(
           MeshMessage(
             msgId: packet.msgIdHex,
@@ -1026,28 +1055,14 @@ class LocalMeshService extends MeshService {
       case PacketType.unfriend:
         if (!signatureVerified) return;
         try {
-          final payload = WireCodec.decodeUnfriendPayload(packet.payload);
-          if (!payload.isAllFriends &&
-              !constantTimeEquals(payload.targetKeyId, _mySenderKeyId)) {
-            return;
-          }
-          final keyIdHex = packet.senderKeyIdHex;
-          final friendId = 'f-$keyIdHex';
-          _qrContacts.remove(keyIdHex);
-          _qrContacts.remove(friendId);
-          _friendPubKeys.remove(keyIdHex);
-          final dmId = 'dm:$friendId';
-          _snapshot = _copySnapshot(
-            friends: _snapshot.friends.where((f) => f.id != friendId).toList(),
-            conversations:
-                _snapshot.conversations.where((c) => c.id != dmId).toList(),
-            messages:
-                _snapshot.messages.where((m) => m.conversationId != dmId).toList(),
-          );
-          if (!_disposed) {
-            notifyListeners();
-          }
-          unawaited(_removeFriendPersistenceAsync(friendId, dmId));
+          final uf = WireCodec.decodeUnfriendPayload(packet.payload);
+          final myId = await _ensureE2eeReady();
+          final mine = myId.publicIdentity;
+          final isForMe = uf.isAllFriends ||
+              constantTimeEquals(uf.targetKeyId, mine.keyId) ||
+              constantTimeEquals(uf.targetKeyId, _mySenderKeyId);
+          if (!isForMe) return;
+          await _applyRemoteUnfriend(packet.senderKeyIdHex);
         } catch (_) {
           return;
         }
@@ -1056,12 +1071,205 @@ class LocalMeshService extends MeshService {
       case PacketType.groupLeave:
         if (!signatureVerified) return;
         try {
-          WireCodec.decodeGroupLeavePayload(packet.payload);
+          final gl = WireCodec.decodeGroupLeavePayload(packet.payload);
+          await _applyRemoteGroupLeave(
+            gl.conversationId,
+            packet.senderKeyIdHex,
+          );
         } catch (_) {
           return;
         }
         break;
     }
+  }
+
+  Future<bool> _verifySelfSignedGroupLeave(WireMeshPacket packet) async {
+    try {
+      final gl = WireCodec.decodeGroupLeavePayload(packet.payload);
+      final derivedId = await _crypto.computeSenderKeyId(gl.senderPublicKey);
+      if (!constantTimeEquals(derivedId, packet.senderKeyId)) return false;
+      return await _crypto.verifyPacketSignature(packet, gl.senderPublicKey);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _recordGroupMember(String conversationId, String memberId) {
+    final idx = _snapshot.conversations.indexWhere(
+      (c) => c.id == conversationId && c.kind == ConversationKind.group,
+    );
+    if (idx == -1) return;
+    final conv = _snapshot.conversations[idx];
+    final next = <String>{
+      if (conv.memberIds.isEmpty) _snapshot.me.id,
+      ...conv.memberIds,
+      memberId,
+    }.toList();
+    if (next.length == conv.memberIds.length) return;
+    final updated = [..._snapshot.conversations];
+    updated[idx] = conv.copyWith(memberIds: next);
+    _snapshot = _copySnapshot(conversations: updated);
+  }
+
+  Future<void> _applyRemoteUnfriend(String senderKeyIdHex) async {
+    final friendId = 'f-$senderKeyIdHex';
+    final contactId = 'c-$senderKeyIdHex';
+    final dmId = 'dm:$friendId';
+    final dmContactId = 'dm:$contactId';
+
+    _qrContacts.remove(senderKeyIdHex);
+    _qrContacts.remove(friendId);
+    _qrContacts.remove(contactId);
+    _friendPubKeys.remove(senderKeyIdHex);
+
+    final nextFriends = _snapshot.friends
+        .where((f) =>
+            f.id != friendId &&
+            f.id != contactId &&
+            f.ephemeralIdHex != senderKeyIdHex)
+        .toList();
+    final nextConvs = _snapshot.conversations
+        .where((c) => c.id != dmId && c.id != dmContactId)
+        .toList();
+    final nextMsgs = _snapshot.messages
+        .where((m) => m.conversationId != dmId && m.conversationId != dmContactId)
+        .toList();
+    final nextPending = _snapshot.pendingFriendRequests
+        .where((r) => r.contactId != contactId)
+        .toList();
+
+    if (!_disposed) {
+      _snapshot = _copySnapshot(
+        friends: nextFriends,
+        conversations: nextConvs,
+        messages: nextMsgs,
+        pendingFriendRequests: nextPending,
+      );
+      notifyListeners();
+    }
+
+    try {
+      await _keyVault.removeContact(contactId);
+      await _keyVault.removeContact(friendId);
+    } on Object catch (_) {}
+    if (_initialized && !_disposed) {
+      await _store.deleteFriend(friendId);
+      await _store.deleteFriend(contactId);
+      await _store.deleteConversation(dmId);
+      await _store.deleteConversation(dmContactId);
+    }
+  }
+
+  Future<void> _applyRemoteGroupLeave(
+    String conversationId,
+    String leaverKeyIdHex,
+  ) async {
+    final idx = _snapshot.conversations.indexWhere(
+      (c) => c.id == conversationId && c.kind == ConversationKind.group,
+    );
+    if (idx == -1) return;
+
+    final conv = _snapshot.conversations[idx];
+    final leaverFriendId = 'f-$leaverKeyIdHex';
+    final leaverContactId = 'c-$leaverKeyIdHex';
+    final remaining = conv.memberIds
+        .where((m) =>
+            m != leaverFriendId &&
+            m != leaverContactId &&
+            m != leaverKeyIdHex)
+        .toList();
+
+    // If only 1 person (the local user) remains in the group, auto-delete it.
+    if (remaining.length <= 1) {
+      _groupSquadKeys.remove(conversationId);
+      if (!_disposed) {
+        _snapshot = _copySnapshot(
+          conversations: _snapshot.conversations
+              .where((c) => c.id != conversationId)
+              .toList(),
+          messages: _snapshot.messages
+              .where((m) => m.conversationId != conversationId)
+              .toList(),
+        );
+        notifyListeners();
+      }
+      try {
+        await _keyVault.removeSquad(conversationId);
+      } on Object catch (_) {}
+      if (_initialized && !_disposed) {
+        await _store.deleteConversation(conversationId);
+      }
+      return;
+    }
+
+    final updated = [..._snapshot.conversations];
+    updated[idx] = conv.copyWith(memberIds: remaining);
+    if (!_disposed) {
+      _snapshot = _copySnapshot(conversations: updated);
+      notifyListeners();
+    }
+    if (_initialized && !_disposed) {
+      await _store.upsertConversation(updated[idx]);
+    }
+  }
+
+  Future<void> _broadcastSignedUnfriend({
+    Uint8List? targetKeyId,
+    SimpleKeyPair? signingKeyPair,
+    Uint8List? senderKeyId,
+  }) async {
+    final kp = signingKeyPair ?? _myKeyPair;
+    final sid = senderKeyId ?? _mySenderKeyId;
+    if (!_initialized || _disposed || kp == null || sid.length != 4) return;
+    final payload = WireCodec.encodeUnfriendPayload(targetKeyId: targetKeyId);
+    final unsigned = WireMeshPacket(
+      type: PacketType.unfriend,
+      priority: QoSPriority.highP1,
+      ttl: 6,
+      hopCount: 0,
+      msgIdBytes: _crypto.randomBytes(8),
+      senderKeyId: Uint8List.fromList(sid),
+      timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      geoHint: _hiddenGeo,
+      payload: payload,
+    );
+    final signed = await _crypto.signPacket(unsigned, kp);
+    await _queueAndSendWirePacket(signed);
+  }
+
+  Future<void> _broadcastSignedGroupLeave({
+    required String conversationId,
+    SimpleKeyPair? signingKeyPair,
+    Uint8List? senderPublicKey,
+    Uint8List? senderKeyId,
+  }) async {
+    final kp = signingKeyPair ?? _myKeyPair;
+    final pub = senderPublicKey ?? _myPubKey;
+    final sid = senderKeyId ?? _mySenderKeyId;
+    if (!_initialized ||
+        _disposed ||
+        kp == null ||
+        pub.length != 32 ||
+        sid.length != 4) {
+      return;
+    }
+    final payload = WireCodec.encodeGroupLeavePayload(
+      senderPublicKey: Uint8List.fromList(pub),
+      conversationId: conversationId,
+    );
+    final unsigned = WireMeshPacket(
+      type: PacketType.groupLeave,
+      priority: QoSPriority.highP1,
+      ttl: 6,
+      hopCount: 0,
+      msgIdBytes: _crypto.randomBytes(8),
+      senderKeyId: Uint8List.fromList(sid),
+      timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      geoHint: _hiddenGeo,
+      payload: payload,
+    );
+    final signed = await _crypto.signPacket(unsigned, kp);
+    await _queueAndSendWirePacket(signed);
   }
 
   /// Sends this phone's position, encrypted with the squad key. Relays see a
@@ -1364,6 +1572,34 @@ class LocalMeshService extends MeshService {
   }
 
   Future<void> _appendUiMessage(MeshMessage msg, {bool triggerNotify = true}) async {
+    if (_disposed) return;
+    if (_snapshot.messages.any((m) => m.msgId == msg.msgId)) return;
+
+    await _store.saveMessage(msg);
+    if (_disposed) return;
+
+    final fromOther = msg.senderId != _snapshot.me.id;
+    AppNotification? notif;
+    if (fromOther && triggerNotify && _snapshot.me.notificationsEnabled) {
+      notif = AppNotification(
+        id: 'notif-${msg.msgId}',
+        title: msg.senderName,
+        body: msg.text,
+        conversationId: msg.conversationId,
+        isOfficial: msg.type == PacketType.officialAlert,
+        isSos: msg.type == PacketType.sos,
+        createdAt: DateTime.now(),
+        read: false,
+      );
+      await _store.saveNotification(notif);
+      if (_disposed) return;
+      _scheduleBannerDismiss();
+      LocalPushBridge.showPush(title: notif.title, body: notif.body);
+    }
+
+    // Re-read the latest _snapshot synchronously AFTER all awaits so
+    // concurrent updates (e.g. _recordGroupMember or another incoming message)
+    // are never overwritten by a stale pre-await copy.
     if (_snapshot.messages.any((m) => m.msgId == msg.msgId)) return;
     final updated = [..._snapshot.messages, msg]..sort((a, b) {
         if (a.priority != b.priority &&
@@ -1374,9 +1610,6 @@ class LocalMeshService extends MeshService {
         return a.timestamp.compareTo(b.timestamp);
       });
 
-    await _store.saveMessage(msg);
-
-    final fromOther = msg.senderId != _snapshot.me.id;
     final updatedConvs = _snapshot.conversations.map((c) {
       if (c.id == msg.conversationId && fromOther) {
         final nextC = c.copyWith(unreadCount: c.unreadCount + 1);
@@ -1386,25 +1619,10 @@ class LocalMeshService extends MeshService {
       return c;
     }).toList();
 
-    AppNotification? nextBanner = _snapshot.activeBanner;
-    var nextNotifications = _snapshot.notifications;
-    if (fromOther && triggerNotify && _snapshot.me.notificationsEnabled) {
-      final notif = AppNotification(
-        id: 'notif-${msg.msgId}',
-        title: msg.senderName,
-        body: msg.text,
-        conversationId: msg.conversationId,
-        isOfficial: msg.type == PacketType.officialAlert,
-        isSos: msg.type == PacketType.sos,
-        createdAt: DateTime.now(),
-        read: false,
-      );
-      nextBanner = notif;
-      nextNotifications = [notif, ..._snapshot.notifications];
-      await _store.saveNotification(notif);
-      _scheduleBannerDismiss();
-      LocalPushBridge.showPush(title: notif.title, body: notif.body);
-    }
+    final nextBanner = notif ?? _snapshot.activeBanner;
+    final nextNotifications = notif != null
+        ? [notif, ..._snapshot.notifications]
+        : _snapshot.notifications;
 
     _snapshot = _copySnapshot(
       conversations: updatedConvs,
@@ -1577,6 +1795,7 @@ class LocalMeshService extends MeshService {
           ? clean.substring(0, 2).toUpperCase()
           : clean.toUpperCase(),
       unreadCount: 0,
+      memberIds: [_snapshot.me.id],
     );
     _snapshot = _copySnapshot(conversations: [newConv, ..._snapshot.conversations]);
     notifyListeners();
@@ -1920,6 +2139,13 @@ class LocalMeshService extends MeshService {
         _snapshot.friends.where((f) => f.id == friendId).firstOrNull;
     if (target == null) return;
 
+    final targetKeyId =
+        _qrContacts[target.ephemeralIdHex]?.identity.keyId ??
+            _tryParseHex4(target.ephemeralIdHex);
+    final oldKp = _myKeyPair;
+    final oldSenderKeyId = Uint8List.fromList(_mySenderKeyId);
+
+    _qrContacts.remove(target.ephemeralIdHex);
     _qrContacts.remove(friendId);
     _friendPubKeys.remove(target.ephemeralIdHex);
     final dmId = 'dm:$friendId';
@@ -1933,14 +2159,48 @@ class LocalMeshService extends MeshService {
     );
     notifyListeners();
 
-    unawaited(_removeFriendPersistenceAsync(friendId, dmId));
+    unawaited(
+      _removeFriendWithNoticeAsync(
+        friendId: friendId,
+        contactId: 'c-${target.ephemeralIdHex}',
+        dmId: dmId,
+        targetKeyId: targetKeyId,
+        signingKeyPair: oldKp,
+        senderKeyId: oldSenderKeyId,
+      ),
+    );
   }
 
-  Future<void> _removeFriendPersistenceAsync(String friendId, String dmId) async {
+  Uint8List? _tryParseHex4(String hex) {
+    if (hex.length != 8) return null;
     try {
+      return Uint8List.fromList([
+        for (var i = 0; i < 8; i += 2)
+          int.parse(hex.substring(i, i + 2), radix: 16),
+      ]);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _removeFriendWithNoticeAsync({
+    required String friendId,
+    required String contactId,
+    required String dmId,
+    required Uint8List? targetKeyId,
+    required SimpleKeyPair? signingKeyPair,
+    required Uint8List senderKeyId,
+  }) async {
+    await _broadcastSignedUnfriend(
+      targetKeyId: targetKeyId,
+      signingKeyPair: signingKeyPair,
+      senderKeyId: senderKeyId,
+    );
+    try {
+      await _keyVault.removeContact(contactId);
       await _keyVault.removeContact(friendId);
     } on Object catch (_) {}
-    if (_initialized) {
+    if (_initialized && !_disposed) {
       await _store.deleteFriend(friendId);
       await _store.deleteConversation(dmId);
     }
@@ -1953,6 +2213,10 @@ class LocalMeshService extends MeshService {
         .firstOrNull;
     if (target == null) return;
 
+    final oldKp = _myKeyPair;
+    final oldPub = Uint8List.fromList(_myPubKey);
+    final oldSenderKeyId = Uint8List.fromList(_mySenderKeyId);
+
     _groupSquadKeys.remove(conversationId);
     _snapshot = _copySnapshot(
       conversations: _snapshot.conversations
@@ -1963,29 +2227,52 @@ class LocalMeshService extends MeshService {
           .toList(),
     );
     notifyListeners();
-    unawaited(_leaveGroupPersistenceAsync(conversationId));
+    unawaited(
+      _leaveGroupWithNoticeAsync(
+        conversationId: conversationId,
+        signingKeyPair: oldKp,
+        senderPublicKey: oldPub,
+        senderKeyId: oldSenderKeyId,
+      ),
+    );
   }
 
-  Future<void> _leaveGroupPersistenceAsync(String conversationId) async {
+  Future<void> _leaveGroupWithNoticeAsync({
+    required String conversationId,
+    required SimpleKeyPair? signingKeyPair,
+    required Uint8List senderPublicKey,
+    required Uint8List senderKeyId,
+  }) async {
+    await _broadcastSignedGroupLeave(
+      conversationId: conversationId,
+      signingKeyPair: signingKeyPair,
+      senderPublicKey: senderPublicKey,
+      senderKeyId: senderKeyId,
+    );
     try {
       await _keyVault.removeSquad(conversationId);
     } on Object catch (_) {}
-    if (_initialized) {
+    if (_initialized && !_disposed) {
       await _store.deleteConversation(conversationId);
     }
   }
 
   @override
   void disconnectAllFriends() {
-    final hasGroups = _snapshot.conversations
-        .any((c) => c.kind == ConversationKind.group);
-    if (_snapshot.friends.isEmpty && !hasGroups) return;
-
-    final contactIds = _qrContacts.keys.toList();
     final groupIds = _snapshot.conversations
         .where((c) => c.kind == ConversationKind.group)
         .map((c) => c.id)
         .toList();
+    if (_snapshot.friends.isEmpty && groupIds.isEmpty) return;
+
+    final hadFriends = _snapshot.friends.isNotEmpty;
+    final oldKp = _myKeyPair;
+    final oldPub = Uint8List.fromList(_myPubKey);
+    final oldSenderKeyId = Uint8List.fromList(_mySenderKeyId);
+    final contactIds = [
+      for (final c in _qrContacts.values) c.id,
+      ..._qrContacts.keys,
+    ];
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
         .toList();
@@ -2007,13 +2294,41 @@ class LocalMeshService extends MeshService {
       telemetry: _snapshot.telemetry.copyWith(seenCacheSize: 0),
     );
     notifyListeners();
-    unawaited(_disconnectAllPersistenceAsync(contactIds, groupIds));
+    unawaited(
+      _disconnectAllPersistenceAsync(
+        contactIds: contactIds,
+        groupIds: groupIds,
+        hadFriends: hadFriends,
+        signingKeyPair: oldKp,
+        senderPublicKey: oldPub,
+        senderKeyId: oldSenderKeyId,
+      ),
+    );
   }
 
-  Future<void> _disconnectAllPersistenceAsync(
-    List<String> contactIds,
-    List<String> groupIds,
-  ) async {
+  Future<void> _disconnectAllPersistenceAsync({
+    required List<String> contactIds,
+    required List<String> groupIds,
+    required bool hadFriends,
+    required SimpleKeyPair? signingKeyPair,
+    required Uint8List senderPublicKey,
+    required Uint8List senderKeyId,
+  }) async {
+    if (hadFriends) {
+      await _broadcastSignedUnfriend(
+        targetKeyId: null,
+        signingKeyPair: signingKeyPair,
+        senderKeyId: senderKeyId,
+      );
+    }
+    for (final gid in groupIds) {
+      await _broadcastSignedGroupLeave(
+        conversationId: gid,
+        signingKeyPair: signingKeyPair,
+        senderPublicKey: senderPublicKey,
+        senderKeyId: senderKeyId,
+      );
+    }
     for (final id in contactIds) {
       try {
         await _keyVault.removeContact(id);
@@ -2024,7 +2339,7 @@ class LocalMeshService extends MeshService {
         await _keyVault.removeSquad(gid);
       } on Object catch (_) {}
     }
-    if (_initialized) {
+    if (_initialized && !_disposed) {
       await _store.wipeAllHistoryAndKeys();
       for (final c in _snapshot.conversations) {
         await _store.upsertConversation(c);
@@ -2045,8 +2360,17 @@ class LocalMeshService extends MeshService {
       return;
     }
 
-    // Before changing first/last name, disconnect from all friends and leave all groups,
-    // burn local chat history, and rotate cryptographic keys.
+    // Capture old signing identity & connections so we can notify friends
+    // and groups BEFORE rotating our keys.
+    final hadFriends = _snapshot.friends.isNotEmpty;
+    final oldGroupIds = _snapshot.conversations
+        .where((c) => c.kind == ConversationKind.group)
+        .map((c) => c.id)
+        .toList();
+    final oldKp = _myKeyPair;
+    final oldPub = Uint8List.fromList(_myPubKey);
+    final oldSenderKeyId = Uint8List.fromList(_mySenderKeyId);
+
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
         .toList();
@@ -2075,7 +2399,18 @@ class LocalMeshService extends MeshService {
     );
     notifyListeners();
     if (_initialized) {
-      unawaited(_burnAndRekeyAsync(cleanFirst, cleanLast, epoch: rekeyEpoch));
+      unawaited(
+        _burnAndRekeyAsync(
+          cleanFirst,
+          cleanLast,
+          epoch: rekeyEpoch,
+          hadFriends: hadFriends,
+          oldGroupIds: oldGroupIds,
+          oldSigningKeyPair: oldKp,
+          oldPublicKey: oldPub,
+          oldSenderKeyId: oldSenderKeyId,
+        ),
+      );
     }
   }
 
@@ -2083,7 +2418,34 @@ class LocalMeshService extends MeshService {
     String firstName,
     String lastName, {
     required int epoch,
+    bool hadFriends = false,
+    List<String> oldGroupIds = const [],
+    SimpleKeyPair? oldSigningKeyPair,
+    Uint8List? oldPublicKey,
+    Uint8List? oldSenderKeyId,
   }) async {
+    // 1. Broadcast signed unfriend + groupLeave using OLD identity BEFORE wiping keys,
+    // so previous friends drop us from their friends list & groups!
+    if (hadFriends && oldSigningKeyPair != null && oldSenderKeyId != null) {
+      await _broadcastSignedUnfriend(
+        targetKeyId: null,
+        signingKeyPair: oldSigningKeyPair,
+        senderKeyId: oldSenderKeyId,
+      );
+    }
+    if (oldSigningKeyPair != null &&
+        oldPublicKey != null &&
+        oldSenderKeyId != null) {
+      for (final gid in oldGroupIds) {
+        await _broadcastSignedGroupLeave(
+          conversationId: gid,
+          signingKeyPair: oldSigningKeyPair,
+          senderPublicKey: oldPublicKey,
+          senderKeyId: oldSenderKeyId,
+        );
+      }
+    }
+    if (_disposed) return;
     final newSeed = _crypto.randomBytes(32);
     final newKp = await _crypto.keyPairFromSeed(newSeed);
     final newPub = await _crypto.publicKeyBytes(newKp);
