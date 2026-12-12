@@ -7,7 +7,7 @@ import 'ui/screens/map_screen.dart';
 import 'ui/screens/radar_screen.dart';
 import 'ui/screens/sos_screen.dart';
 import 'ui/theme/crowdhops_theme.dart';
-import 'ui/widgets/diagnostics_sheet.dart';
+import 'ui/widgets/profile_sheet.dart';
 import 'ui/widgets/top_status_bar.dart';
 
 void main() {
@@ -109,11 +109,11 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                         service: _service,
                         onOpenQr: () =>
                             _showQrModal(context, snapshot.me.squadCode),
-                        onOpenDiagnostics: () => showModalBottomSheet(
+                        onOpenProfile: () => showModalBottomSheet(
                           context: context,
                           isScrollControlled: true,
                           backgroundColor: CrowdHopsColors.surface,
-                          builder: (_) => DiagnosticsSheet(service: _service),
+                          builder: (_) => ProfileSheet(service: _service),
                         ),
                       ),
                       if (snapshot.telemetry.relayRole == RelayRole.lastBreath)

@@ -32,6 +32,13 @@ void main() {
     expect(service.snapshot.sos.active, true);
     expect(service.snapshot.messages.first.type, PacketType.sos);
     expect(service.snapshot.messages.first.priority, QoSPriority.criticalP0);
+
+    service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
+    service.notifyLostItemFoundByName();
+    expect(
+      service.snapshot.messages.any((m) => m.text.contains('Radu Ionescu')),
+      true,
+    );
     service.dispose();
   });
 

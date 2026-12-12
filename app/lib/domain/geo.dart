@@ -1,5 +1,23 @@
 import 'dart:math' as math;
+import 'package:latlong2/latlong.dart';
 import 'models.dart';
+
+const festivalAnchorLat = 43.9475;
+const festivalAnchorLng = 28.6345;
+
+LatLng deltaToLatLng(GeoDelta4 delta) {
+  final lat = festivalAnchorLat + delta.dy / 110574.0;
+  final metersPerDegLon = 111320.0 * math.cos(festivalAnchorLat * math.pi / 180.0);
+  final lng = festivalAnchorLng + delta.dx / metersPerDegLon;
+  return LatLng(lat, lng);
+}
+
+GeoDelta4 latLngToDelta(LatLng pos) {
+  final dy = (pos.latitude - festivalAnchorLat) * 110574.0;
+  final metersPerDegLon = 111320.0 * math.cos(festivalAnchorLat * math.pi / 180.0);
+  final dx = (pos.longitude - festivalAnchorLng) * metersPerDegLon;
+  return clampGeoDelta4(dx, dy);
+}
 
 int distanceMeters(GeoDelta4 a, GeoDelta4 b) {
   final dx = (b.dx - a.dx).toDouble();

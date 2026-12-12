@@ -7,14 +7,14 @@ class TopStatusBar extends StatelessWidget {
   final MeshSnapshot snapshot;
   final MeshService service;
   final VoidCallback onOpenQr;
-  final VoidCallback onOpenDiagnostics;
+  final VoidCallback onOpenProfile;
 
   const TopStatusBar({
     super.key,
     required this.snapshot,
     required this.service,
     required this.onOpenQr,
-    required this.onOpenDiagnostics,
+    required this.onOpenProfile,
   });
 
   @override
@@ -99,15 +99,29 @@ class TopStatusBar extends StatelessWidget {
           const SizedBox(width: 8),
           Row(
             children: [
-              _IconBtn(
-                icon: me.ghostMode ? Icons.visibility_off : Icons.visibility,
-                highlight: me.ghostMode ? CrowdHopsColors.gold : null,
-                onTap: service.toggleGhostMode,
-              ),
-              const SizedBox(width: 8),
               _IconBtn(icon: Icons.qr_code, onTap: onOpenQr),
               const SizedBox(width: 8),
-              _IconBtn(icon: Icons.tune, onTap: onOpenDiagnostics),
+              InkWell(
+                onTap: onOpenProfile,
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: CrowdHopsColors.igGradient,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    me.initials,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ],
@@ -118,10 +132,9 @@ class TopStatusBar extends StatelessWidget {
 
 class _IconBtn extends StatelessWidget {
   final IconData icon;
-  final Color? highlight;
   final VoidCallback onTap;
 
-  const _IconBtn({required this.icon, this.highlight, required this.onTap});
+  const _IconBtn({required this.icon, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +148,7 @@ class _IconBtn extends StatelessWidget {
           color: CrowdHopsColors.surface2,
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, size: 17, color: highlight ?? CrowdHopsColors.text),
+        child: Icon(icon, size: 17, color: CrowdHopsColors.text),
       ),
     );
   }

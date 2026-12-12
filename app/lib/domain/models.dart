@@ -295,10 +295,12 @@ class MeshTelemetry {
 
 class LocalUserState {
   final String id;
-  final String name;
+  final String firstName;
+  final String lastName;
   final GeoDelta4 delta;
   final double headingDeg;
   final bool ghostMode;
+  final bool autoBatterySaver;
   final bool flashSyncActive;
   final int flashHue;
   final String squadCode;
@@ -306,29 +308,45 @@ class LocalUserState {
 
   const LocalUserState({
     required this.id,
-    required this.name,
+    required this.firstName,
+    required this.lastName,
     required this.delta,
     required this.headingDeg,
     required this.ghostMode,
+    required this.autoBatterySaver,
     required this.flashSyncActive,
     required this.flashHue,
     required this.squadCode,
     required this.medicalCard,
   });
 
+  String get fullName => '$firstName $lastName'.trim();
+
+  String get initials {
+    final f = firstName.isNotEmpty ? firstName[0] : '';
+    final l = lastName.isNotEmpty ? lastName[0] : '';
+    final res = '$f$l'.toUpperCase();
+    return res.isEmpty ? 'TU' : res;
+  }
+
   LocalUserState copyWith({
+    String? firstName,
+    String? lastName,
     GeoDelta4? delta,
     double? headingDeg,
     bool? ghostMode,
+    bool? autoBatterySaver,
     bool? flashSyncActive,
     MedicalCard? medicalCard,
   }) {
     return LocalUserState(
       id: id,
-      name: name,
+      firstName: firstName ?? this.firstName,
+      lastName: lastName ?? this.lastName,
       delta: delta ?? this.delta,
       headingDeg: headingDeg ?? this.headingDeg,
       ghostMode: ghostMode ?? this.ghostMode,
+      autoBatterySaver: autoBatterySaver ?? this.autoBatterySaver,
       flashSyncActive: flashSyncActive ?? this.flashSyncActive,
       flashHue: flashHue,
       squadCode: squadCode,

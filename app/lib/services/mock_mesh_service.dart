@@ -94,10 +94,12 @@ class MockMeshService extends MeshService {
     _snapshot = MeshSnapshot(
       me: const LocalUserState(
         id: 'me-local',
-        name: 'Tu (Squad #BP42)',
+        firstName: 'Andrei',
+        lastName: 'Popescu',
         delta: GeoDelta4(dx: 12, dy: 58),
         headingDeg: 18,
         ghostMode: false,
+        autoBatterySaver: true,
         flashSyncActive: false,
         flashHue: 155,
         squadCode: 'BP26-NEON-7C4D',
@@ -554,6 +556,60 @@ class MockMeshService extends MeshService {
       telemetry: _snapshot.telemetry,
     );
     notifyListeners();
+  }
+
+  @override
+  void toggleAutoBatterySaver() {
+    _snapshot = MeshSnapshot(
+      me: _snapshot.me.copyWith(autoBatterySaver: !_snapshot.me.autoBatterySaver),
+      friends: _snapshot.friends,
+      zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
+      messages: _snapshot.messages,
+      sos: _snapshot.sos,
+      telemetry: _snapshot.telemetry,
+    );
+    notifyListeners();
+  }
+
+  @override
+  void updateProfile({required String firstName, required String lastName}) {
+    _snapshot = MeshSnapshot(
+      me: _snapshot.me.copyWith(
+        firstName: firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim(),
+        lastName: lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim(),
+      ),
+      friends: _snapshot.friends,
+      zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
+      messages: _snapshot.messages,
+      sos: _snapshot.sos,
+      telemetry: _snapshot.telemetry,
+    );
+    notifyListeners();
+  }
+
+  @override
+  void notifyLostItemFoundByName() {
+    final full = _snapshot.me.fullName;
+    _enqueueMessage(
+      MeshMessage(
+        msgId: 'lf-found-${_randomHex(4)}',
+        conversationId: 'channel:official',
+        type: PacketType.officialAlert,
+        priority: QoSPriority.highP1,
+        ttl: 10,
+        hopCount: 2,
+        senderId: 'org-bp-root',
+        senderName: 'Beach, Please! Official & SOS',
+        text:
+            '$full, un obiect pierdut pe numele tău (portofel / act) a fost predat la cortul Lost & Found (lângă Intrare). Te așteptăm cu buletinul!',
+        timestamp: DateTime.now(),
+        verifiedEd25519: true,
+        encryptedE2EE: false,
+        hopTrace: const ['Lost & Found BP', 'Relay', 'Tu'],
+      ),
+    );
   }
 
   @override
