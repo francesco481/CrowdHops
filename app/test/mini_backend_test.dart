@@ -882,4 +882,86 @@ void main() {
     bob.dispose();
     carol.dispose();
   });
+
+  test('Only group admin can delete a group for everyone offline; non-admin attempts are rejected', () async {
+    final bus = _InMemoryRadioBus();
+    final alice = LocalMeshService(
+      transport: _RadioEndpointTransport('alice-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: _RadioEndpointTransport('bob-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final carol = LocalMeshService(
+      transport: _RadioEndpointTransport('carol-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize(), carol.initialize()]);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'Admin');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'Member');
+    carol.completeOnboarding(firstName: 'Carol', lastName: 'Member');
+
+    final groupId = alice.createGroup('VIP Squad');
+    final invite = await alice.groupInviteCode(groupId);
+    await bob.joinGroupFromCode(invite);
+    await carol.joinGroupFromCode(invite);
+
+    expect(alice.isGroupAdmin(groupId), true);
+    expect(bob.isGroupAdmin(groupId), false);
+    expect(carol.isGroupAdmin(groupId), false);
+
+    // Non-admin Bob calling deleteGroup() does nothing locally or remotely.
+    bob.deleteGroup(groupId);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(alice.snapshot.conversations.any((c) => c.id == groupId), true);
+    expect(bob.snapshot.conversations.any((c) => c.id == groupId), true);
+    expect(carol.snapshot.conversations.any((c) => c.id == groupId), true);
+
+    // Even a validly Ed25519-signed groupDelete from a non-admin attacker is ignored!
+    final crypto = MeshCrypto();
+    final attackerSeed = crypto.randomBytes(32);
+    final attackerKp = await crypto.keyPairFromSeed(attackerSeed);
+    final attackerPub = Uint8List.fromList((await attackerKp.extractPublicKey()).bytes);
+    final attackerId = await crypto.computeSenderKeyId(attackerPub);
+    final forgedDelete = await crypto.signPacket(
+      WireMeshPacket(
+        type: PacketType.groupDelete,
+        priority: QoSPriority.highP1,
+        ttl: 6,
+        hopCount: 0,
+        msgIdBytes: crypto.randomBytes(8),
+        senderKeyId: attackerId,
+        timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        geoHint: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
+        payload: WireCodec.encodeGroupDeletePayload(
+          adminPublicKey: attackerPub,
+          conversationId: groupId,
+        ),
+      ),
+      attackerKp,
+    );
+    bus.broadcast('attacker-ble', forgedDelete.encode());
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(alice.snapshot.conversations.any((c) => c.id == groupId), true);
+    expect(bob.snapshot.conversations.any((c) => c.id == groupId), true);
+    expect(carol.snapshot.conversations.any((c) => c.id == groupId), true);
+
+    // Now Admin Alice deletes the group -> removed offline on Alice, Bob, and Carol!
+    alice.deleteGroup(groupId);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(alice.snapshot.conversations.any((c) => c.id == groupId), false);
+    expect(bob.snapshot.conversations.any((c) => c.id == groupId), false);
+    expect(carol.snapshot.conversations.any((c) => c.id == groupId), false);
+
+    alice.dispose();
+    bob.dispose();
+    carol.dispose();
+  });
 }

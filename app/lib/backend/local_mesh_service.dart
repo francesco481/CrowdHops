@@ -625,13 +625,17 @@ class LocalMeshService extends MeshService {
     final myKeyHex = _mySenderKeyId.length == 4
         ? WireCodec.bytesToHex(_mySenderKeyId)
         : '';
-    final initialMembers = <String>[
+    final initialMembers = <String>{
       _snapshot.me.id,
       if (inviterKeyIdHex != null &&
           inviterKeyIdHex.isNotEmpty &&
           inviterKeyIdHex != myKeyHex)
         'f-$inviterKeyIdHex',
-    ];
+      if (adminKeyIdHex != null &&
+          adminKeyIdHex.isNotEmpty &&
+          adminKeyIdHex != myKeyHex)
+        'f-$adminKeyIdHex',
+    }.toList();
     final conv = Conversation(
       id: id,
       kind: ConversationKind.group,
@@ -1078,8 +1082,9 @@ class LocalMeshService extends MeshService {
                   c.id == gd.conversationId && c.kind == ConversationKind.group)
               .firstOrNull;
           if (conv == null) return;
-          if (conv.adminKeyIdHex != null &&
-              conv.adminKeyIdHex != packet.senderKeyIdHex) {
+          if (conv.adminKeyIdHex == null ||
+              conv.adminKeyIdHex!.toLowerCase() !=
+                  packet.senderKeyIdHex.toLowerCase()) {
             return;
           }
           await _removeGroupLocally(gd.conversationId);
@@ -1806,6 +1811,20 @@ class LocalMeshService extends MeshService {
         epoch != _rekeyEpoch ||
         !_snapshot.conversations.any((c) => c.id == conversationId)) {
       return;
+    }
+    if (_mySenderKeyId.length == 4) {
+      final adminHex = WireCodec.bytesToHex(_mySenderKeyId);
+      final idx =
+          _snapshot.conversations.indexWhere((c) => c.id == conversationId);
+      if (idx != -1 && _snapshot.conversations[idx].adminKeyIdHex == null) {
+        final updated = [..._snapshot.conversations];
+        updated[idx] = updated[idx].copyWith(adminKeyIdHex: adminHex);
+        _snapshot = _copySnapshot(conversations: updated);
+        if (_initialized) {
+          unawaited(_store.upsertConversation(updated[idx]));
+        }
+        notifyListeners();
+      }
     }
     final key = await SquadKey.fromRootKey(_squadRootKey);
     if (_disposed ||

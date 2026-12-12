@@ -164,6 +164,32 @@ class _ChatScreenState extends State<ChatScreen> {
                               const Icon(Icons.verified,
                                   size: 14, color: CrowdHopsColors.verified),
                             ],
+                            if (activeConv.kind == ConversationKind.group &&
+                                widget.service.isGroupAdmin(activeConv.id)) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: CrowdHopsColors.mint
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: CrowdHopsColors.mint
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'ADMIN',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: CrowdHopsColors.mint,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         Text(
@@ -193,23 +219,115 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       icon: const Icon(Icons.qr_code, size: 20),
                     ),
-                    IconButton(
-                      tooltip: activeConv.memberIds.length <= 1
-                          ? l10n.t('Șterge grupul', 'Delete group')
-                          : l10n.leaveGroupBtn,
-                      onPressed: () {
-                        final id = activeConv.id;
-                        widget.service.leaveGroup(id);
-                        setState(() => _activeConvId = null);
-                      },
-                      icon: Icon(
-                        activeConv.memberIds.length <= 1
-                            ? Icons.delete_outline_rounded
-                            : Icons.logout_rounded,
-                        size: 19,
-                        color: const Color(0xFFFCA5A5),
+                    if (widget.service.isGroupAdmin(activeConv.id))
+                      PopupMenuButton<String>(
+                        tooltip: l10n.t('Opțiuni grup', 'Group options'),
+                        icon: const Icon(Icons.more_vert_rounded, size: 20),
+                        color: CrowdHopsColors.surface2,
+                        onSelected: (choice) async {
+                          final id = activeConv.id;
+                          if (choice == 'leave') {
+                            widget.service.leaveGroup(id);
+                            setState(() => _activeConvId = null);
+                          } else if (choice == 'delete') {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                backgroundColor: CrowdHopsColors.surface,
+                                title: Text(
+                                  l10n.t(
+                                    'Ștergi grupul pentru toți?',
+                                    'Delete group for everyone?',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                content: Text(
+                                  l10n.t(
+                                    'Ești adminul grupului „${activeConv.title}”. Grupul va fi șters offline pentru toți membrii.',
+                                    'You are the admin of "${activeConv.title}". The group will be deleted offline for all members.',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    color: CrowdHopsColors.muted,
+                                    height: 1.4,
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: Text(l10n.t('Anulează', 'Cancel')),
+                                  ),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: CrowdHopsColors.red,
+                                    ),
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: Text(
+                                      l10n.t('Șterge grupul', 'Delete group'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed == true && mounted) {
+                              widget.service.deleteGroup(id);
+                              setState(() => _activeConvId = null);
+                            }
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'leave',
+                            child: Row(
+                              children: [
+                                const Icon(Icons.logout_rounded, size: 18),
+                                const SizedBox(width: 8),
+                                Text(l10n.leaveGroupBtn),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.delete_forever_rounded,
+                                  size: 18,
+                                  color: Color(0xFFFCA5A5),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  l10n.t(
+                                    'Șterge grupul (Admin)',
+                                    'Delete group (Admin)',
+                                  ),
+                                  style: const TextStyle(
+                                    color: Color(0xFFFCA5A5),
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      IconButton(
+                        tooltip: l10n.leaveGroupBtn,
+                        onPressed: () {
+                          final id = activeConv.id;
+                          widget.service.leaveGroup(id);
+                          setState(() => _activeConvId = null);
+                        },
+                        icon: const Icon(
+                          Icons.logout_rounded,
+                          size: 19,
+                          color: Color(0xFFFCA5A5),
+                        ),
                       ),
-                    ),
                   ],
                   if (!activeConv.readOnly)
                     OutlinedButton.icon(
