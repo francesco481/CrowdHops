@@ -1,0 +1,29 @@
+PODS:
+  - ditto_live (5.2.0):
+    - DittoFlutter (= 5.2.0)
+    - Flutter
+  - DittoFlutter (5.2.0)
+  - Flutter (1.0.0)
+
+DEPENDENCIES:
+  - ditto_live (from `.symlinks/plugins/ditto_live/ios`)
+  - Flutter (from `Flutter`)
+
+SPEC REPOS:
+  trunk:
+    - DittoFlutter
+
+EXTERNAL SOURCES:
+  ditto_live:
+    :path: ".symlinks/plugins/ditto_live/ios"
+  Flutter:
+    :path: Flutter
+
+SPEC CHECKSUMS:
+  ditto_live: 761fc13b3549f3e4faca842f704079018c5842f1
+  DittoFlutter: 2371cb48b3f4ff64d74ace46d2a5ca5b623c8c84
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+
+PODFILE CHECKSUM: 3ba3a73b1b12adcf321a227a745625fe0888cc82
+
+COCOAPODS: 1.17.0
