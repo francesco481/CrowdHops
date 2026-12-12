@@ -88,7 +88,52 @@ class _RadarScreenState extends State<RadarScreen> {
           isAlert: f.isLostPhone,
         ),
     ];
-    if (targets.isEmpty) return const SizedBox.shrink();
+    if (targets.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.explore_outlined,
+                    size: 42,
+                    color: CrowdHopsColors.muted,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    l10n.t(
+                      'Nu ai prieteni conectați încă',
+                      'No connected friends yet',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    l10n.t(
+                      'Scanează codul QR al unui prieten din butonul Invită ca să îl poți găsi pe radar fără internet.',
+                      'Scan a friend\'s QR code from Invite to locate them on radar offline.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: CrowdHopsColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     final q = _searchQuery.trim().toLowerCase();
     final filtered = q.isEmpty

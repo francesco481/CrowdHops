@@ -516,6 +516,9 @@ void main() {
     await firstRun.initialize();
     expect(firstRun.snapshot.me.needsOnboarding, true);
     expect(firstRun.snapshot.me.fullName, isEmpty);
+    expect(firstRun.snapshot.friends, isEmpty);
+    expect(firstRun.snapshot.conversations.length, 1);
+    expect(firstRun.snapshot.conversations.first.id, 'channel:official');
 
     firstRun.completeOnboarding(firstName: 'Maria', lastName: 'Dobre');
     await Future<void>.delayed(const Duration(milliseconds: 20));
