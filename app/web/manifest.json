@@ -1,11 +1,11 @@
 {
-    "name": "crowdhops",
-    "short_name": "crowdhops",
+    "name": "CrowdHops — Beach, Please!",
+    "short_name": "CrowdHops",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#09090B",
+    "theme_color": "#09090B",
+    "description": "Rețea socială și de siguranță offline pentru Beach, Please!",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

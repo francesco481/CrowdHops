@@ -32,22 +32,11 @@ class TopStatusBar extends StatelessWidget {
           Expanded(
             child: Row(
               children: [
-                Container(
-                  width: 32,
+                Image.asset(
+                  'assets/images/bp_logo.png',
+                  width: 38,
                   height: 32,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    gradient: CrowdHopsColors.igGradient,
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    'BP',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 12,
-                    ),
-                  ),
+                  fit: BoxFit.contain,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
