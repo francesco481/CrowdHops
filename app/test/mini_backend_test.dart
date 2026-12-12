@@ -323,6 +323,39 @@ void main() {
       squadBefore,
     );
 
+    // 5. Changing first/last name wipes all history & rotates keys (unreachable by old identity)
+    final oldUserId = service.snapshot.me.id;
+    final oldSquadCode = service.snapshot.me.squadCode;
+    final oldQr = service.buildQrInviteUri();
+    expect(service.snapshot.messages.isNotEmpty, true);
+    expect(service.snapshot.friends.isNotEmpty, true);
+
+    service.updateProfile(firstName: 'Mihai', lastName: 'Stan');
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    expect(service.snapshot.me.firstName, 'Mihai');
+    expect(service.snapshot.me.lastName, 'Stan');
+    expect(service.snapshot.friends, isEmpty);
+    expect(service.snapshot.messages, isEmpty);
+    expect(service.snapshot.notifications, isEmpty);
+    expect(service.snapshot.conversations.length, 1);
+    expect(service.snapshot.conversations.first.id, 'channel:official');
+    expect(service.snapshot.me.id, isNot(oldUserId));
+    expect(service.snapshot.me.squadCode, isNot(oldSquadCode));
+    expect(service.buildQrInviteUri(), isNot(oldQr));
+
+    // Old squad packets from previous friends can no longer be decrypted after key rotation.
+    await transport.emitEncryptedSquadChat(
+      peerIndex: 0,
+      conversationId: 'dm:f-alex',
+      text: 'Mesaj catre vechiul cont',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(
+      service.snapshot.messages.any((m) => m.text == 'Mesaj catre vechiul cont'),
+      false,
+    );
+
     service.dispose();
   });
 

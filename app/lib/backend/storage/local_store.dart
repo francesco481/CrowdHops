@@ -106,6 +106,9 @@ abstract class LocalMeshStore {
 
   Future<void> saveFriendPubKey(String keyIdHex, Uint8List pubKey);
   Future<Map<String, Uint8List>> loadFriendPubKeys();
+
+  /// Burns all local chat history, friends, keys, notifications, and queues.
+  Future<void> wipeAllHistoryAndKeys();
 }
 
 /// Pure in-memory store fallback (used on Flutter Web / ephemeral tests).
@@ -224,6 +227,17 @@ class InMemoryMeshStore implements LocalMeshStore {
   @override
   Future<Map<String, Uint8List>> loadFriendPubKeys() async =>
       Map.of(_pubKeys);
+
+  @override
+  Future<void> wipeAllHistoryAndKeys() async {
+    _friends.clear();
+    _conversations.clear();
+    _messages.clear();
+    _notifications.clear();
+    _seenIds.clear();
+    _outbound.clear();
+    _pubKeys.clear();
+  }
 }
 
 /// Real SQLite Store-and-Forward local database for Android / iOS / desktop tests.
@@ -696,5 +710,18 @@ class SqliteMeshStore implements LocalMeshStore {
       for (final r in rows)
         r['key_id_hex'] as String: WireCodec.hexToBytes(r['pub_hex'] as String),
     };
+  }
+
+  @override
+  Future<void> wipeAllHistoryAndKeys() async {
+    await _database.transaction((txn) async {
+      await txn.delete('friends');
+      await txn.delete('conversations');
+      await txn.delete('messages');
+      await txn.delete('notifications');
+      await txn.delete('seen_ids');
+      await txn.delete('outbound_queue');
+      await txn.delete('friend_keys');
+    });
   }
 }

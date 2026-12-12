@@ -735,14 +735,45 @@ class MockMeshService extends MeshService {
 
   @override
   void updateProfile({required String firstName, required String lastName}) {
+    final cleanFirst =
+        firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
+    final cleanLast =
+        lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim();
+    if (cleanFirst == _snapshot.me.firstName &&
+        cleanLast == _snapshot.me.lastName) {
+      return;
+    }
+
+    final officialOnly = _snapshot.conversations
+        .where((c) => c.id == 'channel:official')
+        .toList();
+    _seenMsgIds.clear();
     _snapshot = _copySnapshot(
-      me: _snapshot.me.copyWith(
-        firstName: firstName.trim().isEmpty
-            ? _snapshot.me.firstName
-            : firstName.trim(),
-        lastName: lastName.trim().isEmpty
-            ? _snapshot.me.lastName
-            : lastName.trim(),
+      me: LocalUserState(
+        id: 'me-${_randomHex(4)}',
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        delta: _snapshot.me.delta,
+        headingDeg: _snapshot.me.headingDeg,
+        ghostMode: _snapshot.me.ghostMode,
+        autoBatterySaver: _snapshot.me.autoBatterySaver,
+        notificationsEnabled: _snapshot.me.notificationsEnabled,
+        language: _snapshot.me.language,
+        flashSyncActive: _snapshot.me.flashSyncActive,
+        flashHue: _snapshot.me.flashHue,
+        squadCode: 'BP26-NEON-${_randomHex(2).toUpperCase()}',
+        medicalCard: _snapshot.me.medicalCard,
+      ),
+      friends: const [],
+      conversations: officialOnly,
+      messages: const [],
+      notifications: const [],
+      clearBanner: true,
+      clearMeeting: true,
+      sos: const SosState(active: false),
+      telemetry: _snapshot.telemetry.copyWith(
+        ephemeralIdHex: _randomHex(4),
+        seenCacheSize: 0,
       ),
     );
     notifyListeners();

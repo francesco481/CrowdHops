@@ -146,6 +146,15 @@ class MeshRouter {
     }
   }
 
+  void resetAllState() {
+    _seenIds.clear();
+    _overheardCounts.clear();
+    _rateBuckets.clear();
+    for (final lane in _qosQueues) {
+      lane.clear();
+    }
+  }
+
   List<String> exportSeenIds() => _seenIds.toList(growable: false);
 
   bool hasSeen(String msgIdHex) => _seenIds.contains(msgIdHex);

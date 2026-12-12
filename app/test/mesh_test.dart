@@ -33,15 +33,6 @@ void main() {
     expect(service.snapshot.messages.first.type, PacketType.sos);
     expect(service.snapshot.messages.first.priority, QoSPriority.criticalP0);
 
-    service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
-    service.notifyLostItemFoundByName();
-    expect(
-      service.snapshot.messages.any((m) => m.text.contains('Radu Ionescu')),
-      true,
-    );
-    expect(service.snapshot.activeBanner, isNotNull);
-    expect(service.snapshot.activeBanner!.isOfficial, true);
-
     service.dismissNotificationBanner();
     expect(service.snapshot.activeBanner, isNull);
 
@@ -72,6 +63,17 @@ void main() {
           .length,
       squadMsgsBefore,
     );
+
+    service.updateProfile(firstName: 'Radu', lastName: 'Ionescu');
+    expect(service.snapshot.friends, isEmpty);
+    expect(service.snapshot.messages, isEmpty);
+    service.notifyLostItemFoundByName();
+    expect(
+      service.snapshot.messages.any((m) => m.text.contains('Radu Ionescu')),
+      true,
+    );
+    expect(service.snapshot.activeBanner, isNotNull);
+    expect(service.snapshot.activeBanner!.isOfficial, true);
     service.dispose();
   });
 

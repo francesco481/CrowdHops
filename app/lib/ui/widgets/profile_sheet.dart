@@ -221,10 +221,64 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               backgroundColor: Colors.white,
                               foregroundColor: Colors.black,
                             ),
-                            onPressed: () {
+                            onPressed: () async {
+                              final nextFirst = _firstCtrl.text.trim();
+                              final nextLast = _lastCtrl.text.trim();
+                              final nameChanged = (nextFirst.isNotEmpty &&
+                                      nextFirst != me.firstName) ||
+                                  (nextLast.isNotEmpty &&
+                                      nextLast != me.lastName);
+                              if (!nameChanged) {
+                                setState(() => _saved = true);
+                                return;
+                              }
+                              final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  backgroundColor: CrowdHopsColors.surface,
+                                  title: Text(
+                                    l10n.t(
+                                      'Resetezi identitatea?',
+                                      'Reset your identity?',
+                                    ),
+                                  ),
+                                  content: Text(
+                                    l10n.t(
+                                      'Schimbarea numelui sau prenumelui după prima conectare șterge definitiv tot istoricul de mesaje, prietenii și cheile, iar vechii prieteni nu te vor mai putea contacta.',
+                                      'Changing your first or last name after initial connection permanently deletes all message history, friends, and keys, making your previous identity unreachable.',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: CrowdHopsColors.muted,
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(false),
+                                      child: Text(l10n.t('Anulează', 'Cancel')),
+                                    ),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: CrowdHopsColors.red,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(true),
+                                      child: Text(
+                                        l10n.t(
+                                          'Șterge și salvează',
+                                          'Wipe & Save',
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed != true || !mounted) return;
                               widget.service.updateProfile(
-                                firstName: _firstCtrl.text,
-                                lastName: _lastCtrl.text,
+                                firstName: nextFirst,
+                                lastName: nextLast,
                               );
                               setState(() => _saved = true);
                             },

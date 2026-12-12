@@ -1030,18 +1030,94 @@ class LocalMeshService extends MeshService {
 
   @override
   void updateProfile({required String firstName, required String lastName}) {
+    final cleanFirst =
+        firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
+    final cleanLast =
+        lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim();
+    if (cleanFirst == _snapshot.me.firstName &&
+        cleanLast == _snapshot.me.lastName) {
+      return;
+    }
+
+    // Changing first/last name after first connection burns all chat/friend history
+    // and rotates cryptographic keys so the old identity becomes unreachable.
+    final officialOnly = _snapshot.conversations
+        .where((c) => c.id == 'channel:official')
+        .toList();
+    _friendPubKeys.clear();
+    _router.resetAllState();
+
     _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(
-        firstName: firstName.trim().isEmpty
-            ? _snapshot.me.firstName
-            : firstName.trim(),
-        lastName: lastName.trim().isEmpty
-            ? _snapshot.me.lastName
-            : lastName.trim(),
+        firstName: cleanFirst,
+        lastName: cleanLast,
       ),
+      friends: const [],
+      conversations: officialOnly,
+      messages: const [],
+      notifications: const [],
+      clearBanner: true,
+      clearMeeting: true,
+      sos: const SosState(active: false),
+      telemetry: _snapshot.telemetry.copyWith(seenCacheSize: 0),
     );
     notifyListeners();
-    if (_initialized) unawaited(_persistIdentity());
+    if (_initialized) {
+      unawaited(_burnAndRekeyAsync(cleanFirst, cleanLast));
+    }
+  }
+
+  Future<void> _burnAndRekeyAsync(String firstName, String lastName) async {
+    final newSeed = _crypto.randomBytes(32);
+    final newKp = await _crypto.keyPairFromSeed(newSeed);
+    final newPub = await _crypto.publicKeyBytes(newKp);
+    final newKeyId = await _crypto.computeSenderKeyId(newPub);
+    final newSquadKey = _crypto.randomBytes(32);
+    final keyHex = WireCodec.bytesToHex(newKeyId);
+    final newUserId = 'me-$keyHex';
+    final newSquadCode =
+        'BP26-NEON-${WireCodec.bytesToHex(newKeyId.sublist(0, 2)).toUpperCase()}';
+
+    _myIdentitySeed = newSeed;
+    _myKeyPair = newKp;
+    _myPubKey = newPub;
+    _mySenderKeyId = newKeyId;
+    _squadRootKey = newSquadKey;
+
+    await _store.wipeAllHistoryAndKeys();
+    for (final c in _snapshot.conversations) {
+      await _store.upsertConversation(c);
+    }
+
+    final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final newEphem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec);
+
+    _snapshot = _copySnapshot(
+      me: LocalUserState(
+        id: newUserId,
+        firstName: firstName,
+        lastName: lastName,
+        delta: _snapshot.me.delta,
+        headingDeg: _snapshot.me.headingDeg,
+        ghostMode: _snapshot.me.ghostMode,
+        autoBatterySaver: _snapshot.me.autoBatterySaver,
+        notificationsEnabled: _snapshot.me.notificationsEnabled,
+        language: _snapshot.me.language,
+        flashSyncActive: _snapshot.me.flashSyncActive,
+        flashHue: _snapshot.me.flashHue,
+        squadCode: newSquadCode,
+        medicalCard: _snapshot.me.medicalCard,
+      ),
+      telemetry: _snapshot.telemetry.copyWith(
+        ephemeralIdHex: WireCodec.bytesToHex(newEphem),
+        seenCacheSize: 0,
+      ),
+    );
+    await _persistIdentity();
+    await _publishLocalBeacon();
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 
   @override
