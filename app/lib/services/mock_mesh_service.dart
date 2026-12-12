@@ -1496,6 +1496,9 @@ class MockMeshService extends MeshService {
   }
 
   @override
+  Future<void> flushLastKnownLocation() async {}
+
+  @override
   void stepSimulation() {
     _tickCount += 1;
     final now = DateTime.now();

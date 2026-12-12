@@ -1301,6 +1301,13 @@ class LocalMeshService extends MeshService {
     await publishEncryptedPosition();
   }
 
+  @override
+  Future<void> flushLastKnownLocation() async {
+    if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
+    _positionThrottle.reset();
+    await publishEncryptedPosition();
+  }
+
   /// Sends this phone's position, encrypted with the squad key and personal X25519
   /// keys. Relays see a `squadLocation` / `directMessage` packet with a hidden
   /// geoHint and random-looking bytes. Nothing is sent in ghost mode, or with no
@@ -2604,11 +2611,12 @@ class LocalMeshService extends MeshService {
   @override
   void setBatteryPct(int pct) {
     final clamped = pct.clamp(0, 100);
+    final prevRole = _snapshot.telemetry.relayRole;
     final nextRole = _snapshot.me.autoBatterySaver
         ? computeRelayRole(
             clamped,
             _snapshot.telemetry.isCharging,
-            _snapshot.telemetry.relayRole,
+            prevRole,
           )
         : RelayRole.relay;
     _snapshot = _copySnapshot(
@@ -2618,7 +2626,14 @@ class LocalMeshService extends MeshService {
       ),
     );
     notifyListeners();
-    if (_initialized) unawaited(_publishLocalBeacon());
+    if (_initialized) {
+      unawaited(_publishLocalBeacon());
+      // Entering Last Breath (<= 15%): send final position immediately before battery dies.
+      if (nextRole == RelayRole.lastBreath &&
+          prevRole != RelayRole.lastBreath) {
+        unawaited(flushLastKnownLocation());
+      }
+    }
   }
 
   @override

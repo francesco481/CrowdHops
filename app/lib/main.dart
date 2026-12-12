@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'backend/local_mesh_service.dart';
 import 'crypto/key_vault.dart';
@@ -29,7 +30,8 @@ class CrowdHopsRoot extends StatefulWidget {
   State<CrowdHopsRoot> createState() => _CrowdHopsRootState();
 }
 
-class _CrowdHopsRootState extends State<CrowdHopsRoot> {
+class _CrowdHopsRootState extends State<CrowdHopsRoot>
+    with WidgetsBindingObserver {
   late final MeshService _service;
   late final bool _ownsService;
   int _tabIndex = 0;
@@ -40,6 +42,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsService = widget.service == null;
     _service = widget.service ??
         LocalMeshService(
@@ -49,7 +52,17 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_service.flushLastKnownLocation());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_ownsService) {
       _service.dispose();
     }

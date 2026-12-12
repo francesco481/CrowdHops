@@ -59,6 +59,7 @@ abstract class MeshService extends ChangeNotifier {
   void setCharging(bool charging);
   void setHeadingDeg(double deg);
   void setMyDelta(GeoDelta4 delta);
+  Future<void> flushLastKnownLocation();
   void setNetworkMode(NetworkMode mode);
   void injectOfficialAlert(String text, {bool spoofed = false});
   void stepSimulation();

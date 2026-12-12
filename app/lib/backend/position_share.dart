@@ -1,14 +1,13 @@
-import '../domain/geo.dart';
 import '../domain/models.dart';
 
 /// Decides when the user's encrypted position is worth broadcasting:
-/// - Immediately after a real movement (>= [minMoveMeters]), bounded by [minInterval]
+/// - Immediately after a real movement (> [minMoveMeters]), bounded by [minInterval]
 /// - At most once per [heartbeat] when standing still, avoiding 30s idle chatter.
 class PositionShareThrottle {
   PositionShareThrottle({
     this.minInterval = const Duration(seconds: 10),
     this.heartbeat = const Duration(seconds: 60),
-    this.minMoveMeters = 5,
+    this.minMoveMeters = 3,
   });
 
   final Duration minInterval;
@@ -24,8 +23,11 @@ class PositionShareThrottle {
     if (lastAt == null || lastDelta == null) return true;
     final elapsed = now.difference(lastAt);
     if (elapsed >= heartbeat) return true;
-    return elapsed >= minInterval &&
-        distanceMeters(lastDelta, delta) >= minMoveMeters;
+    final dx = delta.dx - lastDelta.dx;
+    final dy = delta.dy - lastDelta.dy;
+    final movedOverThreshold =
+        dx * dx + dy * dy > minMoveMeters * minMoveMeters;
+    return elapsed >= minInterval && movedOverThreshold;
   }
 
   void markSent(GeoDelta4 delta, DateTime now) {

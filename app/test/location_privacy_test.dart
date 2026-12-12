@@ -271,7 +271,7 @@ void main() {
   });
 
   group('position change throttle', () {
-    test('skips idle chatter until 60s heartbeat and sends on >=5m move after 10s',
+    test('skips idle chatter until 60s heartbeat and sends on >3m move after 10s',
         () {
       final throttle = PositionShareThrottle();
       final t0 = DateTime(2026, 7, 10, 22, 0, 0);
@@ -284,15 +284,15 @@ void main() {
       expect(throttle.shouldSend(p0, t0.add(const Duration(seconds: 10))), isFalse);
       expect(throttle.shouldSend(p0, t0.add(const Duration(seconds: 30))), isFalse);
 
-      // Small GPS jitter (< 5m) stays quiet.
-      const jitter = GeoDelta4(dx: 102, dy: 202); // ~3m
+      // Small move / jitter (<= 3m exact) stays quiet.
+      const atBoundary = GeoDelta4(dx: 103, dy: 200); // 3.0m
       expect(
-        throttle.shouldSend(jitter, t0.add(const Duration(seconds: 25))),
+        throttle.shouldSend(atBoundary, t0.add(const Duration(seconds: 25))),
         isFalse,
       );
 
-      // Real movement (>= 5m) still respects the 10s cooldown.
-      const moved = GeoDelta4(dx: 108, dy: 200); // 8m
+      // Real movement (> 3m) still respects the 10s cooldown.
+      const moved = GeoDelta4(dx: 104, dy: 200); // 4.0m
       expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 5))), isFalse);
       expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 10))), isTrue);
       throttle.markSent(moved, t0.add(const Duration(seconds: 10)));
@@ -305,7 +305,7 @@ void main() {
       expect(throttle.shouldSend(moved, t0.add(const Duration(seconds: 11))), isTrue);
     });
 
-    test('LocalMeshService stays silent while stationary and sends on >=5m move',
+    test('LocalMeshService stays silent while stationary and sends on >3m move',
         () async {
       var now = DateTime(2026, 7, 10, 22, 0, 0);
       final transport = RecordingTransport();
@@ -317,7 +317,7 @@ void main() {
         positionThrottle: PositionShareThrottle(
           minInterval: const Duration(seconds: 10),
           heartbeat: const Duration(seconds: 60),
-          minMoveMeters: 5,
+          minMoveMeters: 3,
         ),
         clock: () => now,
       );
@@ -337,8 +337,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(distinctPositions(), 1);
 
-      // Moving >=5m after >=10s triggers an immediate broadcast via setMyDelta.
-      service.setMyDelta(const GeoDelta4(dx: 25, dy: 0));
+      // Moving >3m after >=10s triggers an immediate broadcast via setMyDelta.
+      service.setMyDelta(const GeoDelta4(dx: 4, dy: 0));
       await settle();
       expect(distinctPositions(), 2);
 
@@ -348,6 +348,42 @@ void main() {
       expect(distinctPositions(), 3);
 
       service.dispose();
+    });
+
+    test(
+        'friend retains last known location after sender stops signaling or closes app, even across restart',
+        () async {
+      final ana = await phone(dir, 'ana_last');
+      final bob = await phone(dir, 'bob_last');
+
+      final relay = await bob.service.addFriendFromCode(await ana.service.myContactCode());
+      ana.service.setMyDelta(const GeoDelta4(dx: 245, dy: -130));
+      // App enters background / low battery -> flushes last known position immediately.
+      await ana.service.flushLastKnownLocation();
+      await settle();
+
+      for (final raw in ana.transport.sent) {
+        bob.transport.deliver(relay.friendId, raw);
+      }
+      await settle();
+
+      // Ana closes app / phone dies (disposed, no more signals ever sent).
+      ana.service.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final bobFriendBeforeRestart =
+          bob.service.snapshot.friends.firstWhere((f) => f.id == relay.friendId);
+      expect(bobFriendBeforeRestart.delta.dx, 245);
+      expect(bobFriendBeforeRestart.delta.dy, -130);
+      bob.service.dispose();
+
+      // Even if Bob restarts his app, SQLite keeps Ana's last known position.
+      final bobRestarted = await phone(dir, 'bob_last');
+      final bobFriendAfterRestart = bobRestarted.service.snapshot.friends
+          .firstWhere((f) => f.id == relay.friendId);
+      expect(bobFriendAfterRestart.delta.dx, 245);
+      expect(bobFriendAfterRestart.delta.dy, -130);
+      bobRestarted.service.dispose();
     });
   });
 }
