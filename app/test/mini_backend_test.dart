@@ -432,4 +432,57 @@ void main() {
     expect(router.packetsSuppressedTrickle, 1);
     expect(router.pendingOutboundCount, 0);
   });
+
+  test('LocalMeshService supports QR friend exchange, safety codes, and group QR invites', () async {
+    final crypto = MeshCrypto();
+    final alice = LocalMeshService(
+      crypto: crypto,
+      transport: LoopbackSimTransport(
+        crypto: crypto,
+        squadRootKey: kDefaultSquadRootKey,
+        autoTick: false,
+      ),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+    );
+    final bob = LocalMeshService(
+      crypto: crypto,
+      transport: LoopbackSimTransport(
+        crypto: crypto,
+        squadRootKey: kDefaultSquadRootKey,
+        autoTick: false,
+      ),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+    );
+    await Future.wait([alice.initialize(), bob.initialize()]);
+
+    // Friend QR key exchange & symmetric safety code
+    final aliceCode = await alice.myContactCode();
+    final bobCode = await bob.myContactCode();
+    expect(aliceCode.startsWith('crowdhops://friend?'), true);
+
+    final resA = await alice.addFriendFromCode(bobCode);
+    final resB = await bob.addFriendFromCode(aliceCode);
+    expect(resA.alreadyKnown, false);
+    expect(resB.alreadyKnown, false);
+    expect(resA.safetyCode, resB.safetyCode);
+    expect(alice.snapshot.conversations.any((c) => c.id == 'dm:${resA.friendId}'), true);
+
+    // Group QR invite & join
+    final groupId = alice.createGroup('Afterparty Cort');
+    final inviteCode = await alice.groupInviteCode(groupId);
+    expect(inviteCode.startsWith('crowdhops://join?'), true);
+
+    final joined = await bob.joinGroupFromCode(inviteCode);
+    expect(joined.alreadyMember, false);
+    expect(joined.name, 'Afterparty Cort');
+    expect(bob.snapshot.conversations.any((c) => c.id == joined.conversationId), true);
+
+    final joinedAgain = await bob.joinGroupFromCode(inviteCode);
+    expect(joinedAgain.alreadyMember, true);
+
+    alice.dispose();
+    bob.dispose();
+  });
 }

@@ -88,6 +88,7 @@ Fits inside a single negotiated BLE GATT frame (`MTU >= 185`).
 | `SquadLocation` | `3` | `2` (`Normal`) | Optional | Yes (Squad key) |
 | `ZonePulse` | `4` | `3` (`Background`) | No | No (anonymous aggregated zone score) |
 | `LostPhone` | `5` | `3` (`Background`) | Yes (64 B) | No |
+| `DirectMessage` | `6` | `2` (`Normal`) | No (sender authenticated by ECDH) | Yes (recipient's X25519 key) |
 
 ### Signature Preimage Rule (Relay-Safe Signatures)
 Relays MUST decrement `ttl` (offset `2`) and increment `hopCount` (offset `3`) without invalidating the end-to-end Ed25519 signature. Therefore, the signature is computed and verified over bytes `[0 ..< 25 + payloadLen]` **with offsets `2` (`ttl`) and `3` (`hopCount`) zeroed (`0x00`)**.
@@ -96,6 +97,31 @@ Relays MUST decrement `ttl` (offset `2`) and increment `hopCount` (offset `3`) w
 - Key derivation: `squadEncKey = HKDF-SHA256(ikm: squadRootKey, info: "crowdhops-squad-v1")` (`32 bytes`).
 - Associated Authenticated Data (`AAD`): header bytes `[0..1] || [4..<24]` (immutable packet header fields — prevents tampering with `type`, `msgId`, `senderKeyId`, `timestamp`, or `geoHint`).
 - Payload layout inside `payload[0..<N]`: `nonce (12 B) || ciphertext (M B) || gcmTag (16 B)`.
+
+### Direct Message E2EE (`DirectMessage`)
+Only the recipient can decrypt; relays forward it blind. Each user has a long-term X25519 key `S` (sender) / `R` (recipient), exchanged by QR scan.
+- Payload layout: `recipientTag (4 B) || ephPub (32 B) || ciphertext (M B) || gcmTag (16 B)`, so at most **103 bytes** of plaintext.
+- `pairKey = HKDF-SHA256(ikm: X25519(S, R), salt: empty, info: "crowdhops-dm-tag-v1")`; `recipientTag = HMAC-SHA256(pairKey, msgId)[0..<4]`. Only the two friends can compute it, so relays cannot see who the message is for.
+- A fresh ephemeral key `e` is generated per message. `key (32 B) || nonce (12 B) = HKDF-SHA256(ikm: X25519(e, R) || X25519(S, R), salt: ephPub || S_pub || R_pub, info: "crowdhops-dm-v1")`. The nonce is derived, not sent, because the key is never reused.
+- AAD: immutable header bytes `[0..1] || [4..<24]` followed by `recipientTag || ephPub`.
+- `senderKeyId` = `SHA-256(ephPub)[0..<4]`. It changes per message and hides the sender from relays.
+- Receiving node: dedupe by `msgId`, then check `recipientTag` against each contact. On a match, decrypt; on no match or failure, relay it if `ttl > 0`.
+- Reference implementation: `app/lib/crypto/dm_cipher.dart`.
+
+### Friend QR Code (key exchange)
+Public keys are exchanged only by scanning in person; a key that arrives over the mesh is never trusted.
+- Payload: `crowdhops://friend?v=1&n=<name, URL-encoded, max 40 chars>&x=<X25519 pub>&s=<Ed25519 pub>`, with keys as base64url without padding (43 chars each). It contains no secret.
+- Contact id: `c-` followed by the hex of `SHA-256(Ed25519 pub)[0..<4]`.
+- Both people scan each other: the recipient's key encrypts, and the sender's key lets the recipient authenticate it.
+- Safety code: `SHA-256("crowdhops-safety-v1" || min(K_a, K_b) || max(K_a, K_b))`, where `K = X25519 pub || Ed25519 pub` and keys are ordered bytewise. The first 4 bytes are read as a big-endian `UInt32`, then reduced `mod 10^8` and shown as `dddd dddd`. Both phones show the same code; if they differ, a key was swapped.
+- Reference implementation: `app/lib/crypto/contact_code.dart`.
+
+### Group Invite QR Code (squad key)
+- Payload: `crowdhops://join?v=1&name=<group, URL-encoded, max 40 chars>&k=<squadRootKey>`, with the 32-byte key as base64url without padding. This is the format from `docs/CONTRACT.md`.
+- **It contains the group secret.** Anyone who scans or photographs it can read every message of the group, so it is shown only face to face, with a warning on screen.
+- The joiner derives `squadEncKey` from `k` (§4). The local conversation id is `group:` followed by the first 12 hex characters of `groupTag`, so the same invite always maps to the same conversation. An invite whose `groupTag` the phone already holds is recognised as an existing membership.
+- Leaving a group does not revoke the key; that would need a new key, shared by a new invite.
+- Reference implementation: `app/lib/crypto/group_invite.dart`.
 
 ---
 

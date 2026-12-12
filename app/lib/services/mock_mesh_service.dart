@@ -1,13 +1,25 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import '../domain/geo.dart';
 import '../domain/l10n.dart';
 import '../domain/models.dart';
+import '../crypto/bytes.dart';
+import '../crypto/contact_code.dart';
+import '../crypto/group_invite.dart';
+import '../crypto/identity.dart';
+import '../crypto/key_vault.dart';
+import '../crypto/squad_cipher.dart';
+import 'crypto_mesh_sim.dart';
 import 'local_push_bridge.dart';
 import 'mesh_service.dart';
 
 class MockMeshService extends MeshService {
-  MockMeshService({bool autoTick = true}) : _autoTick = autoTick {
+  /// [keyVault] stores this device's identity and squad keys. Without one,
+  /// keys live in memory only and change on every start (fine for tests).
+  MockMeshService({bool autoTick = true, KeyVault? keyVault})
+      : _autoTick = autoTick,
+        _keyVault = keyVault ?? KeyVault(MemorySecretStore()) {
     final now = DateTime.now();
 
     final initialMessages = <MeshMessage>[
@@ -315,6 +327,8 @@ class MockMeshService extends MeshService {
       ),
     );
 
+    _sim = _createSim();
+
     if (_autoTick) {
       _timer = Timer.periodic(
         const Duration(milliseconds: 2500),
@@ -330,9 +344,284 @@ class MockMeshService extends MeshService {
   Timer? _timer;
   Timer? _bannerTimer;
   int _tickCount = 0;
+  bool _disposed = false;
+
+  /// Real encryption over a simulated relay path (see crypto_mesh_sim.dart).
+  late final Future<CryptoMeshSim> _sim;
+  final _pending = <Future<void>>{};
+  final KeyVault _keyVault;
 
   @override
   MeshSnapshot get snapshot => _snapshot;
+
+  Future<CryptoMeshSim> _createSim() async {
+    // The local identity and squad keys survive restarts; the simulated
+    // friends and relays are throwaway phones with fresh keys each run.
+    Identity? identity;
+    var squads = <String, SquadKey>{};
+    var squadNames = <String, String>{};
+    var contacts = <Contact>[];
+    var persist = true;
+    try {
+      identity = await _keyVault.loadOrCreateIdentity();
+      squads = await _keyVault.loadSquads();
+      squadNames = await _keyVault.loadSquadNames();
+      contacts = await _keyVault.loadContacts();
+    } on Object catch (e) {
+      // Storage unavailable (e.g. missing platform support): keep the demo
+      // working with in-memory keys rather than breaking every message.
+      debugPrint('CrowdHops: secure storage unavailable ($e); keys not saved');
+      persist = false;
+    }
+    final sim = await CryptoMeshSim.create(
+      users: {
+        _snapshot.me.id: 'Tu',
+        for (final f in _snapshot.friends) f.id: f.name,
+      },
+      relayNames: const ['Relay-7f02', 'Relay-c812', 'Relay-11aa', 'Relay-a94f'],
+      localIdentity: identity,
+      squads: squads,
+      onSquadCreated: persist ? _saveSquad : null,
+    );
+    for (final c in contacts) {
+      sim.addExternalContact(c.id, c.name, c.identity);
+      _addContactToSnapshot(c);
+    }
+    // Groups created here or joined by QR in an earlier session.
+    for (final id in squads.keys) {
+      _addGroupToSnapshot(id, squadNames[id] ?? 'Grup');
+    }
+    return sim;
+  }
+
+  @override
+  Future<String> groupInviteCode(String conversationId) async {
+    final conv = _snapshot.conversations
+        .where((c) => c.id == conversationId)
+        .firstOrNull;
+    if (conv == null || conv.kind != ConversationKind.group) {
+      throw ArgumentError.value(conversationId, 'conversationId', 'not a group');
+    }
+    final squad = await (await _sim).squadKeyFor(conversationId);
+    return GroupInviteCode.encode(name: conv.title, squad: squad);
+  }
+
+  @override
+  Future<GroupJoinResult> joinGroupFromCode(String code) async {
+    final invite = await GroupInviteCode.parse(code);
+    final sim = await _sim;
+    final existing = sim.conversationForGroupTag(invite.squad.groupTag);
+    if (existing != null) {
+      final title = _snapshot.conversations
+              .where((c) => c.id == existing)
+              .map((c) => c.title)
+              .firstOrNull ??
+          invite.name;
+      return GroupJoinResult(
+        conversationId: existing,
+        name: title,
+        alreadyMember: true,
+      );
+    }
+
+    // The id comes from the key, so scanning the same invite on two phones
+    // (or twice) lands in the same conversation.
+    final id = 'group:${invite.squad.groupTag.substring(0, 12)}';
+    sim.joinSquad(id, invite.squad);
+    _addGroupToSnapshot(id, invite.name);
+    try {
+      await _keyVault.saveSquad(id, invite.squad, name: invite.name);
+    } on Object catch (e) {
+      debugPrint('CrowdHops: could not save squad key ($e)');
+    }
+    return GroupJoinResult(
+      conversationId: id,
+      name: invite.name,
+      alreadyMember: false,
+    );
+  }
+
+  void _addGroupToSnapshot(String id, String name) {
+    if (_disposed || _snapshot.conversations.any((c) => c.id == id)) return;
+    final words = name.split(' ').where((w) => w.isNotEmpty).toList();
+    final initials = words.take(2).map((w) => w[0]).join().toUpperCase();
+    _snapshot = _copySnapshot(
+      conversations: [
+        Conversation(
+          id: id,
+          kind: ConversationKind.group,
+          title: name,
+          subtitle: 'Grup privat · E2EE',
+          avatarText: initials.isEmpty ? 'GR' : initials,
+          unreadCount: 0,
+        ),
+        ..._snapshot.conversations,
+      ],
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<String> myContactCode() async {
+    final sim = await _sim;
+    return ContactCode.encode(
+      name: _snapshot.me.fullName,
+      identity: sim.publicIdentityOf(_snapshot.me.id),
+    );
+  }
+
+  @override
+  Future<FriendAddResult> addFriendFromCode(String code) async {
+    final contact = await ContactCode.parse(code);
+    final sim = await _sim;
+    final mine = sim.publicIdentityOf(_snapshot.me.id);
+    if (constantTimeEquals(
+        contact.identity.signPublicKey, mine.signPublicKey)) {
+      throw const FormatException('This is your own code');
+    }
+    final alreadyKnown = _snapshot.friends.any((f) => f.id == contact.id);
+
+    sim.addExternalContact(contact.id, contact.name, contact.identity);
+    _addContactToSnapshot(contact);
+    try {
+      await _keyVault.saveContact(contact);
+    } on Object catch (e) {
+      debugPrint('CrowdHops: could not save contact ($e)');
+    }
+    return FriendAddResult(
+      friendId: contact.id,
+      name: contact.name,
+      alreadyKnown: alreadyKnown,
+      safetyCode: await safetyCode(mine, contact.identity),
+    );
+  }
+
+  /// Shows a QR-added friend on the radar and in chat. Their position is
+  /// unknown until a real transport delivers one, so they stay where you
+  /// met (your position at scan time) and the simulation does not move them.
+  void _addContactToSnapshot(Contact c) {
+    if (_disposed || _snapshot.friends.any((f) => f.id == c.id)) return;
+    final words = c.name.split(' ').where((w) => w.isNotEmpty).toList();
+    final initials = words.take(2).map((w) => w[0]).join().toUpperCase();
+    final l10n = L10n(_snapshot.me.language);
+
+    _snapshot = _copySnapshot(
+      friends: [
+        ..._snapshot.friends,
+        FriendNode(
+          id: c.id,
+          name: c.name,
+          ephemeralIdHex: c.identity.keyIdHex,
+          delta: _snapshot.me.delta,
+          batteryPct: 100,
+          lastSeenAt: DateTime.now(),
+          hops: 0,
+          rssi: -55,
+          isLostPhone: false,
+          flashSyncActive: false,
+          flashHue: 155,
+          quickStatus: l10n.addedByQr,
+        ),
+      ],
+      conversations: [
+        ..._snapshot.conversations,
+        Conversation(
+          id: 'dm:${c.id}',
+          kind: ConversationKind.dm,
+          title: c.name,
+          subtitle: 'DM · E2EE',
+          avatarText: initials.isEmpty ? '?' : initials,
+          unreadCount: 0,
+          friendId: c.id,
+        ),
+      ],
+    );
+    notifyListeners();
+  }
+
+  static bool _isQrContact(String friendId) => friendId.startsWith('c-');
+
+  Future<void> _saveSquad(String conversationId, SquadKey key) async {
+    final name = _snapshot.conversations
+        .where((c) => c.id == conversationId)
+        .map((c) => c.title)
+        .firstOrNull;
+    try {
+      await _keyVault.saveSquad(conversationId, key, name: name);
+    } on Object catch (e) {
+      debugPrint('CrowdHops: could not save squad key ($e)');
+    }
+  }
+
+  @visibleForTesting
+  Future<CryptoMeshSim> get cryptoSim => _sim;
+
+  /// Completes when every in-flight encrypted delivery has landed.
+  @visibleForTesting
+  Future<void> get idle async {
+    while (_pending.isNotEmpty) {
+      await Future.wait(_pending.toList());
+    }
+  }
+
+  void _track(Future<void> work) {
+    late final Future<void> tracked;
+    tracked = work.catchError((Object e, StackTrace st) {
+      debugPrint('CrowdHops crypto delivery failed: $e\n$st');
+    }).whenComplete(() => _pending.remove(tracked));
+    _pending.add(tracked);
+  }
+
+  static const _demoSquadId = 'group:squad-bp42';
+
+  /// A simulated friend to show as the reader of squad messages the local
+  /// user sends. Only the built-in demo squad has simulated members; any
+  /// other group's members are real phones (they joined by QR), so null.
+  String? _squadReaderId(String conversationId) {
+    if (conversationId != _demoSquadId) return null;
+    final simulated =
+        _snapshot.friends.where((f) => !_isQrContact(f.id)).toList();
+    if (simulated.isEmpty) return null;
+    return simulated
+        .firstWhere((f) => !f.isLostPhone, orElse: () => simulated.first)
+        .id;
+  }
+
+  int _randomRelayCount() => 1 + _rng.nextInt(3);
+
+  MeshMessage _deliveredMessage({
+    required String msgId,
+    required String conversationId,
+    required PacketType type,
+    required String senderName,
+    required SimDelivery d,
+    required DateTime timestamp,
+  }) {
+    return MeshMessage(
+      msgId: msgId,
+      conversationId: conversationId,
+      type: type,
+      priority: QoSPriority.normalP2,
+      ttl: d.ttl,
+      hopCount: d.hopCount,
+      senderId: d.senderId,
+      senderName: senderName,
+      text: d.text,
+      timestamp: timestamp,
+      verifiedEd25519: false,
+      encryptedE2EE: true,
+      hopTrace: d.trace.map((h) => h.node).toList(),
+      wireTrace: d.trace,
+    );
+  }
+
+  String _nameOf(String userId) => userId == _snapshot.me.id
+      ? 'Tu'
+      : _snapshot.friends
+              .where((f) => f.id == userId)
+              .map((f) => f.name)
+              .firstOrNull ??
+          userId;
 
   MeshSnapshot _copySnapshot({
     LocalUserState? me,
@@ -373,6 +662,7 @@ class MockMeshService extends MeshService {
   }
 
   void _enqueueMessage(MeshMessage msg, {bool triggerNotify = true}) {
+    if (_disposed) return;
     if (_seenMsgIds.contains(msg.msgId)) {
       _snapshot = _copySnapshot(
         telemetry: _snapshot.telemetry.copyWith(
@@ -493,23 +783,65 @@ class MockMeshService extends MeshService {
       createdAt: DateTime.now(),
     );
     _snapshot = _copySnapshot(activeMeeting: meeting);
-    _enqueueMessage(
-      MeshMessage(
-        msgId: 'meet-${_randomHex(4)}',
-        conversationId: conversationId,
-        type: PacketType.squadLocation,
-        priority: QoSPriority.normalP2,
-        ttl: 6,
-        hopCount: 0,
-        senderId: _snapshot.me.id,
-        senderName: 'Tu',
-        text: l10n.meetingProposedMsg(rec.zoneName, rec.avgDistM),
-        timestamp: DateTime.now(),
-        verifiedEd25519: false,
-        encryptedE2EE: true,
-        hopTrace: ['Tu (Smart Meeting)', 'Squad'],
-      ),
+    notifyListeners();
+    _sendEncrypted(
+      msgId: 'meet-${_randomHex(4)}',
+      conversationId: conversationId,
+      text: l10n.meetingProposedMsg(rec.zoneName, rec.avgDistM),
+      squadType: PacketType.squadLocation,
+      displayType: PacketType.squadLocation,
     );
+  }
+
+  /// Encrypts a message from the local user and carries it through relays.
+  /// DMs use the recipient's key; anything else uses the squad key.
+  /// [displayType] is how the chat renders it (e.g. a meeting card).
+  void _sendEncrypted({
+    required String msgId,
+    required String conversationId,
+    required String text,
+    PacketType squadType = PacketType.squadChat,
+    PacketType? displayType,
+  }) {
+    final convIdx =
+        _snapshot.conversations.indexWhere((c) => c.id == conversationId);
+    final conv = convIdx == -1 ? null : _snapshot.conversations[convIdx];
+    final dmFriendId =
+        conv?.kind == ConversationKind.dm ? conv!.friendId : null;
+    final meId = _snapshot.me.id;
+    final timestamp = DateTime.now();
+    final relays = _randomRelayCount();
+
+    _track(() async {
+      final sim = await _sim;
+      final SimDelivery d;
+      if (dmFriendId != null) {
+        d = await sim.sendDm(
+          fromId: meId,
+          toId: dmFriendId,
+          text: text,
+          relayCount: relays,
+        );
+      } else {
+        d = await sim.sendSquad(
+          conversationId: conversationId,
+          fromId: meId,
+          readerId: _squadReaderId(conversationId),
+          text: text,
+          type: squadType,
+          relayCount: relays,
+        );
+      }
+      _enqueueMessage(_deliveredMessage(
+        msgId: msgId,
+        conversationId: conversationId,
+        type: displayType ??
+            (dmFriendId != null ? PacketType.directMessage : squadType),
+        senderName: 'Tu',
+        d: d,
+        timestamp: timestamp,
+      ));
+    }());
   }
 
   @override
@@ -527,24 +859,36 @@ class MockMeshService extends MeshService {
     ];
     final pick = prompts[_tickCount % prompts.length];
     _tickCount += 1;
+    final (fromId, _, conversationId, text) = pick;
+    final isDm = conversationId.startsWith('dm:');
+    final meId = _snapshot.me.id;
+    final msgId = 'in-${_randomHex(4)}';
+    final timestamp = DateTime.now();
+    final relays = _randomRelayCount();
 
-    _enqueueMessage(
-      MeshMessage(
-        msgId: 'in-${_randomHex(4)}',
-        conversationId: pick.$3,
-        type: PacketType.squadChat,
-        priority: QoSPriority.normalP2,
-        ttl: 5,
-        hopCount: 2,
-        senderId: pick.$1,
-        senderName: pick.$2,
-        text: pick.$4,
-        timestamp: DateTime.now(),
-        verifiedEd25519: false,
-        encryptedE2EE: true,
-        hopTrace: [pick.$2, 'Tu'],
-      ),
-    );
+    // The friend's phone encrypts; strangers relay; this phone decrypts.
+    // Text and sender shown in chat come out of the decryption.
+    _track(() async {
+      final sim = await _sim;
+      final d = isDm
+          ? await sim.sendDm(
+              fromId: fromId, toId: meId, text: text, relayCount: relays)
+          : await sim.sendSquad(
+              conversationId: conversationId,
+              fromId: fromId,
+              readerId: meId,
+              text: text,
+              relayCount: relays,
+            );
+      _enqueueMessage(_deliveredMessage(
+        msgId: msgId,
+        conversationId: conversationId,
+        type: isDm ? PacketType.directMessage : PacketType.squadChat,
+        senderName: _nameOf(d.senderId),
+        d: d,
+        timestamp: timestamp,
+      ));
+    }());
   }
 
   @override
@@ -557,22 +901,32 @@ class MockMeshService extends MeshService {
     final isChannel = convIdx != -1 &&
         _snapshot.conversations[convIdx].kind == ConversationKind.channel;
 
+    if (!isChannel) {
+      _sendEncrypted(
+        msgId: 'msg-${_randomHex(4)}',
+        conversationId: conversationId,
+        text: trimmed,
+      );
+      return;
+    }
+
+    // Public zone channel: readable by everyone by design.
     _enqueueMessage(
       MeshMessage(
         msgId: 'msg-${_randomHex(4)}',
         conversationId: conversationId,
-        type: isChannel ? PacketType.zonePulse : PacketType.squadChat,
-        priority: isChannel ? QoSPriority.backgroundP3 : QoSPriority.normalP2,
-        ttl: isChannel ? 4 : 6,
+        type: PacketType.zonePulse,
+        priority: QoSPriority.backgroundP3,
+        ttl: 4,
         hopCount: 0,
         senderId: _snapshot.me.id,
         senderName: 'Tu',
         text: trimmed,
         timestamp: DateTime.now(),
         verifiedEd25519: false,
-        encryptedE2EE: !isChannel,
+        encryptedE2EE: false,
         hopTrace: [
-          isChannel ? 'Tu (Public)' : 'Tu (AES-GCM)',
+          'Tu (Public)',
           '${_snapshot.telemetry.activeBlePeers} peers BLE',
         ],
       ),
@@ -625,6 +979,10 @@ class MockMeshService extends MeshService {
       conversations: [newConv, ..._snapshot.conversations],
     );
     notifyListeners();
+    // New group: generate its squad key now and save it.
+    _track(() async {
+      await (await _sim).squadKeyFor(id);
+    }());
     return id;
   }
 
@@ -962,7 +1320,7 @@ class MockMeshService extends MeshService {
     final movedFriends = <FriendNode>[];
     for (var i = 0; i < _snapshot.friends.length; i++) {
       final f = _snapshot.friends[i];
-      if (f.isLostPhone || f.batteryPct <= 10) {
+      if (f.isLostPhone || f.batteryPct <= 10 || _isQrContact(f.id)) {
         movedFriends.add(f);
         continue;
       }
@@ -1002,6 +1360,7 @@ class MockMeshService extends MeshService {
 
   @override
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     _bannerTimer?.cancel();
     super.dispose();
