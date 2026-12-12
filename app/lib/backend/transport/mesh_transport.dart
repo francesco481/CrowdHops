@@ -113,18 +113,14 @@ class NativePlatformMeshTransport implements MeshTransport {
 
   @override
   Future<void> start({required String displayName}) async {
-    if (_started || kIsWeb) return;
-    _sub = _events.receiveBroadcastStream().listen(
+    if (kIsWeb) return;
+    _sub ??= _events.receiveBroadcastStream().listen(
       _handleNativeEvent,
       onError: (_) {},
     );
     try {
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        // Android grants Bluetooth, nearby-device and location access only
-        // when asked; without it the radios stay silent.
-        await requestPermissions()
-            .timeout(const Duration(minutes: 2), onTimeout: () => false);
-      }
+      // Permissions are asked by the service after the name screen; the
+      // native side starts each radio as its permission is granted.
       await _method.invokeMethod<void>('start', {'displayName': displayName});
       _started = true;
     } on MissingPluginException {

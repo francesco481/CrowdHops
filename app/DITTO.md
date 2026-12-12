@@ -43,7 +43,7 @@ Setările stau în `app/.env` (copiază `app/.env.template`; fișierul nu ajunge
 | `MAP_REGION=costinesti` | `bucuresti` | harta și centrul ei: Romexpo sau Costinești. Toate telefoanele trebuie să aibă aceeași hartă. |
 | `TAP_TO_MOVE=false` | `true` | o atingere pe hartă mută poziția proprie (util în interior, fără GPS). Următoarea citire GPS o înlocuiește. |
 | `SHOW_HEATMAP=true` | `false` | harta de aglomerație, desenată din date demo |
-| `MESH_TRANSPORT=native` | `ditto` | transportul propriu (Multipeer/Nearby + BLE), păstrat ca rezervă. `MESH_TRANSPORT=native ./run-device.sh ID`. Nu leagă iPhone cu Android. |
+| `MESH_TRANSPORT=native` | `ditto` | transportul propriu al lui Francesco: BLE GATT comun pentru Android și iPhone, plus Multipeer/Nearby. `MESH_TRANSPORT=native ./run-device.sh ID`. În bara de sus scrie `Radio propriu · N în jur`. |
 
 Se adaugă cu `--dart-define=NUME=valoare`.
 

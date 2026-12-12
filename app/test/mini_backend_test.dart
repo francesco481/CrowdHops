@@ -964,4 +964,93 @@ void main() {
     bob.dispose();
     carol.dispose();
   });
+
+  test('Native hardware transport requests permissions on onboarding, sends once per packet, and bounds long E2EE DMs', () async {
+    final bus = _InMemoryRadioBus();
+    final nativeA = _TrackingNativeEndpointTransport('native-a', bus);
+    final nativeB = _RadioEndpointTransport('native-b', bus);
+
+    final alice = LocalMeshService(
+      transport: nativeA,
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: nativeB,
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize()]);
+
+    // Before onboarding completes, native permissions are not popped prematurely.
+    expect(nativeA.permissionRequests, 0);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'Native');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'Native');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    expect(nativeA.permissionRequests, 1);
+    expect(nativeA.startCalls, greaterThanOrEqualTo(2));
+
+    // Pair Alice <-> Bob via 1-scan QR so Alice has a QR friend in _snapshot.friends.
+    final bobQr = await bob.myContactCode();
+    await alice.addFriendFromCode(bobQr);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await bob.acceptFriendRequest(bob.snapshot.pendingFriendRequests.first.contactId);
+
+    nativeA.broadcastCount = 0;
+    nativeA.targetedCount = 0;
+
+    // Send a DM longer than 103 bytes -> must truncate UTF-8 cleanly, use DmCipher,
+    // broadcast exactly once on native hardware, and arrive intact at Bob!
+    final aliceFriend = alice.snapshot.friends.first;
+    final longText = List.filled(140, 'A').join();
+    alice.sendMessage('dm:${aliceFriend.id}', longText);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect(nativeA.broadcastCount, 1);
+    expect(nativeA.targetedCount, 0);
+    final bobDm = bob.snapshot.messages.where((m) => m.type == PacketType.directMessage).toList();
+    expect(bobDm, hasLength(1));
+    expect(bobDm.first.text.length, 103);
+
+    alice.dispose();
+    bob.dispose();
+  });
+}
+
+class _TrackingNativeEndpointTransport extends _RadioEndpointTransport {
+  int permissionRequests = 0;
+  int startCalls = 0;
+  int broadcastCount = 0;
+  int targetedCount = 0;
+
+  _TrackingNativeEndpointTransport(super.nodeId, super.bus);
+
+  @override
+  bool get isNativeHardware => true;
+
+  @override
+  Future<bool> requestPermissions() async {
+    permissionRequests++;
+    return true;
+  }
+
+  @override
+  Future<void> start({required String displayName}) async {
+    startCalls++;
+  }
+
+  @override
+  Future<void> broadcastPacket(Uint8List packetBytes, {String? slot}) async {
+    broadcastCount++;
+    await super.broadcastPacket(packetBytes);
+  }
+
+  @override
+  Future<void> sendPacketToPeer(String peerId, Uint8List packetBytes, {String? slot}) async {
+    targetedCount++;
+    await super.sendPacketToPeer(peerId, packetBytes);
+  }
 }

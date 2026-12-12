@@ -91,6 +91,11 @@ class LocalMeshService extends MeshService {
 
   /// Newest position timestamp applied per sender key id (drops replays).
   final Map<String, int> _lastPositionSec = {};
+
+  /// Passive mesh-wide crowd observations per zone (`zoneId -> peerId -> (count, at)`),
+  /// collected from all nearby BLE beacons & zonePulses (not just friends).
+  static const Duration _zoneDensityWindow = Duration(minutes: 5);
+  final Map<int, Map<String, ({int count, DateTime at})>> _zonePeerCounts = {};
   Timer? _bannerTimer;
   Future<void>? _initFuture;
   bool _initialized = false;
@@ -289,6 +294,7 @@ class LocalMeshService extends MeshService {
                 crypto: _crypto,
                 squadRootKey: _squadRootKey,
                 autoTick: _autoTick,
+                emitVirtualCrowd: !_requireOnboarding,
               ));
 
     _subs.add(_transport.inboundBeacons.listen(_onInboundBeacon));
@@ -304,6 +310,9 @@ class LocalMeshService extends MeshService {
       }
     }));
 
+    if (_transport.isNativeHardware && !_snapshot.me.needsOnboarding) {
+      await _transport.requestPermissions();
+    }
     await _transport.start(displayName: _snapshot.me.fullName);
     await _ensureE2eeReady();
     final transport = _transport;
@@ -729,7 +738,17 @@ class LocalMeshService extends MeshService {
   void _onPeerCountChanged(int count) {
     if (_disposed) return;
     final prev = _snapshot.telemetry.activeBlePeers;
+    final now = _clock();
+    final myZoneId = _nearestZoneId(_snapshot.me.delta);
+    for (final entry in _zonePeerCounts.values) {
+      entry.remove('me-local');
+    }
+    if (count > 0) {
+      (_zonePeerCounts[myZoneId] ??= {})['me-local'] = (count: count, at: now);
+    }
+    final updatedZones = _computeUpdatedZones(now);
     _snapshot = _copySnapshot(
+      zones: updatedZones,
       telemetry: _snapshot.telemetry.copyWith(activeBlePeers: count),
     );
     notifyListeners();
@@ -742,12 +761,12 @@ class LocalMeshService extends MeshService {
   void _onInboundBeacon(InboundBeaconEvent event) {
     if (_disposed) return;
     final frame = event.frame;
-    final now = DateTime.now();
+    final now = _clock();
 
-    var changed = false;
+    var friendChanged = false;
     final updatedFriends = _snapshot.friends.map((f) {
       if (f.id == event.peerId || f.ephemeralIdHex == frame.ephemeralIdHex) {
-        changed = true;
+        friendChanged = true;
         // Beacons are unauthenticated and readable by anyone, so their
         // coordinates are ignored: positions come only from encrypted
         // squadLocation packets (see _applyFriendPosition).
@@ -762,29 +781,80 @@ class LocalMeshService extends MeshService {
       return f;
     }).toList();
 
-    // Update nearby zone density passively from beacon frames.
-    final updatedZones = _snapshot.zones.map((z) {
-      if (z.id == frame.zoneId && frame.neighborCount > 0) {
-        final blended = ((z.neighborDensity * 3 + frame.neighborCount) / 4).round();
-        return FestivalZone(
-          id: z.id,
-          name: z.name,
-          kind: z.kind,
-          delta: z.delta,
-          neighborDensity: blended,
-          estimatedWaitMin: z.estimatedWaitMin,
-          hypeVotes: z.hypeVotes,
-          crowdedVotes: z.crowdedVotes,
-          hasAnchorBeacon: z.hasAnchorBeacon,
-        );
+    // Update zone density passively from ALL mesh beacons (friends + strangers).
+    final zonesChanged = _recordZoneObservation(
+      zoneId: frame.zoneId,
+      peerId: event.peerId,
+      neighborCount: frame.neighborCount,
+      now: now,
+    );
+    final updatedZones = zonesChanged ? _computeUpdatedZones(now) : null;
+
+    if (friendChanged || updatedZones != null) {
+      _snapshot = _copySnapshot(
+        friends: friendChanged ? updatedFriends : null,
+        zones: updatedZones,
+      );
+      notifyListeners();
+    }
+  }
+
+  int _nearestZoneId(GeoDelta4 delta) {
+    if (_snapshot.zones.isEmpty) return 1;
+    var best = _snapshot.zones.first;
+    var bestDist = distanceMeters(delta, best.delta);
+    for (var i = 1; i < _snapshot.zones.length; i++) {
+      final z = _snapshot.zones[i];
+      final d = distanceMeters(delta, z.delta);
+      if (d < bestDist) {
+        bestDist = d;
+        best = z;
+      }
+    }
+    return best.id;
+  }
+
+  bool _recordZoneObservation({
+    required int zoneId,
+    required String peerId,
+    required int neighborCount,
+    required DateTime now,
+  }) {
+    if (!_snapshot.zones.any((z) => z.id == zoneId)) return false;
+    final zoneMap = _zonePeerCounts[zoneId] ??= {};
+    final clamped = neighborCount.clamp(0, 255);
+    final prev = zoneMap[peerId];
+    zoneMap[peerId] = (count: clamped, at: now);
+    return prev == null || prev.count != clamped || now.difference(prev.at).inSeconds >= 5;
+  }
+
+  List<FestivalZone>? _computeUpdatedZones(DateTime now) {
+    var anyChanged = false;
+    final nextZones = _snapshot.zones.map((z) {
+      final peers = _zonePeerCounts[z.id];
+      if (peers != null) {
+        peers.removeWhere((_, v) => now.difference(v.at) > _zoneDensityWindow);
+      }
+      if (peers == null || peers.isEmpty) {
+        if (_requireOnboarding && z.neighborDensity != 0) {
+          anyChanged = true;
+          return z.copyWith(neighborDensity: 0);
+        }
+        return z;
+      }
+      var maxReported = 0;
+      for (final obs in peers.values) {
+        if (obs.count > maxReported) maxReported = obs.count;
+      }
+      final estDensity =
+          maxReported > 0 ? math.max(maxReported + 1, peers.length) : peers.length;
+      if (estDensity != z.neighborDensity) {
+        anyChanged = true;
+        return z.copyWith(neighborDensity: estDensity);
       }
       return z;
     }).toList();
-
-    if (changed) {
-      _snapshot = _copySnapshot(friends: updatedFriends, zones: updatedZones);
-      notifyListeners();
-    }
+    return anyChanged ? nextZones : null;
   }
 
   Future<void> _onInboundPacket(InboundPacketEvent event) async {
@@ -1037,6 +1107,18 @@ class LocalMeshService extends MeshService {
 
       case PacketType.zonePulse:
         final zp = WireCodec.decodeZonePulse(packet.payload);
+        final pulseNow = _clock();
+        if (_recordZoneObservation(
+          zoneId: zp.zoneId,
+          peerId: peerId,
+          neighborCount: zp.neighborCount,
+          now: pulseNow,
+        )) {
+          final updatedZones = _computeUpdatedZones(pulseNow);
+          if (updatedZones != null) {
+            _snapshot = _copySnapshot(zones: updatedZones);
+          }
+        }
         reportZoneVibe(zp.zoneId, isHype: zp.isHype);
         break;
 
@@ -1549,7 +1631,7 @@ class LocalMeshService extends MeshService {
       flashSyncActive: _snapshot.me.flashSyncActive,
       isCharging: _snapshot.telemetry.isCharging,
       batteryBucket: BeaconFrame.batteryPctToBucket(_snapshot.telemetry.batteryPct),
-      zoneId: 1,
+      zoneId: _nearestZoneId(_snapshot.me.delta),
       ephemeralNodeId: ephem,
       geoDelta: delta,
       neighborCount: _snapshot.telemetry.activeBlePeers.clamp(0, 255),
@@ -1612,7 +1694,8 @@ class LocalMeshService extends MeshService {
         peers: peers,
         maxFanout: policy.maxRelayFanout,
       );
-      if (selectedPeers.isEmpty ||
+      if (_transport.isNativeHardware ||
+          selectedPeers.isEmpty ||
           pkt.priority == QoSPriority.criticalP0 ||
           pkt.priority == QoSPriority.highP1) {
         await _transport.broadcastPacket(
@@ -1770,11 +1853,13 @@ class LocalMeshService extends MeshService {
       if (contact != null) {
         await _ensureE2eeReady();
         final cipher = _dmCipher;
-        final rawText = utf8.encode(text);
+        final maxTextBytes =
+            subtype == 1 ? DmCipher.maxPlaintext - 2 : DmCipher.maxPlaintext;
+        final rawText = WireCodec.encodeUtf8Bounded(text, maxTextBytes);
         final plainBytes = subtype == 1
             ? Uint8List.fromList([0, 1, ...rawText])
-            : Uint8List.fromList(rawText);
-        if (cipher != null && plainBytes.length <= DmCipher.maxPlaintext) {
+            : rawText;
+        if (cipher != null) {
           final sealed = await cipher.seal(
             recipient: contact.identity,
             plaintext: plainBytes,
@@ -2225,7 +2310,18 @@ class LocalMeshService extends MeshService {
     if (_initialized) {
       unawaited(_persistIdentity());
       unawaited(_publishLocalBeacon());
+      if (_transport.isNativeHardware) {
+        unawaited(_startHardwareAfterOnboarding());
+      }
     }
+  }
+
+  Future<void> _startHardwareAfterOnboarding() async {
+    if (_disposed || !_initialized) return;
+    await _transport.requestPermissions();
+    if (_disposed) return;
+    await _transport.start(displayName: _snapshot.me.fullName);
+    await _publishLocalBeacon();
   }
 
   @override
@@ -3110,58 +3206,58 @@ class LocalMeshService extends MeshService {
                 lastBreathNote: 'Lângă turnul de sunet',
               ),
             ],
-      zones: const [
+      zones: [
         FestivalZone(
           id: 1,
           name: 'Main Stage',
           kind: ZoneKind.stage,
-          delta: GeoDelta4(dx: -135, dy: -75),
-          neighborDensity: 242,
-          estimatedWaitMin: 0,
-          hypeVotes: 184,
-          crowdedVotes: 61,
+          delta: const GeoDelta4(dx: -135, dy: -75),
+          neighborDensity: _requireOnboarding ? 0 : 242,
+          estimatedWaitMin: _requireOnboarding ? 0 : 0,
+          hypeVotes: _requireOnboarding ? 0 : 184,
+          crowdedVotes: _requireOnboarding ? 0 : 61,
           hasAnchorBeacon: true,
         ),
         FestivalZone(
           id: 2,
           name: 'Essence Stage',
           kind: ZoneKind.stage,
-          delta: GeoDelta4(dx: -30, dy: 165),
-          neighborDensity: 138,
+          delta: const GeoDelta4(dx: -30, dy: 165),
+          neighborDensity: _requireOnboarding ? 0 : 138,
           estimatedWaitMin: 0,
-          hypeVotes: 92,
-          crowdedVotes: 14,
+          hypeVotes: _requireOnboarding ? 0 : 92,
+          crowdedVotes: _requireOnboarding ? 0 : 14,
           hasAnchorBeacon: true,
         ),
         FestivalZone(
           id: 3,
           name: 'Bar Central #1',
           kind: ZoneKind.bar,
-          delta: GeoDelta4(dx: 25, dy: 25),
-          neighborDensity: 175,
-          estimatedWaitMin: 26,
-          hypeVotes: 11,
-          crowdedVotes: 48,
+          delta: const GeoDelta4(dx: 25, dy: 25),
+          neighborDensity: _requireOnboarding ? 0 : 175,
+          estimatedWaitMin: _requireOnboarding ? 0 : 26,
+          hypeVotes: _requireOnboarding ? 0 : 11,
+          crowdedVotes: _requireOnboarding ? 0 : 48,
           hasAnchorBeacon: true,
         ),
         FestivalZone(
           id: 4,
           name: 'Bar Nord #4',
           kind: ZoneKind.bar,
-          delta: GeoDelta4(dx: 145, dy: 95),
-          neighborDensity: 34,
-          estimatedWaitMin: 3,
-          hypeVotes: 29,
-          crowdedVotes: 4,
+          delta: const GeoDelta4(dx: 145, dy: 95),
+          neighborDensity: _requireOnboarding ? 0 : 34,
+          estimatedWaitMin: _requireOnboarding ? 0 : 3,
+          hypeVotes: _requireOnboarding ? 0 : 29,
+          crowdedVotes: _requireOnboarding ? 0 : 4,
           hasAnchorBeacon: true,
         ),
         FestivalZone(
           id: 5,
           name: 'Cort Prim Ajutor',
           kind: ZoneKind.medical,
-          delta: GeoDelta4(dx: -175, dy: 55),
-          neighborDensity: 19,
-          estimatedWaitMin: 2,
+          delta: const GeoDelta4(dx: -175, dy: 55),
+          neighborDensity: _requireOnboarding ? 0 : 19,
+          estimatedWaitMin: _requireOnboarding ? 0 : 2,
           hypeVotes: 0,
           crowdedVotes: 0,
           hasAnchorBeacon: true,
@@ -3170,11 +3266,11 @@ class LocalMeshService extends MeshService {
           id: 6,
           name: 'Intrare / Lost & Found',
           kind: ZoneKind.lostFound,
-          delta: GeoDelta4(dx: 220, dy: -35),
-          neighborDensity: 68,
-          estimatedWaitMin: 5,
-          hypeVotes: 4,
-          crowdedVotes: 9,
+          delta: const GeoDelta4(dx: 220, dy: -35),
+          neighborDensity: _requireOnboarding ? 0 : 68,
+          estimatedWaitMin: _requireOnboarding ? 0 : 5,
+          hypeVotes: _requireOnboarding ? 0 : 4,
+          crowdedVotes: _requireOnboarding ? 0 : 9,
           hasAnchorBeacon: true,
         ),
       ],
@@ -3275,20 +3371,20 @@ class LocalMeshService extends MeshService {
               ),
             ],
       sos: const SosState(active: false),
-      telemetry: const MeshTelemetry(
+      telemetry: MeshTelemetry(
         batteryPct: 68,
         isCharging: false,
         relayRole: RelayRole.relay,
         networkMode: NetworkMode.meshOffline,
-        activeBlePeers: 19,
-        seenCacheSize: 5,
+        activeBlePeers: _requireOnboarding ? 0 : 19,
+        seenCacheSize: _requireOnboarding ? 0 : 5,
         packetsForwarded: 0,
         packetsDeduped: 0,
         packetsRateLimited: 0,
         ephemeralIdHex: '5e29a1b8',
         gnssSyncAccuracyMs: 24,
-        anchorCorrected: true,
-        nearestAnchorName: 'Main Stage Beacon',
+        anchorCorrected: !_requireOnboarding,
+        nearestAnchorName: _requireOnboarding ? null : 'Main Stage Beacon',
       ),
     );
   }

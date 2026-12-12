@@ -38,6 +38,7 @@ class LoopbackSimTransport implements MeshTransport {
   final MeshCrypto crypto;
   final Uint8List squadRootKey;
   final bool autoTick;
+  final bool emitVirtualCrowd;
 
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
   final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
@@ -80,6 +81,7 @@ class LoopbackSimTransport implements MeshTransport {
     required this.crypto,
     required this.squadRootKey,
     this.autoTick = true,
+    this.emitVirtualCrowd = true,
   });
 
   @override
@@ -98,7 +100,7 @@ class LoopbackSimTransport implements MeshTransport {
   bool get isNativeHardware => false;
 
   @override
-  int get connectedPeerCount => 38 + (_tickCount % 7);
+  int get connectedPeerCount => emitVirtualCrowd ? 38 + (_tickCount % 7) : 0;
 
   @override
   Future<bool> requestPermissions() async => true;
@@ -149,6 +151,12 @@ class LoopbackSimTransport implements MeshTransport {
 
   Future<void> emitBeaconWave() async {
     _tickCount++;
+    if (!emitVirtualCrowd) {
+      if (!_peerCountCtrl.isClosed) {
+        _peerCountCtrl.add(0);
+      }
+      return;
+    }
     final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     for (var i = 0; i < virtualPeers.length; i++) {
       final p = virtualPeers[i];

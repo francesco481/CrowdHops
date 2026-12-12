@@ -209,8 +209,8 @@ class L10n {
         'Active groups ($count)',
       );
   String renameDisconnectNotice(int friends, int groups) => t(
-        'La schimbarea numelui/prenumelui te vei deconecta mai întâi de la prietenii tăi ($friends) și vei ieși din toate grupurile ($groups).',
-        'Before changing your name, you will be disconnected from all friends ($friends) and removed from all groups ($groups).',
+        'Dacă îți schimbi numele, vei fi șters de peste tot (prieteni, grupuri și istoricul local).',
+        'Changing your name will remove you from everywhere (all friends, groups, and local history).',
       );
   String get disconnectFriendBtn => t('Deconectează', 'Disconnect');
   String get leaveGroupBtn => t('Ieși din grup', 'Leave group');
