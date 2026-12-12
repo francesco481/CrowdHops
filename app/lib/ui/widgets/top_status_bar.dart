@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'mesh_panel.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
+import '../../services/ditto_presence.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
 
 class TopStatusBar extends StatelessWidget {
+  final DittoPresence presence;
   final MeshSnapshot snapshot;
   final MeshService service;
   final VoidCallback onOpenQr;
@@ -13,6 +16,7 @@ class TopStatusBar extends StatelessWidget {
 
   const TopStatusBar({
     super.key,
+    required this.presence,
     required this.snapshot,
     required this.service,
     required this.onOpenQr,
@@ -22,7 +26,6 @@ class TopStatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final telemetry = snapshot.telemetry;
     final me = snapshot.me;
     final sos = snapshot.sos;
     final l10n = L10n(me.language);
@@ -54,35 +57,53 @@ class TopStatusBar extends StatelessWidget {
                         style: TextStyle(
                             fontWeight: FontWeight.w800, fontSize: 17),
                       ),
-                      Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: sos.active
-                                  ? CrowdHopsColors.red
-                                  : CrowdHopsColors.mint,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              l10n.statusSubtitle(
-                                sosActive: sos.active,
-                                offline: telemetry.networkMode ==
-                                    NetworkMode.meshOffline,
-                                peers: telemetry.activeBlePeers,
+                      ValueListenableBuilder<MeshReading>(
+                        valueListenable: presence,
+                        builder: (context, reading, _) {
+                          final label = switch (reading.phase) {
+                            MeshPhase.setup =>
+                              'Ditto · ${l10n.t("neconfigurat", "not configured")}',
+                            MeshPhase.starting => 'Ditto · …',
+                            MeshPhase.permissions => l10n.t(
+                                'Verifică permisiunile', 'Check permissions'),
+                            MeshPhase.authError =>
+                              l10n.t('Eroare autentificare', 'Login failed'),
+                            MeshPhase.failed =>
+                              l10n.t('Eroare Ditto', 'Ditto error'),
+                            MeshPhase.ready =>
+                              'Mesh · ${reading.peers} ${l10n.t("vizibile", "visible")}',
+                          };
+                          return Tooltip(
+                            message: l10n.t('Dispozitive mesh', 'Mesh devices'),
+                            child: InkWell(
+                              onTap: () => showModalBottomSheet<void>(
+                                context: context,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                backgroundColor: CrowdHopsColors.surface,
+                                builder: (_) => MeshPanel(presence, l10n),
                               ),
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: CrowdHopsColors.muted,
+                              child: SizedBox(
+                                height: 34,
+                                child: Row(children: [
+                                  Icon(Icons.cell_tower,
+                                      size: 17,
+                                      color: sos.active
+                                          ? CrowdHopsColors.red
+                                          : CrowdHopsColors.mint),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                      child: Text(
+                                          sos.active ? 'SOS · demo' : label,
+                                          overflow: TextOverflow.ellipsis,
+                                          style:
+                                              const TextStyle(fontSize: 12))),
+                                  const Icon(Icons.expand_more, size: 16),
+                                ]),
                               ),
                             ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ],
                   ),

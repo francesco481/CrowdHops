@@ -59,6 +59,7 @@
 	<string>CrowdHops conectează telefoanele din apropiere prin Multipeer fără internet.</string>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_http-alt._tcp.</string>
 		<string>_crowdhops._tcp</string>
 		<string>_crowdhops._udp</string>
 	</array>
