@@ -57,6 +57,21 @@ void main() {
     expect(recs.first.zoneName, isNot('Main Stage'));
     service.proposeSmartMeeting('group:squad-bp42', recs.first);
     expect(service.snapshot.activeMeeting?.zoneName, recs.first.zoneName);
+
+    final squadMsgsBefore = service.snapshot.messages
+        .where((m) => m.conversationId == 'group:squad-bp42')
+        .length;
+    final friendId = service.snapshot.friends.first.id;
+    service.toggleLostPhone(friendId);
+    expect(service.snapshot.friends.first.isLostPhone, true);
+    service.toggleLostPhone(friendId);
+    expect(service.snapshot.friends.first.isLostPhone, false);
+    expect(
+      service.snapshot.messages
+          .where((m) => m.conversationId == 'group:squad-bp42')
+          .length,
+      squadMsgsBefore,
+    );
     service.dispose();
   });
 

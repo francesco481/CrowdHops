@@ -778,34 +778,13 @@ class MockMeshService extends MeshService {
     final target = _snapshot.friends[idx];
     final nextLost = !target.isLostPhone;
 
+    // Keep Lost/Found status private (AirTag BLE beacon only, never broadcast to Squad group chat).
     _snapshot = _copySnapshot(
       friends: _snapshot.friends
           .map((f) => f.id == friendId ? f.copyWith(isLostPhone: nextLost) : f)
           .toList(),
     );
-
-    if (nextLost) {
-      _enqueueMessage(
-        MeshMessage(
-          msgId: 'lost-${_randomHex(4)}',
-          conversationId: 'group:squad-bp42',
-          type: PacketType.lostPhone,
-          priority: QoSPriority.backgroundP3,
-          ttl: 10,
-          hopCount: 1,
-          senderId: _snapshot.me.id,
-          senderName: 'AirTag Mesh',
-          text:
-              'Telefonul lui ${target.name} marcat PIERDUT. Nodurile BLE din apropiere raportează locația discret către Squad & Lost & Found.',
-          timestamp: DateTime.now(),
-          verifiedEd25519: true,
-          encryptedE2EE: false,
-          hopTrace: const ['Tu', 'Cort Lost & Found'],
-        ),
-      );
-    } else {
-      notifyListeners();
-    }
+    notifyListeners();
   }
 
   @override
