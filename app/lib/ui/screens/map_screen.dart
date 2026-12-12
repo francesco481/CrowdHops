@@ -96,9 +96,10 @@ class _MapScreenState extends State<MapScreen> {
               onPositionChanged: (pos, _) {
                 _currentZoom = pos.zoom;
               },
-              onTap: (_, latLng) {
-                widget.service.setMyDelta(latLngToDelta(latLng));
-              },
+              onTap: widget.service.usesSimulatedLocations
+                  ? (_, latLng) =>
+                      widget.service.setMyDelta(latLngToDelta(latLng))
+                  : null,
             ),
             children: [
               TileLayer(

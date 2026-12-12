@@ -81,6 +81,7 @@ class LocalMeshService extends MeshService {
   Future<void>? _initFuture;
   bool _initialized = false;
   bool _disposed = false;
+  bool _hasLocationFix = false;
 
   late MeshSnapshot _snapshot;
 
@@ -107,6 +108,17 @@ class LocalMeshService extends MeshService {
 
   @override
   MeshSnapshot get snapshot => _snapshot;
+
+  @override
+  bool get usesSimulatedLocations =>
+      _injectedTransport is LoopbackSimTransport ||
+      (_injectedTransport == null &&
+          (kIsWeb ||
+              (defaultTargetPlatform != TargetPlatform.android &&
+                  defaultTargetPlatform != TargetPlatform.iOS)));
+
+  @override
+  bool get hasLocationFix => _hasLocationFix || usesSimulatedLocations;
 
   bool get isInitialized => _initialized;
   MeshRouter get router => _router;
@@ -255,7 +267,15 @@ class LocalMeshService extends MeshService {
     _subs.add(_transport.inboundBeacons.listen(_onInboundBeacon));
     _subs.add(_transport.inboundPackets.listen((e) => unawaited(_onInboundPacket(e))));
     _subs.add(_transport.peerCountStream.listen(_onPeerCountChanged));
-    _subs.add(_transport.gnssDeltaStream.listen((d) => setMyDelta(d)));
+    _subs.add(_transport.gnssDeltaStream.listen((delta) {
+      if (delta != null) {
+        setMyDelta(delta);
+      } else if (_hasLocationFix) {
+        _hasLocationFix = false;
+        _positionThrottle.reset();
+        notifyListeners();
+      }
+    }));
 
     await _transport.start(displayName: _snapshot.me.fullName);
     await _ensureE2eeReady();
@@ -275,6 +295,7 @@ class LocalMeshService extends MeshService {
     _initialized = true;
     if (!_disposed) {
       notifyListeners();
+      unawaited(_sharePosition());
     }
   }
 
@@ -764,7 +785,10 @@ class LocalMeshService extends MeshService {
               position,
               friendId: 'c-${position.keyIdHex}',
               sentAt: ts,
-              directPeerId: packet.hopCount == 0 ? peerId : null,
+              directPeerId: _transport is LoopbackSimTransport &&
+                      packet.hopCount == 0
+                  ? peerId
+                  : null,
               // Someone new appears only through a group this phone shows.
               allowNew: _snapshot.conversations.any((c) => c.id == keyConvId),
             );
@@ -816,7 +840,8 @@ class LocalMeshService extends MeshService {
           if (opened.text.startsWith(SharedPosition.dmPrefix)) {
             final position = SharedPosition.tryParse(
                 opened.text.substring(SharedPosition.dmPrefix.length));
-            if (position != null) {
+            if (position != null &&
+                position.keyIdHex == sender.identity.keyIdHex) {
               await _applySharedPosition(
                 position,
                 friendId: sender.id,
@@ -965,7 +990,9 @@ class LocalMeshService extends MeshService {
   /// the transport: a position is worthless once a newer one exists, so it is
   /// not kept in the store-and-forward queue.
   Future<void> _sharePosition({bool force = false}) async {
-    if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
+    if (_disposed || !_initialized || !hasLocationFix || _snapshot.me.ghostMode) {
+      return;
+    }
     if (_transport.connectedPeerCount == 0) return;
     final now = DateTime.now();
     final delta = _snapshot.me.delta;
@@ -1083,10 +1110,12 @@ class LocalMeshService extends MeshService {
     // By key, never by the phone that relayed the packet. Only when the
     // packet came straight from its sender does that link name the friend
     // (the simulator's friends are known by link, not by key).
-    final at = friends.indexWhere((f) =>
-        f.id == friendId ||
-        f.ephemeralIdHex == position.keyIdHex ||
-        (directPeerId != null && f.id == directPeerId));
+    var at = friends.indexWhere(
+      (f) => f.id == friendId || f.ephemeralIdHex == position.keyIdHex,
+    );
+    if (at == -1 && directPeerId != null) {
+      at = friends.indexWhere((f) => f.id == directPeerId);
+    }
     final FriendNode friend;
     if (at == -1) {
       if (!allowNew) return;
@@ -1097,6 +1126,7 @@ class LocalMeshService extends MeshService {
         delta: position.delta,
         batteryPct: position.batteryPct,
         lastSeenAt: seenAt,
+        positionUpdatedAt: seenAt,
         hops: 1,
         rssi: -65,
         isLostPhone: false,
@@ -1111,6 +1141,7 @@ class LocalMeshService extends MeshService {
         delta: position.delta,
         batteryPct: position.batteryPct,
         lastSeenAt: seenAt.isAfter(heardAt) ? seenAt : heardAt,
+        positionUpdatedAt: seenAt,
       );
       friends[at] = friend;
     }
@@ -2025,6 +2056,7 @@ class LocalMeshService extends MeshService {
 
   @override
   void setMyDelta(GeoDelta4 delta) {
+    _hasLocationFix = true;
     final clamped = clampGeoDelta4(delta.dx, delta.dy);
     String? nearestAnchorName;
     var bestAnchorDist = 45;

@@ -174,6 +174,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                                   snapshot: snapshot,
                                   service: _service,
                                   initialFriendId: _radarFriendId,
+                                  onFriendSelected: (id) =>
+                                      setState(() => _radarFriendId = id),
                                 ),
                               2 => ChatScreen(
                                   snapshot: snapshot,

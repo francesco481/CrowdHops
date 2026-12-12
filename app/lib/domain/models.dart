@@ -73,6 +73,7 @@ class FriendNode {
   final GeoDelta4 delta;
   final int batteryPct;
   final DateTime lastSeenAt;
+  final DateTime? positionUpdatedAt;
   final int hops;
   final int rssi;
   final bool isLostPhone;
@@ -88,6 +89,7 @@ class FriendNode {
     required this.delta,
     required this.batteryPct,
     required this.lastSeenAt,
+    this.positionUpdatedAt,
     required this.hops,
     required this.rssi,
     required this.isLostPhone,
@@ -101,6 +103,7 @@ class FriendNode {
     GeoDelta4? delta,
     int? batteryPct,
     DateTime? lastSeenAt,
+    DateTime? positionUpdatedAt,
     int? hops,
     int? rssi,
     bool? isLostPhone,
@@ -114,6 +117,7 @@ class FriendNode {
       delta: delta ?? this.delta,
       batteryPct: batteryPct ?? this.batteryPct,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      positionUpdatedAt: positionUpdatedAt ?? this.positionUpdatedAt,
       hops: hops ?? this.hops,
       rssi: rssi ?? this.rssi,
       isLostPhone: isLostPhone ?? this.isLostPhone,

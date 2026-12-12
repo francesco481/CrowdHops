@@ -34,7 +34,7 @@ abstract class MeshDocStore {
 
 /// Where the user's own position comes from.
 abstract class GnssSource {
-  Stream<GeoDelta4> get deltas;
+  Stream<GeoDelta4?> get deltas;
   Future<void> start();
   Future<void> stop();
   void dispose();
@@ -45,11 +45,11 @@ class NativeGnssSource implements GnssSource {
   static const MethodChannel _method = MethodChannel('crowdhops/mesh_transport');
   static const EventChannel _events = EventChannel('crowdhops/mesh_events');
 
-  final _ctrl = StreamController<GeoDelta4>.broadcast();
+  final _ctrl = StreamController<GeoDelta4?>.broadcast();
   StreamSubscription<dynamic>? _sub;
 
   @override
-  Stream<GeoDelta4> get deltas => _ctrl.stream;
+  Stream<GeoDelta4?> get deltas => _ctrl.stream;
 
   @override
   Future<void> start() async {
@@ -59,8 +59,8 @@ class NativeGnssSource implements GnssSource {
         if (event is! Map || event['kind'] != 'gnss') return;
         final lat = (event['lat'] as num?)?.toDouble();
         final lng = (event['lng'] as num?)?.toDouble();
-        if (lat != null && lng != null && !_ctrl.isClosed) {
-          _ctrl.add(gnssToDelta(lat, lng));
+        if (!_ctrl.isClosed) {
+          _ctrl.add(lat != null && lng != null ? gnssToDelta(lat, lng) : null);
         }
       },
       onError: (_) {},
@@ -165,8 +165,8 @@ class DittoMeshTransport implements MeshTransport {
   Stream<int> get peerCountStream => _peerCountCtrl.stream;
 
   @override
-  Stream<GeoDelta4> get gnssDeltaStream =>
-      _gnss?.deltas ?? const Stream<GeoDelta4>.empty();
+  Stream<GeoDelta4?> get gnssDeltaStream =>
+      _gnss?.deltas ?? const Stream<GeoDelta4?>.empty();
 
   @override
   bool get isNativeHardware => true;

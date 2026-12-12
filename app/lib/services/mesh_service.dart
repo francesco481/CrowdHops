@@ -6,6 +6,9 @@ import '../domain/models.dart';
 abstract class MeshService extends ChangeNotifier {
   MeshSnapshot get snapshot;
 
+  bool get usesSimulatedLocations => false;
+  bool get hasLocationFix => usesSimulatedLocations;
+
   void sendMessage(String conversationId, String text);
   void sendSquadMessage(String text);
   void sendQuickStatus(String conversationId, String status);

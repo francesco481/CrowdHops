@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:latlong2/latlong.dart';
 import '../../domain/geo.dart';
 import '../../domain/models.dart';
 import '../protocol/wire_codec.dart';
@@ -33,7 +34,8 @@ abstract class MeshTransport {
   Stream<InboundBeaconEvent> get inboundBeacons;
   Stream<InboundPacketEvent> get inboundPackets;
   Stream<int> get peerCountStream;
-  Stream<GeoDelta4> get gnssDeltaStream;
+  /// A null update means GPS has no fix within the festival area.
+  Stream<GeoDelta4?> get gnssDeltaStream;
 
   bool get isNativeHardware;
   int get connectedPeerCount;
@@ -56,10 +58,12 @@ abstract class MeshTransport {
 }
 
 /// GPS coordinates as metres east and north of the festival anchor.
-GeoDelta4 gnssToDelta(double lat, double lng) {
-  final dx = ((lng - festivalAnchorLng) * 111320.0 * 0.7200).round();
-  final dy = ((lat - festivalAnchorLat) * 110574.0).round();
-  return clampGeoDelta4(dx, dy);
+GeoDelta4? gnssToDelta(double lat, double lng) {
+  if (!lat.isFinite || !lng.isFinite) return null;
+  final delta = latLngToDelta(LatLng(lat, lng));
+  // The wire format cannot represent fixes outside the festival area.
+  if (delta.dx.abs() == 32767 || delta.dy.abs() == 32767) return null;
+  return delta;
 }
 
 /// Native MethodChannel/EventChannel bridge to:
@@ -72,7 +76,7 @@ class NativePlatformMeshTransport implements MeshTransport {
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
   final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
   final _peerCountCtrl = StreamController<int>.broadcast();
-  final _gnssCtrl = StreamController<GeoDelta4>.broadcast();
+  final _gnssCtrl = StreamController<GeoDelta4?>.broadcast();
 
   StreamSubscription<dynamic>? _sub;
   int _peerCount = 0;
@@ -88,7 +92,7 @@ class NativePlatformMeshTransport implements MeshTransport {
   Stream<int> get peerCountStream => _peerCountCtrl.stream;
 
   @override
-  Stream<GeoDelta4> get gnssDeltaStream => _gnssCtrl.stream;
+  Stream<GeoDelta4?> get gnssDeltaStream => _gnssCtrl.stream;
 
   @override
   bool get isNativeHardware => !kIsWeb;
@@ -115,6 +119,9 @@ class NativePlatformMeshTransport implements MeshTransport {
       onError: (_) {},
     );
     try {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await requestPermissions();
+      }
       await _method.invokeMethod<void>('start', {'displayName': displayName});
       _started = true;
     } on MissingPluginException {
@@ -160,9 +167,7 @@ class NativePlatformMeshTransport implements MeshTransport {
       case 'gnss':
         final lat = (event['lat'] as num?)?.toDouble();
         final lng = (event['lng'] as num?)?.toDouble();
-        if (lat != null && lng != null) {
-          _gnssCtrl.add(gnssToDelta(lat, lng));
-        }
+        _gnssCtrl.add(lat != null && lng != null ? gnssToDelta(lat, lng) : null);
         break;
     }
   }
