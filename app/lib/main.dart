@@ -35,6 +35,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   int _tabIndex = 0;
   String? _radarFriendId;
   String? _chatConvId;
+  String? _activeFriendReqId;
 
   @override
   void initState() {
@@ -71,6 +72,133 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
     );
   }
 
+  void _maybeShowFriendRequestDialog(
+    BuildContext context,
+    MeshSnapshot snapshot,
+    L10n l10n,
+  ) {
+    if (snapshot.me.needsOnboarding || snapshot.pendingFriendRequests.isEmpty) {
+      return;
+    }
+    final req = snapshot.pendingFriendRequests.first;
+    if (_activeFriendReqId == req.contactId) return;
+    _activeFriendReqId = req.contactId;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final accepted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: CrowdHopsColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: const BorderSide(color: CrowdHopsColors.border),
+          ),
+          title: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: CrowdHopsColors.igGradient,
+                ),
+                child: const Icon(
+                  Icons.person_add_alt_1_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  l10n.friendRequestTitle,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                l10n.friendRequestBody(req.name),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: CrowdHopsColors.muted,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: CrowdHopsColors.surface2,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: CrowdHopsColors.mint.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      l10n.safetyCodeLabel,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: CrowdHopsColors.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      req.safetyCode,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
+                        color: CrowdHopsColors.mint,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(l10n.declineFriendBtn),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: CrowdHopsColors.mint,
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(
+                l10n.acceptFriendBtn,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      _activeFriendReqId = null;
+      if (accepted == true) {
+        await _service.acceptFriendRequest(req.contactId);
+      } else {
+        _service.declineFriendRequest(req.contactId);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -86,6 +214,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
           }
           final banner = snapshot.activeBanner;
           final l10n = L10n(snapshot.me.language);
+          _maybeShowFriendRequestDialog(context, snapshot, l10n);
           return Scaffold(
             body: SafeArea(
               child: Center(

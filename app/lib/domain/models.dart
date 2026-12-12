@@ -8,6 +8,7 @@ enum PacketType {
   zonePulse,
   lostPhone,
   directMessage,
+  friendHandshake,
 }
 
 enum RelayRole { relay, leaf, lastBreath }
@@ -503,6 +504,25 @@ class ActiveMeeting {
   });
 }
 
+/// Incoming 1-scan QR friend request received over BLE / Mesh transport.
+class PendingFriendRequest {
+  final String contactId;
+  final String name;
+  final List<int> dhPublicKey;
+  final List<int> signPublicKey;
+  final String safetyCode;
+  final DateTime receivedAt;
+
+  const PendingFriendRequest({
+    required this.contactId,
+    required this.name,
+    required this.dhPublicKey,
+    required this.signPublicKey,
+    required this.safetyCode,
+    required this.receivedAt,
+  });
+}
+
 class MeshSnapshot {
   final LocalUserState me;
   final List<FriendNode> friends;
@@ -514,6 +534,7 @@ class MeshSnapshot {
   final ActiveMeeting? activeMeeting;
   final SosState sos;
   final MeshTelemetry telemetry;
+  final List<PendingFriendRequest> pendingFriendRequests;
 
   const MeshSnapshot({
     required this.me,
@@ -526,5 +547,6 @@ class MeshSnapshot {
     this.activeMeeting,
     required this.sos,
     required this.telemetry,
+    this.pendingFriendRequests = const [],
   });
 }

@@ -107,7 +107,7 @@ class LoopbackSimTransport implements MeshTransport {
   Future<void> start({required String displayName}) async {
     if (_started) return;
     _started = true;
-    _organizerKeyPair ??= await crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
+    await demoOrganizerPublicKey();
     for (final p in virtualPeers) {
       p.keyPair ??= await crypto.keyPairFromSeed(p.seed);
       p.pubKey ??= await crypto.publicKeyBytes(p.keyPair!);
@@ -170,7 +170,8 @@ class LoopbackSimTransport implements MeshTransport {
         batteryBucket: BeaconFrame.batteryPctToBucket(p.batteryPct),
         zoneId: (i + 1) & 0x1F,
         ephemeralNodeId: ephem,
-        geoDelta: p.delta,
+        // Beacons never carry coordinates (location privacy, PROTOCOL.md §3).
+        geoDelta: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
         neighborCount: 40 + i * 18,
         flashColorHue: (p.flashHue * 255 / 360).round().clamp(0, 255),
         squadTag: tag,
@@ -187,6 +188,53 @@ class LoopbackSimTransport implements MeshTransport {
     }
     if (!_peerCountCtrl.isClosed) {
       _peerCountCtrl.add(connectedPeerCount);
+    }
+    // Positions travel encrypted with the squad key, like on real phones.
+    for (var i = 0; i < virtualPeers.length; i++) {
+      await emitEncryptedPosition(peerIndex: i);
+    }
+  }
+
+  /// Emits a virtual peer's position as a squad-encrypted `squadLocation`
+  /// packet (hopCount 0: received straight from that peer).
+  Future<void> emitEncryptedPosition({int peerIndex = 0}) async {
+    final p = virtualPeers[peerIndex % virtualPeers.length];
+    p.keyPair ??= await crypto.keyPairFromSeed(p.seed);
+    p.pubKey ??= await crypto.publicKeyBytes(p.keyPair!);
+    p.senderKeyId ??= await crypto.computeSenderKeyId(p.pubKey!);
+
+    final stub = WireMeshPacket(
+      type: PacketType.squadLocation,
+      priority: QoSPriority.normalP2,
+      ttl: 6,
+      hopCount: 0,
+      msgIdBytes: crypto.randomBytes(8),
+      senderKeyId: p.senderKeyId!,
+      timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      geoHint: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
+      payload: Uint8List(0),
+    );
+    final enc = await crypto.encryptSquadPayload(
+      squadRootKey: squadRootKey,
+      plaintext: WireCodec.encodePositionPlaintext(
+        delta: p.delta,
+        batteryPct: p.batteryPct,
+      ),
+      aad: stub.aeadAad(),
+    );
+    final packet = WireMeshPacket(
+      type: stub.type,
+      priority: stub.priority,
+      ttl: stub.ttl,
+      hopCount: stub.hopCount,
+      msgIdBytes: stub.msgIdBytes,
+      senderKeyId: stub.senderKeyId,
+      timestampSec: stub.timestampSec,
+      geoHint: stub.geoHint,
+      payload: enc,
+    );
+    if (!_packetCtrl.isClosed) {
+      _packetCtrl.add(InboundPacketEvent(peerId: p.id, rawPacket: packet.encode()));
     }
   }
 
@@ -214,7 +262,7 @@ class LoopbackSimTransport implements MeshTransport {
       msgIdBytes: crypto.randomBytes(8),
       senderKeyId: p.senderKeyId!,
       timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      geoHint: p.delta,
+      geoHint: const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel),
       payload: Uint8List(0),
     );
     final enc = await crypto.encryptSquadPayload(
@@ -240,14 +288,22 @@ class LoopbackSimTransport implements MeshTransport {
     }
   }
 
+  /// Public key of this simulation's stand-in organizer. The key pair is
+  /// random per run, so no organizer secret ships in the app; only a service
+  /// running on this loopback transport trusts it (real phones trust only
+  /// kOrganizerPublicKeyHex).
+  Future<Uint8List> demoOrganizerPublicKey() async {
+    _organizerKeyPair ??= await crypto.keyPairFromSeed(crypto.randomBytes(32));
+    return crypto.publicKeyBytes(_organizerKeyPair!);
+  }
+
   /// Emits an Ed25519-signed (or intentionally spoofed) OfficialAlert wire packet.
   Future<void> emitOfficialAlertPacket({
     required String text,
     int subtype = 0,
     bool spoofed = false,
   }) async {
-    _organizerKeyPair ??= await crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
-    final orgPub = await crypto.publicKeyBytes(_organizerKeyPair!);
+    final orgPub = await demoOrganizerPublicKey();
     final orgKeyId = await crypto.computeSenderKeyId(orgPub);
 
     final unsigned = WireMeshPacket(

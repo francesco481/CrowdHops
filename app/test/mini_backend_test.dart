@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -7,7 +8,73 @@ import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/backend/routing/mesh_router.dart';
 import 'package:crowdhops/backend/storage/local_store.dart';
 import 'package:crowdhops/backend/transport/loopback_sim_transport.dart';
+import 'package:crowdhops/backend/transport/mesh_transport.dart';
 import 'package:crowdhops/domain/models.dart';
+
+class _InMemoryRadioBus {
+  final List<_RadioEndpointTransport> nodes = [];
+  void broadcast(String fromId, Uint8List bytes) {
+    for (final n in nodes) {
+      if (n.nodeId != fromId) {
+        n.deliverPacket(fromId, bytes);
+      }
+    }
+  }
+}
+
+class _RadioEndpointTransport implements MeshTransport {
+  final String nodeId;
+  final _InMemoryRadioBus bus;
+  final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
+  final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
+  final _peerCountCtrl = StreamController<int>.broadcast();
+  final _gnssCtrl = StreamController<GeoDelta4>.broadcast();
+
+  _RadioEndpointTransport(this.nodeId, this.bus) {
+    bus.nodes.add(this);
+  }
+
+  void deliverPacket(String fromId, Uint8List raw) {
+    _packetCtrl.add(InboundPacketEvent(peerId: fromId, rawPacket: raw));
+  }
+
+  @override
+  Stream<InboundBeaconEvent> get inboundBeacons => _beaconCtrl.stream;
+  @override
+  Stream<InboundPacketEvent> get inboundPackets => _packetCtrl.stream;
+  @override
+  Stream<int> get peerCountStream => _peerCountCtrl.stream;
+  @override
+  Stream<GeoDelta4> get gnssDeltaStream => _gnssCtrl.stream;
+  @override
+  bool get isNativeHardware => false;
+  @override
+  int get connectedPeerCount => bus.nodes.length - 1;
+  @override
+  Future<bool> requestPermissions() async => true;
+  @override
+  Future<void> start({required String displayName}) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> updateLocalBeacon(Uint8List beaconFrame18) async {}
+  @override
+  Future<void> broadcastPacket(Uint8List packetBytes) async {
+    bus.broadcast(nodeId, packetBytes);
+  }
+  @override
+  Future<void> sendPacketToPeer(String peerId, Uint8List packetBytes) async {
+    bus.broadcast(nodeId, packetBytes);
+  }
+  @override
+  void dispose() {
+    bus.nodes.remove(this);
+    _beaconCtrl.close();
+    _packetCtrl.close();
+    _peerCountCtrl.close();
+    _gnssCtrl.close();
+  }
+}
 
 void main() {
   sqfliteFfiInit();
@@ -62,6 +129,7 @@ void main() {
       timestampSec: 1797070000,
       geoHint: const GeoDelta4(dx: -120, dy: 45),
       payload: WireCodec.encodeSosPayload(
+        senderPublicKey: pub,
         senderName: 'Andrei Popescu',
         bloodType: 'A+',
         allergies: 'Penicilină',
@@ -276,6 +344,8 @@ void main() {
         dbPath: inMemoryDatabasePath,
       ),
       autoTick: false,
+      // The loopback's virtual friends use the test key; share it.
+      initialSquadKey: kDefaultSquadRootKey,
     );
     await service.initialize();
     expect(service.isInitialized, true);
@@ -542,5 +612,64 @@ void main() {
     expect(secondRun.snapshot.me.needsOnboarding, false);
     expect(secondRun.snapshot.me.fullName, 'Maria Dobre');
     secondRun.dispose();
+  });
+
+  test('1-scan QR sends offline friendHandshake popup and enables bidirectional E2EE DMs', () async {
+    final bus = _InMemoryRadioBus();
+    final alice = LocalMeshService(
+      transport: _RadioEndpointTransport('alice-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: _RadioEndpointTransport('bob-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize()]);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'Pop');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'Ionescu');
+
+    // Only Bob scans Alice's QR code (1 scan total!)
+    final aliceQr = await alice.myContactCode();
+    final bobAdd = await bob.addFriendFromCode(aliceQr);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+
+    // Alice automatically receives a friend request popup with identical 8-digit safety code
+    expect(alice.snapshot.pendingFriendRequests.length, 1);
+    final req = alice.snapshot.pendingFriendRequests.first;
+    expect(req.name, 'Bob Ionescu');
+    expect(req.safetyCode, bobAdd.safetyCode);
+
+    // Alice taps Accept -> both are now E2EE friends
+    await alice.acceptFriendRequest(req.contactId);
+    expect(alice.snapshot.pendingFriendRequests, isEmpty);
+    expect(alice.snapshot.friends.any((f) => f.name == 'Bob Ionescu'), true);
+
+    // Bidirectional X25519 E2EE DMs work immediately without a second scan!
+    final bobDmToAlice = 'dm:${bobAdd.friendId}';
+    bob.sendMessage(bobDmToAlice, 'Salut Alice, merge 1-scan!');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(
+      alice.snapshot.messages.any(
+        (m) => m.text == 'Salut Alice, merge 1-scan!' && m.encryptedE2EE,
+      ),
+      true,
+    );
+
+    final aliceFriendBob = alice.snapshot.friends.firstWhere((f) => f.name == 'Bob Ionescu');
+    alice.sendMessage('dm:${aliceFriendBob.id}', 'Super Bob, te vad!');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(
+      bob.snapshot.messages.any(
+        (m) => m.text == 'Super Bob, te vad!' && m.encryptedE2EE,
+      ),
+      true,
+    );
+
+    alice.dispose();
+    bob.dispose();
   });
 }

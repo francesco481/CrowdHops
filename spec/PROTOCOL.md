@@ -51,7 +51,7 @@ When `flashSyncActive` is enabled within close range (<25 m), both phones derive
 | `0` | 1 B | `versionAndFlags` | Bits `[7..5]`: version (`1`); Bit `4`: `isSOS`; Bit `3`: `isLostPhone`; Bit `2`: `isRelayEligible`; Bit `1`: `flashSyncActive`; Bit `0`: `isCharging` |
 | `1` | 1 B | `batteryAndZone` | Bits `[7..5]`: battery bucket (`0..7`, ~12.5% steps); Bits `[4..0]`: `zoneId` (`0..31`) |
 | `2` | 4 B | `ephemeralNodeId` | `HMAC-SHA256(identitySeed, "ch-ephem" \|\| uint64_be(unixSec / 900))[0..<4]` |
-| `6` | 4 B | `geoDelta` | `dx: Int16`, `dy: Int16` (big-endian) |
+| `6` | 4 B | `geoDelta` | **Always `0x8000, 0x8000` (hidden).** The beacon is readable by anyone in Bluetooth range, so positions travel only in encrypted `SquadLocation` packets (§4). Receivers ignore any coordinates found here. |
 | `10` | 1 B | `neighborCount` | `min(uniquePeersLast5Min, 255)` (passive crowd density signal) |
 | `11` | 1 B | `flashColorHue` | `0..255` quantized hue |
 | `12` | 6 B | `squadTag` | `HMAC-SHA256(squadKey, ephemeralNodeId)[0..<6]` (`0x000000000000` if no squad) |
@@ -90,8 +90,22 @@ Fits inside a single negotiated BLE GATT frame (`MTU >= 185`).
 | `LostPhone` | `5` | `3` (`Background`) | Yes (64 B) | No |
 | `DirectMessage` | `6` | `2` (`Normal`) | No (sender authenticated by ECDH) | Yes (recipient's X25519 key) |
 
+### Signing Keys
+- **Official alerts** verify against the organizer's Ed25519 public key, pinned in the app (`kOrganizerPublicKeyHex`). The private seed is not in the repository; only the organizer holds it (`app/tool/organizer_keygen.dart` makes a new pair). The loopback simulation signs demo alerts with a random key per run, and only a phone running that simulation trusts it.
+- **SOS payload:** `senderEd25519PublicKey (32 B) || "name|blood|allergies|note"` (UTF-8, at most 59 B). Any phone verifies the signature with the embedded key, after checking `SHA-256(key)[0..<4] == senderKeyId`, so an SOS is relayed by strangers and not only by the sender's friends. A forger cannot embed their own key while keeping someone else's `senderKeyId`.
+
+### Squad Keys
+Every install creates a random 32-byte squad key on first launch. A group is shared only through its invite QR code (below). The old built-in demo key is public, so installs that still hold it are moved to a random key at startup.
+
 ### Signature Preimage Rule (Relay-Safe Signatures)
 Relays MUST decrement `ttl` (offset `2`) and increment `hopCount` (offset `3`) without invalidating the end-to-end Ed25519 signature. Therefore, the signature is computed and verified over bytes `[0 ..< 25 + payloadLen]` **with offsets `2` (`ttl`) and `3` (`hopCount`) zeroed (`0x00`)**.
+
+### Location Privacy (encrypted positions)
+A position never appears in clear: not in the beacon (§3) and not in any packet's `geoHint`. Senders set `geoHint` to `0x8000, 0x8000` on chat and location packets. Only `SOS` keeps a location in clear, on purpose, so medics can read it.
+- Every 30 s (and when leaving ghost mode), a phone sends a `SquadLocation` packet, AEAD-encrypted with the squad key as below. Nothing is sent in ghost mode or with no neighbour in range.
+- Plaintext (8 B): `0x00 || 0x03 || dx (Int16) || dy (Int16) || battery % (1 B) || flags (1 B, bit 0 = needs help)`, big-endian. `0x00` means no conversation id; `0x03` is the position subtype, distinct from chat (`0`), meeting (`1`) and status (`2`).
+- Receivers identify the sender by the AAD-authenticated `senderKeyId`, never by the neighbour that delivered the packet (a relaying friend must not move). Only friends added by QR are shown; positions older than the last one applied, or more than 2 min in the future, are dropped.
+- Relays see the packet type, sender key id and timestamp, but not where the sender is.
 
 ### Squad AEAD Encryption (`SquadChat` / `SquadLocation`)
 - Key derivation: `squadEncKey = HKDF-SHA256(ikm: squadRootKey, info: "crowdhops-squad-v1")` (`32 bytes`).
@@ -117,7 +131,8 @@ Public keys are exchanged only by scanning in person; a key that arrives over th
 - Reference implementation: `app/lib/crypto/contact_code.dart`.
 
 ### Group Invite QR Code (squad key)
-- Payload: `crowdhops://join?v=1&name=<group, URL-encoded, max 40 chars>&k=<squadRootKey>`, with the 32-byte key as base64url without padding. This is the format from `docs/CONTRACT.md`.
+- Payload: `crowdhops://join?v=1&name=<group, URL-encoded, max 40 chars>&k=<squadRootKey>[&id=<conversation id>]`, with the 32-byte key as base64url without padding. This is the format from `docs/CONTRACT.md`, plus the optional `id`.
+- `id` is the inviter's conversation id (`group:` + 1..26 of `[A-Za-z0-9_-]`). The conversation id travels inside each encrypted group message, so the joiner files the group under the same id to receive them. An invalid `id` is ignored; codes without it still work.
 - **It contains the group secret.** Anyone who scans or photographs it can read every message of the group, so it is shown only face to face, with a warning on screen.
 - The joiner derives `squadEncKey` from `k` (§4). The local conversation id is `group:` followed by the first 12 hex characters of `groupTag`, so the same invite always maps to the same conversation. An invite whose `groupTag` the phone already holds is recognised as an existing membership.
 - Leaving a group does not revoke the key; that would need a new key, shared by a new invite.

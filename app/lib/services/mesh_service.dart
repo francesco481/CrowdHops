@@ -15,9 +15,15 @@ abstract class MeshService extends ChangeNotifier {
   /// This device's friend QR payload (public keys only, no secrets).
   Future<String> myContactCode();
 
-  /// Adds a friend from their scanned QR payload.
+  /// Adds a friend from their scanned QR payload and broadcasts a 1-scan handshake.
   /// Throws [FormatException] if the code is invalid or is this device's own.
   Future<FriendAddResult> addFriendFromCode(String code);
+
+  /// Accepts an incoming 1-scan friend request popup from [contactId].
+  Future<void> acceptFriendRequest(String contactId);
+
+  /// Declines and dismisses an incoming friend request from [contactId].
+  void declineFriendRequest(String contactId);
 
   /// QR payload that lets someone join group [conversationId].
   /// It contains the group key. Throws [ArgumentError] if not a group.

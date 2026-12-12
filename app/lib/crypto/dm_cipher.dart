@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../domain/models.dart';
 import 'bytes.dart';
@@ -62,13 +63,18 @@ class DmCipher {
     GeoDelta4 geoHint = MeshPacket.unknownGeo,
     DateTime? now,
     Uint8List? msgId,
+    // Fixed ephemeral key for test vectors only. Never reuse in production:
+    // a repeated ephemeral key repeats the message key and nonce.
+    @visibleForTesting List<int>? ephemeralSeed,
   }) async {
     if (plaintext.length > maxPlaintext) {
       throw ArgumentError.value(
           plaintext.length, 'plaintext', 'at most $maxPlaintext bytes');
     }
     final id = msgId ?? randomBytes(8);
-    final eph = await _x25519.newKeyPair();
+    final eph = ephemeralSeed == null
+        ? await _x25519.newKeyPair()
+        : await _x25519.newKeyPairFromSeed(ephemeralSeed);
     final ephPub = Uint8List.fromList((await eph.extractPublicKey()).bytes);
 
     final (key, nonce) = await _messageKey(
