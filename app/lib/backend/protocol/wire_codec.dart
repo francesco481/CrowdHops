@@ -435,16 +435,37 @@ class WireCodec {
     return (conversationId: convId, subtype: subtype, text: text);
   }
 
-  /// Encodes signed SOS payload inside <= 91 bytes.
+  /// Bytes of the sender's Ed25519 public key at the start of an SOS payload.
+  static const int kSosPublicKeyBytes = 32;
+
+  /// Signed SOS payload (<= 91 bytes):
+  /// `senderEd25519PublicKey (32 B) || "name|blood|allergies|note"` (<= 59 B).
+  /// Carrying the key lets ANY phone verify the signature and relay the SOS,
+  /// not only the sender's friends; it must hash to the header's senderKeyId.
   static Uint8List encodeSosPayload({
+    required Uint8List senderPublicKey,
     required String senderName,
     required String bloodType,
     required String allergies,
     required String emergencyNote,
   }) {
+    if (senderPublicKey.length != kSosPublicKeyBytes) {
+      throw ArgumentError('senderPublicKey must be 32 bytes');
+    }
     final combined = '$senderName|$bloodType|$allergies|$emergencyNote';
-    return encodeUtf8Bounded(combined, kMaxSignedPayloadBytes);
+    final text = encodeUtf8Bounded(
+        combined, kMaxSignedPayloadBytes - kSosPublicKeyBytes);
+    final out = Uint8List(kSosPublicKeyBytes + text.length);
+    out.setRange(0, kSosPublicKeyBytes, senderPublicKey);
+    out.setRange(kSosPublicKeyBytes, out.length, text);
+    return out;
   }
+
+  /// The sender's public key from an SOS payload, or null if too short.
+  static Uint8List? sosSenderPublicKey(Uint8List payload) =>
+      payload.length < kSosPublicKeyBytes
+          ? null
+          : Uint8List.fromList(payload.sublist(0, kSosPublicKeyBytes));
 
   static ({
     String senderName,
@@ -452,7 +473,10 @@ class WireCodec {
     String allergies,
     String emergencyNote,
   }) decodeSosPayload(Uint8List bytes) {
-    final raw = utf8.decode(bytes, allowMalformed: true);
+    final text = bytes.length < kSosPublicKeyBytes
+        ? Uint8List(0)
+        : bytes.sublist(kSosPublicKeyBytes);
+    final raw = utf8.decode(text, allowMalformed: true);
     final parts = raw.split('|');
     return (
       senderName: parts.isNotEmpty ? parts[0] : 'SOS',

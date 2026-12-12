@@ -403,7 +403,11 @@ class MockMeshService extends MeshService {
       throw ArgumentError.value(conversationId, 'conversationId', 'not a group');
     }
     final squad = await (await _sim).squadKeyFor(conversationId);
-    return GroupInviteCode.encode(name: conv.title, squad: squad);
+    return GroupInviteCode.encode(
+      name: conv.title,
+      squad: squad,
+      conversationId: conversationId,
+    );
   }
 
   @override
@@ -424,9 +428,13 @@ class MockMeshService extends MeshService {
       );
     }
 
-    // The id comes from the key, so scanning the same invite on two phones
-    // (or twice) lands in the same conversation.
-    final id = 'group:${invite.squad.groupTag.substring(0, 12)}';
+    // Use the inviter's id so both phones share it; if that id is taken here
+    // by another group (or missing), fall back to one derived from the key.
+    final inviterId = invite.conversationId;
+    final id = inviterId != null &&
+            !_snapshot.conversations.any((c) => c.id == inviterId)
+        ? inviterId
+        : 'group:${invite.squad.groupTag.substring(0, 12)}';
     sim.joinSquad(id, invite.squad);
     _addGroupToSnapshot(id, invite.name);
     try {

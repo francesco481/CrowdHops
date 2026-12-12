@@ -27,6 +27,7 @@ Future<LocalMeshService> phone(Directory dir, String name) async {
     ),
     autoTick: false,
     keyVault: KeyVault(MemorySecretStore()),
+    initialSquadKey: kDefaultSquadRootKey,
   );
   await service.initialize();
   return service;

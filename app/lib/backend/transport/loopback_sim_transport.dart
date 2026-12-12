@@ -107,7 +107,7 @@ class LoopbackSimTransport implements MeshTransport {
   Future<void> start({required String displayName}) async {
     if (_started) return;
     _started = true;
-    _organizerKeyPair ??= await crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
+    await demoOrganizerPublicKey();
     for (final p in virtualPeers) {
       p.keyPair ??= await crypto.keyPairFromSeed(p.seed);
       p.pubKey ??= await crypto.publicKeyBytes(p.keyPair!);
@@ -288,14 +288,22 @@ class LoopbackSimTransport implements MeshTransport {
     }
   }
 
+  /// Public key of this simulation's stand-in organizer. The key pair is
+  /// random per run, so no organizer secret ships in the app; only a service
+  /// running on this loopback transport trusts it (real phones trust only
+  /// kOrganizerPublicKeyHex).
+  Future<Uint8List> demoOrganizerPublicKey() async {
+    _organizerKeyPair ??= await crypto.keyPairFromSeed(crypto.randomBytes(32));
+    return crypto.publicKeyBytes(_organizerKeyPair!);
+  }
+
   /// Emits an Ed25519-signed (or intentionally spoofed) OfficialAlert wire packet.
   Future<void> emitOfficialAlertPacket({
     required String text,
     int subtype = 0,
     bool spoofed = false,
   }) async {
-    _organizerKeyPair ??= await crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
-    final orgPub = await crypto.publicKeyBytes(_organizerKeyPair!);
+    final orgPub = await demoOrganizerPublicKey();
     final orgKeyId = await crypto.computeSenderKeyId(orgPub);
 
     final unsigned = WireMeshPacket(

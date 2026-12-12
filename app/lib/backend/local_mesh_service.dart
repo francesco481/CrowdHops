@@ -22,7 +22,10 @@ import 'storage/local_store_factory.dart';
 import 'transport/loopback_sim_transport.dart';
 import 'transport/mesh_transport.dart';
 
-/// Default demo squad root key (32B). Replaced per-squad via offline QR key exchange.
+/// A fixed squad key for TESTS ONLY (pass it as `initialSquadKey`). It is
+/// public, so it must never protect real data: each install generates a
+/// random squad key, shared only through the group invite QR code. Installs
+/// that still hold this key are moved to a random one at startup.
 final Uint8List kDefaultSquadRootKey = Uint8List.fromList(
   List<int>.generate(32, (i) => (0x7C + i * 3) & 0xFF),
 );
@@ -47,8 +50,9 @@ class LocalMeshService extends MeshService {
   Uint8List _myIdentitySeed = Uint8List(32);
   Uint8List _myPubKey = Uint8List(32);
   Uint8List _mySenderKeyId = Uint8List(4);
-  Uint8List _squadRootKey = Uint8List.fromList(kDefaultSquadRootKey);
-  Uint8List _organizerPubKey = Uint8List(32);
+  Uint8List _squadRootKey = Uint8List(32); // set from the identity at init
+  final Uint8List? _initialSquadKey;
+  Uint8List _organizerPubKey = WireCodec.hexToBytes(kOrganizerPublicKeyHex);
   final Map<String, Uint8List> _friendPubKeys = {};
 
   /// QR contacts with both public keys (X25519 for DMs, Ed25519 for
@@ -83,7 +87,9 @@ class LocalMeshService extends MeshService {
     bool autoTick = true,
     KeyVault? keyVault,
     Duration positionInterval = const Duration(seconds: 30),
-  })  : _keyVault = keyVault ?? KeyVault(MemorySecretStore()),
+    @visibleForTesting Uint8List? initialSquadKey,
+  })  : _initialSquadKey = initialSquadKey,
+        _keyVault = keyVault ?? KeyVault(MemorySecretStore()),
         _positionInterval = positionInterval,
         _crypto = crypto ?? MeshCrypto(),
         _router = router ?? MeshRouter(),
@@ -114,9 +120,8 @@ class LocalMeshService extends MeshService {
         : createPlatformLocalStore());
     await _store.init();
 
-    // Load organizer public key (pinned in binary for Ed25519 Official & SOS verification).
-    final orgKp = await _crypto.keyPairFromSeed(kDemoOrganizerPrivateSeed);
-    _organizerPubKey = await _crypto.publicKeyBytes(orgKp);
+    // Organizer public key: pinned in the binary (kOrganizerPublicKeyHex);
+    // replaced below only when running on the loopback simulation.
 
     var identity = await _store.loadIdentity();
     if (identity == null) {
@@ -128,7 +133,10 @@ class LocalMeshService extends MeshService {
         userId: 'me-${WireCodec.bytesToHex(keyId)}',
         identitySeed: seed,
         signingPubKey: pub,
-        squadRootKey: Uint8List.fromList(kDefaultSquadRootKey),
+        // A random key per install: the group is private until its invite
+        // QR code is shared. (Tests may pin one with initialSquadKey.)
+        squadRootKey: Uint8List.fromList(
+            _initialSquadKey ?? _crypto.randomBytes(32)),
         squadId: 'BP26-NEON-${WireCodec.bytesToHex(keyId.sublist(0, 2)).toUpperCase()}',
         firstName: _snapshot.me.firstName,
         lastName: _snapshot.me.lastName,
@@ -153,6 +161,15 @@ class LocalMeshService extends MeshService {
       for (final n in _snapshot.notifications) {
         await _store.saveNotification(n);
       }
+    }
+
+    // Installs created before the fix share the public demo key: anyone with
+    // the app could read their group messages and locations. Move them to a
+    // private random key (their friends re-join by scanning the invite).
+    if (_initialSquadKey == null &&
+        constantTimeEquals(identity.squadRootKey, kDefaultSquadRootKey)) {
+      identity = identity.copyWith(squadRootKey: _crypto.randomBytes(32));
+      await _store.saveIdentity(identity);
     }
 
     _myIdentitySeed = identity.identitySeed;
@@ -230,6 +247,12 @@ class LocalMeshService extends MeshService {
     _subs.add(_transport.gnssDeltaStream.listen((d) => setMyDelta(d)));
 
     await _transport.start(displayName: _snapshot.me.fullName);
+    final transport = _transport;
+    if (transport is LoopbackSimTransport) {
+      // Simulation only: trust its throwaway demo organizer. Real transports
+      // keep the pinned production key.
+      _organizerPubKey = await transport.demoOrganizerPublicKey();
+    }
     await _publishLocalBeacon();
 
     if (_autoTick) {
@@ -338,36 +361,55 @@ class LocalMeshService extends MeshService {
     return GroupInviteCode.encode(
       name: conv.title,
       squad: await SquadKey.fromRootKey(_squadRootKey),
+      conversationId: conversationId,
     );
   }
 
-  /// Joining adopts the invite's squad key in place of the current one.
+  /// Joining adopts the invite's squad key in place of the current one, and
+  /// files the group under the inviter's conversation id (carried in the
+  /// invite), since that id travels inside each encrypted group message.
   @override
   Future<GroupJoinResult> joinGroupFromCode(String code) async {
     final invite = await GroupInviteCode.parse(code);
     await initialize();
-    final squadConv = _snapshot.conversations
+    final conversationId = invite.conversationId ??
+        _snapshot.conversations
             .where((c) => c.kind == ConversationKind.group)
             .map((c) => c.id)
             .firstOrNull ??
         'group:squad-bp42';
+    final alreadyMember =
+        constantTimeEquals(invite.squad.rootKey, _squadRootKey) &&
+            _snapshot.conversations.any((c) => c.id == conversationId);
 
-    if (constantTimeEquals(invite.squad.rootKey, _squadRootKey)) {
-      return GroupJoinResult(
-        conversationId: squadConv,
-        name: invite.name,
-        alreadyMember: true,
-      );
+    if (!alreadyMember) {
+      _squadRootKey = Uint8List.fromList(invite.squad.rootKey);
+      await _persistIdentity();
+      await _publishLocalBeacon(); // the squad tag depends on the key
+      await _ensureGroupConversation(conversationId, invite.name);
+      notifyListeners();
     }
-    _squadRootKey = Uint8List.fromList(invite.squad.rootKey);
-    await _persistIdentity();
-    await _publishLocalBeacon(); // the squad tag depends on the key
-    notifyListeners();
     return GroupJoinResult(
-      conversationId: squadConv,
+      conversationId: conversationId,
       name: invite.name,
-      alreadyMember: false,
+      alreadyMember: alreadyMember,
     );
+  }
+
+  Future<void> _ensureGroupConversation(String id, String name) async {
+    if (_snapshot.conversations.any((c) => c.id == id)) return;
+    final words = name.split(' ').where((w) => w.isNotEmpty).toList();
+    final initials = words.take(2).map((w) => w[0]).join().toUpperCase();
+    final conv = Conversation(
+      id: id,
+      kind: ConversationKind.group,
+      title: name,
+      subtitle: 'Grup privat · E2EE',
+      avatarText: initials.isEmpty ? 'GR' : initials,
+      unreadCount: 0,
+    );
+    _snapshot = _copySnapshot(conversations: [conv, ..._snapshot.conversations]);
+    await _store.upsertConversation(conv);
   }
 
   Future<void> _registerFriend(
@@ -490,6 +532,11 @@ class LocalMeshService extends MeshService {
       if (packet.type == PacketType.officialAlert) {
         signatureVerified =
             await _crypto.verifyPacketSignature(packet, _organizerPubKey);
+      } else if (packet.type == PacketType.sos) {
+        // The SOS carries its signer's key, so strangers can verify and relay
+        // it. The key must match the header's senderKeyId, so a forger cannot
+        // swap in their own key and keep someone else's id.
+        signatureVerified = await _verifySelfSignedSos(packet);
       } else {
         final pub = _friendPubKeys[packet.senderKeyIdHex] ?? _myPubKey;
         signatureVerified = await _crypto.verifyPacketSignature(packet, pub);
@@ -732,6 +779,14 @@ class LocalMeshService extends MeshService {
     _snapshot = _copySnapshot(friends: friends);
     notifyListeners();
     unawaited(_store.upsertFriend(updated));
+  }
+
+  Future<bool> _verifySelfSignedSos(WireMeshPacket packet) async {
+    final pub = WireCodec.sosSenderPublicKey(packet.payload);
+    if (pub == null) return false;
+    final keyId = await _crypto.computeSenderKeyId(pub);
+    if (!constantTimeEquals(keyId, packet.senderKeyId)) return false;
+    return _crypto.verifyPacketSignature(packet, pub);
   }
 
   String _resolvePeerName(String peerId, String senderKeyIdHex) {
@@ -1115,6 +1170,7 @@ class LocalMeshService extends MeshService {
 
   Future<void> _broadcastSignedSos(Uint8List msgIdBytes, FestivalZone nearest) async {
     final payload = WireCodec.encodeSosPayload(
+      senderPublicKey: _myPubKey,
       senderName: _snapshot.me.fullName,
       bloodType: _snapshot.me.medicalCard.bloodType,
       allergies: _snapshot.me.medicalCard.allergies,

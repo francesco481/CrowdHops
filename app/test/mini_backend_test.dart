@@ -62,6 +62,7 @@ void main() {
       timestampSec: 1797070000,
       geoHint: const GeoDelta4(dx: -120, dy: 45),
       payload: WireCodec.encodeSosPayload(
+        senderPublicKey: pub,
         senderName: 'Andrei Popescu',
         bloodType: 'A+',
         allergies: 'Penicilină',
@@ -276,6 +277,8 @@ void main() {
         dbPath: inMemoryDatabasePath,
       ),
       autoTick: false,
+      // The loopback's virtual friends use the test key; share it.
+      initialSquadKey: kDefaultSquadRootKey,
     );
     await service.initialize();
     expect(service.isInitialized, true);
