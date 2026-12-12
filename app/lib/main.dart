@@ -213,10 +213,12 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
               destinations: [
                 NavigationDestination(
                   icon: const Icon(Icons.map_outlined),
+                  selectedIcon: const Icon(Icons.map, color: Colors.white),
                   label: l10n.navFriends,
                 ),
                 NavigationDestination(
                   icon: const Icon(Icons.explore_outlined),
+                  selectedIcon: const Icon(Icons.explore, color: Colors.white),
                   label: l10n.navRadar,
                 ),
                 NavigationDestination(
@@ -230,10 +232,22 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                     backgroundColor: CrowdHopsColors.instaRose,
                     child: const Icon(Icons.chat_bubble_outline),
                   ),
+                  selectedIcon: Badge(
+                    isLabelVisible: snapshot.conversations
+                            .fold<int>(0, (s, c) => s + c.unreadCount) >
+                        0,
+                    label: Text(
+                      '${snapshot.conversations.fold<int>(0, (s, c) => s + c.unreadCount)}',
+                    ),
+                    backgroundColor: CrowdHopsColors.instaRose,
+                    child: const Icon(Icons.chat_bubble, color: Colors.white),
+                  ),
                   label: l10n.navChat,
                 ),
                 NavigationDestination(
                   icon: const Icon(Icons.warning_amber_rounded,
+                      color: CrowdHopsColors.red),
+                  selectedIcon: const Icon(Icons.warning_amber_rounded,
                       color: CrowdHopsColors.red),
                   label: l10n.navSos,
                 ),

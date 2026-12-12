@@ -51,12 +51,19 @@ ThemeData buildCrowdHopsTheme() {
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: CrowdHopsColors.bg,
-      indicatorColor: Colors.transparent,
+      indicatorColor: CrowdHopsColors.surface2,
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return IconThemeData(
+          color: selected ? CrowdHopsColors.text : CrowdHopsColors.muted,
+          size: 23,
+        );
+      }),
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
           fontSize: 11,
-          fontWeight: FontWeight.w600,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           color: selected ? CrowdHopsColors.text : CrowdHopsColors.muted,
         );
       }),

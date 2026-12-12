@@ -430,16 +430,25 @@ class _MapScreenState extends State<MapScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          IconButton(
-                            style: IconButton.styleFrom(
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
                               backgroundColor: selected.isLostPhone
                                   ? CrowdHopsColors.red
                                   : CrowdHopsColors.surface2,
                               foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 11, vertical: 10),
+                              minimumSize: Size.zero,
                             ),
                             onPressed: () =>
                                 widget.service.toggleLostPhone(selected.id),
-                            icon: const Icon(Icons.smartphone, size: 17),
+                            icon: const Icon(Icons.smartphone, size: 15),
+                            label: Text(
+                              selected.isLostPhone
+                                  ? l10n.t('Găsit', 'Found')
+                                  : l10n.lost,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
                         ],
                       ),
