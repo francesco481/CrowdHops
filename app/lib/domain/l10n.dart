@@ -183,23 +183,23 @@ class L10n {
   // Smart Meeting
   String get smartMeetingTitle => t('Smart Meeting', 'Smart Meeting');
   String get smartMeetingSub => t(
-        'Calculat după distanțele tuturor, aglomerație și baterie',
-        'Scored by everyone’s distance, crowd density, and battery',
+        'Calculat după distanțele voastre și aglomerație',
+        'Scored by your distances and crowd density',
       );
   String get bestSpotBadge => t('CEL MAI BUN LOC', 'BEST SPOT');
   String get lowCrowdTag => t('Zonă aerisită', 'Low crowd');
   String get mediumCrowdTag => t('Moderat', 'Moderate crowd');
   String get busyCrowdTag => t('Aglomerat', 'Crowded');
-  String get lowBatFriendly => t('Aproape de baterie mică', 'Near low-battery friend');
+  String nearFriendTag(String name) => t('Aproape de $name', 'Near $name');
   String avgMaxStats(int avg, int max) =>
       t('Medie $avg m · Max $max m', 'Avg $avg m · Max $max m');
-  String get proposeMeetingBtn => t('Propune în grup', 'Set meeting point');
+  String get proposeMeetingBtn => t('Propune aici', 'Suggest spot');
   String get activeMeetingLabel => t('Întâlnire', 'Meetup');
   String get navigateMeeting => t('Mergi spre loc', 'Navigate');
   String get clearMeeting => t('Anulează', 'Clear');
   String meetingProposedMsg(String zone, int avg) => t(
-        '📍 Smart Meeting propus: $zone (medie $avg m pentru grup)',
-        '📍 Smart Meeting set: $zone (avg $avg m for group)',
+        '📍 Smart Meeting propus: $zone (medie $avg m)',
+        '📍 Smart Meeting: $zone (avg $avg m)',
       );
 
   String localizeSubtitle(String subtitle) {

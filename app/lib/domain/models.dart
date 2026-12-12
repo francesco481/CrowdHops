@@ -407,7 +407,7 @@ class MeetingRecommendation {
   final int avgDistM;
   final int maxDistM;
   final int neighborDensity;
-  final bool helpsLowBattery;
+  final String? priorityFriendName;
   final Map<String, int> memberDistances;
 
   const MeetingRecommendation({
@@ -417,7 +417,7 @@ class MeetingRecommendation {
     required this.avgDistM,
     required this.maxDistM,
     required this.neighborDensity,
-    required this.helpsLowBattery,
+    this.priorityFriendName,
     required this.memberDistances,
   });
 }

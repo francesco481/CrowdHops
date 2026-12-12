@@ -99,7 +99,7 @@ List<MeetingRecommendation> computeSmartMeetings(
     var sum = 0;
     var maxD = 0;
     var lowBatPenalty = 0.0;
-    var helpsLowBat = false;
+    String? priorityFriend;
 
     for (final p in participants) {
       final d = distanceMeters(p.$2, z.delta);
@@ -108,12 +108,12 @@ List<MeetingRecommendation> computeSmartMeetings(
       if (d > maxD) maxD = d;
       if (p.$3 <= 15) {
         lowBatPenalty += d * 0.65;
-        if (d <= 150) helpsLowBat = true;
+        if (d <= 150) priorityFriend ??= p.$1;
       }
     }
 
     final avgD = (sum / participants.length).round();
-    final crowdPenalty = z.neighborDensity * 1.15;
+    final crowdPenalty = z.neighborDensity * 1.35;
     final score = 0.55 * maxD + 0.45 * avgD + crowdPenalty + lowBatPenalty;
 
     scored.add((
@@ -125,7 +125,7 @@ List<MeetingRecommendation> computeSmartMeetings(
         avgDistM: avgD,
         maxDistM: maxD,
         neighborDensity: z.neighborDensity,
-        helpsLowBattery: helpsLowBat,
+        priorityFriendName: priorityFriend,
         memberDistances: dists,
       ),
     ));

@@ -26,9 +26,15 @@ class _SmartMeetingSheetState extends State<SmartMeetingSheet> {
   Widget build(BuildContext context) {
     final snapshot = widget.service.snapshot;
     final l10n = L10n(snapshot.me.language);
+    final conv = snapshot.conversations
+        .where((c) => c.id == widget.conversationId)
+        .firstOrNull;
+    final targetFriends = (conv?.kind == ConversationKind.dm && conv?.friendId != null)
+        ? snapshot.friends.where((f) => f.id == conv!.friendId).toList()
+        : snapshot.friends;
     final options = computeSmartMeetings(
       snapshot.me,
-      snapshot.friends,
+      targetFriends,
       snapshot.zones,
     ).take(3).toList();
 
@@ -218,10 +224,10 @@ class _MeetingOptionCard extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 12, color: CrowdHopsColors.muted),
                 ),
-                if (rec.helpsLowBattery) ...[
+                if (rec.priorityFriendName != null) ...[
                   const SizedBox(width: 8),
                   Text(
-                    '· ${l10n.lowBatFriendly}',
+                    '· ${l10n.nearFriendTag(rec.priorityFriendName!)}',
                     style: const TextStyle(
                       fontSize: 11.5,
                       color: CrowdHopsColors.mint,

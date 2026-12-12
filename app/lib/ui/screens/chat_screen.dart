@@ -176,7 +176,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ],
                     ),
                   ),
-                  if (activeConv.kind == ConversationKind.group)
+                  if (!activeConv.readOnly)
                     OutlinedButton.icon(
                       onPressed: () => showModalBottomSheet(
                         context: context,
