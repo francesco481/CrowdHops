@@ -148,6 +148,11 @@ void main() {
 
   testWidgets('Fresh install requires first and last name onboarding before entering app',
       (tester) async {
+    // The register screen is taller than the default test surface and has a
+    // looping background animation, so the test uses a phone-sized surface
+    // and fixed pumps instead of pumpAndSettle.
+    await tester.binding.setSurfaceSize(const Size(430, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = MockMeshService(autoTick: false, requireOnboarding: true);
     await tester.pumpWidget(CrowdHopsRoot(service: service));
 
@@ -165,7 +170,9 @@ void main() {
     await tester.enterText(fields.at(0), 'Elena');
     await tester.enterText(fields.at(1), 'Marin');
     await tester.tap(find.text('Continuă'));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+    }
 
     expect(service.snapshot.me.needsOnboarding, false);
     expect(service.snapshot.me.fullName, 'Elena Marin');
