@@ -4,6 +4,7 @@ import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
+import '../widgets/smart_meeting_sheet.dart';
 
 class ChatScreen extends StatefulWidget {
   final MeshSnapshot snapshot;
@@ -175,6 +176,30 @@ class _ChatScreenState extends State<ChatScreen> {
                       ],
                     ),
                   ),
+                  if (activeConv.kind == ConversationKind.group)
+                    OutlinedButton.icon(
+                      onPressed: () => showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: CrowdHopsColors.surface,
+                        builder: (_) => SmartMeetingSheet(
+                          service: widget.service,
+                          conversationId: activeConv.id,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: CrowdHopsColors.mint,
+                        side: BorderSide(
+                          color: CrowdHopsColors.mint.withValues(alpha: 0.4),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                      ),
+                      icon: const Icon(Icons.auto_awesome, size: 14),
+                      label: Text(l10n.smartMeetingTitle,
+                          style: const TextStyle(fontSize: 11.5)),
+                    ),
                 ],
               ),
             ),

@@ -47,6 +47,16 @@ void main() {
 
     service.simulateIncomingMessage();
     expect(service.snapshot.activeBanner, isNotNull);
+
+    final recs = computeSmartMeetings(
+      service.snapshot.me,
+      service.snapshot.friends,
+      service.snapshot.zones,
+    );
+    expect(recs.isNotEmpty, true);
+    expect(recs.first.zoneName, isNot('Main Stage'));
+    service.proposeSmartMeeting('group:squad-bp42', recs.first);
+    expect(service.snapshot.activeMeeting?.zoneName, recs.first.zoneName);
     service.dispose();
   });
 

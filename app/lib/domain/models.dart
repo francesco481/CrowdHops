@@ -400,6 +400,42 @@ class LocalUserState {
   }
 }
 
+class MeetingRecommendation {
+  final int zoneId;
+  final String zoneName;
+  final GeoDelta4 delta;
+  final int avgDistM;
+  final int maxDistM;
+  final int neighborDensity;
+  final bool helpsLowBattery;
+  final Map<String, int> memberDistances;
+
+  const MeetingRecommendation({
+    required this.zoneId,
+    required this.zoneName,
+    required this.delta,
+    required this.avgDistM,
+    required this.maxDistM,
+    required this.neighborDensity,
+    required this.helpsLowBattery,
+    required this.memberDistances,
+  });
+}
+
+class ActiveMeeting {
+  final String zoneName;
+  final GeoDelta4 delta;
+  final String proposedBy;
+  final DateTime createdAt;
+
+  const ActiveMeeting({
+    required this.zoneName,
+    required this.delta,
+    required this.proposedBy,
+    required this.createdAt,
+  });
+}
+
 class MeshSnapshot {
   final LocalUserState me;
   final List<FriendNode> friends;
@@ -408,6 +444,7 @@ class MeshSnapshot {
   final List<MeshMessage> messages;
   final AppNotification? activeBanner;
   final List<AppNotification> notifications;
+  final ActiveMeeting? activeMeeting;
   final SosState sos;
   final MeshTelemetry telemetry;
 
@@ -419,6 +456,7 @@ class MeshSnapshot {
     required this.messages,
     this.activeBanner,
     required this.notifications,
+    this.activeMeeting,
     required this.sos,
     required this.telemetry,
   });

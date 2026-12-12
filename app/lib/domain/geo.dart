@@ -78,3 +78,59 @@ String formatAgeSeconds(DateTime lastSeen, DateTime now, {bool isEn = false}) {
   final min = sec ~/ 60;
   return isEn ? '${min}m ago' : 'acum ${min}m';
 }
+
+/// Scores candidate festival spots by minimax distance fairness,
+/// low crowd density (easier to spot each other), and low-battery priority.
+List<MeetingRecommendation> computeSmartMeetings(
+  LocalUserState me,
+  List<FriendNode> friends,
+  List<FestivalZone> zones,
+) {
+  final participants = <(String, GeoDelta4, int)>[
+    (me.firstName.isEmpty ? 'Tu' : me.firstName, me.delta, 100),
+    for (final f in friends)
+      if (!f.isLostPhone) (f.name, f.delta, f.batteryPct),
+  ];
+
+  final scored = <(double, MeetingRecommendation)>[];
+  for (final z in zones) {
+    if (z.kind == ZoneKind.medical) continue;
+    final dists = <String, int>{};
+    var sum = 0;
+    var maxD = 0;
+    var lowBatPenalty = 0.0;
+    var helpsLowBat = false;
+
+    for (final p in participants) {
+      final d = distanceMeters(p.$2, z.delta);
+      dists[p.$1] = d;
+      sum += d;
+      if (d > maxD) maxD = d;
+      if (p.$3 <= 15) {
+        lowBatPenalty += d * 0.65;
+        if (d <= 150) helpsLowBat = true;
+      }
+    }
+
+    final avgD = (sum / participants.length).round();
+    final crowdPenalty = z.neighborDensity * 1.15;
+    final score = 0.55 * maxD + 0.45 * avgD + crowdPenalty + lowBatPenalty;
+
+    scored.add((
+      score,
+      MeetingRecommendation(
+        zoneId: z.id,
+        zoneName: z.name,
+        delta: z.delta,
+        avgDistM: avgD,
+        maxDistM: maxD,
+        neighborDensity: z.neighborDensity,
+        helpsLowBattery: helpsLowBat,
+        memberDistances: dists,
+      ),
+    ));
+  }
+
+  scored.sort((a, b) => a.$1.compareTo(b.$1));
+  return scored.map((e) => e.$2).toList();
+}

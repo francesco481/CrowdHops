@@ -72,6 +72,7 @@ class _MapScreenState extends State<MapScreen> {
           );
     final now = DateTime.now();
     final myLatLng = deltaToLatLng(me.delta);
+    final activeMeeting = snapshot.activeMeeting;
 
     return Stack(
       children: [
@@ -208,6 +209,41 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                       ),
                     ),
+                  if (activeMeeting != null)
+                    Marker(
+                      point: deltaToLatLng(activeMeeting.delta),
+                      width: 132,
+                      height: 48,
+                      child: GestureDetector(
+                        onTap: () => widget.onOpenRadarFor('__meeting__'),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: CrowdHopsColors.mint,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '📍 ${activeMeeting.zoneName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.black,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Icon(Icons.location_on,
+                                size: 18, color: CrowdHopsColors.mint),
+                          ],
+                        ),
+                      ),
+                    ),
                   Marker(
                     point: myLatLng,
                     width: 28,
@@ -282,6 +318,57 @@ class _MapScreenState extends State<MapScreen> {
             ),
           ),
         ),
+
+        // Active Smart Meeting floating pill (when proposed in a group)
+        if (activeMeeting != null)
+          Positioned(
+            top: 98,
+            left: 12,
+            right: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xE6121216),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                    color: CrowdHopsColors.mint.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.location_on,
+                      size: 16, color: CrowdHopsColors.mint),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${l10n.activeMeetingLabel}: ${activeMeeting.zoneName} · ${distanceMeters(me.delta, activeMeeting.delta)} m',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: CrowdHopsColors.mint,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                    ),
+                    onPressed: () => widget.onOpenRadarFor('__meeting__'),
+                    child: Text(l10n.navigateMeeting,
+                        style: const TextStyle(fontSize: 12)),
+                  ),
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: widget.service.clearActiveMeeting,
+                    icon: const Icon(Icons.close,
+                        size: 15, color: CrowdHopsColors.muted),
+                  ),
+                ],
+              ),
+            ),
+          ),
 
         // Bottom floating glass friend card
         if (selected != null)

@@ -180,6 +180,28 @@ class L10n {
   String get testLostFoundBtn => t('Test Lost & Found', 'Test Lost & Found');
   String get noNotifications => t('Nu ai notificări încă.', 'No notifications yet.');
 
+  // Smart Meeting
+  String get smartMeetingTitle => t('Smart Meeting', 'Smart Meeting');
+  String get smartMeetingSub => t(
+        'Calculat după distanțele tuturor, aglomerație și baterie',
+        'Scored by everyone’s distance, crowd density, and battery',
+      );
+  String get bestSpotBadge => t('CEL MAI BUN LOC', 'BEST SPOT');
+  String get lowCrowdTag => t('Zonă aerisită', 'Low crowd');
+  String get mediumCrowdTag => t('Moderat', 'Moderate crowd');
+  String get busyCrowdTag => t('Aglomerat', 'Crowded');
+  String get lowBatFriendly => t('Aproape de baterie mică', 'Near low-battery friend');
+  String avgMaxStats(int avg, int max) =>
+      t('Medie $avg m · Max $max m', 'Avg $avg m · Max $max m');
+  String get proposeMeetingBtn => t('Propune în grup', 'Set meeting point');
+  String get activeMeetingLabel => t('Întâlnire', 'Meetup');
+  String get navigateMeeting => t('Mergi spre loc', 'Navigate');
+  String get clearMeeting => t('Anulează', 'Clear');
+  String meetingProposedMsg(String zone, int avg) => t(
+        '📍 Smart Meeting propus: $zone (medie $avg m pentru grup)',
+        '📍 Smart Meeting set: $zone (avg $avg m for group)',
+      );
+
   String localizeSubtitle(String subtitle) {
     if (!isEn) return subtitle;
     return switch (subtitle) {

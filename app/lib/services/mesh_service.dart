@@ -21,6 +21,8 @@ abstract class MeshService extends ChangeNotifier {
   void dismissNotificationBanner();
   void markAllNotificationsRead();
   void simulateIncomingMessage();
+  void proposeSmartMeeting(String conversationId, MeetingRecommendation rec);
+  void clearActiveMeeting();
   void updateProfile({required String firstName, required String lastName});
   void notifyLostItemFoundByName();
   void toggleLostPhone(String friendId);

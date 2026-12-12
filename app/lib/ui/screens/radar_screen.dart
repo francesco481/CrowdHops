@@ -72,12 +72,37 @@ class _RadarScreenState extends State<RadarScreen> {
     final me = snapshot.me;
     final l10n = L10n(me.language);
     final friends = snapshot.friends;
-    if (friends.isEmpty) return const SizedBox.shrink();
+    final meeting = snapshot.activeMeeting;
+    final targets = <({
+      String id,
+      String name,
+      GeoDelta4 delta,
+      DateTime lastSeen,
+      bool isAlert,
+    })>[
+      if (meeting != null)
+        (
+          id: '__meeting__',
+          name: '📍 ${meeting.zoneName}',
+          delta: meeting.delta,
+          lastSeen: meeting.createdAt,
+          isAlert: false,
+        ),
+      for (final f in friends)
+        (
+          id: f.id,
+          name: f.name,
+          delta: f.delta,
+          lastSeen: f.lastSeenAt,
+          isAlert: f.isLostPhone,
+        ),
+    ];
+    if (targets.isEmpty) return const SizedBox.shrink();
 
     final q = _searchQuery.trim().toLowerCase();
     final filtered = q.isEmpty
-        ? friends
-        : friends.where((f) => f.name.toLowerCase().contains(q)).toList();
+        ? targets
+        : targets.where((f) => f.name.toLowerCase().contains(q)).toList();
 
     final target = filtered.isEmpty
         ? null
@@ -234,9 +259,11 @@ class _RadarScreenState extends State<RadarScreen> {
                             child: CustomPaint(
                               painter: _DialPainter(
                                 targetAngleRad: relAngle * math.pi / 180.0,
-                                arrowColor: target.isLostPhone
+                                arrowColor: target.isAlert
                                     ? CrowdHopsColors.red
-                                    : CrowdHopsColors.instaRose,
+                                    : target.id == '__meeting__'
+                                        ? CrowdHopsColors.mint
+                                        : CrowdHopsColors.instaRose,
                               ),
                               child: Center(
                                 child: Column(
@@ -253,7 +280,7 @@ class _RadarScreenState extends State<RadarScreen> {
                                       l10n.toward(
                                         cardinalDirection(absBearing,
                                             isEn: l10n.isEn),
-                                        formatAgeSeconds(target.lastSeenAt, now,
+                                        formatAgeSeconds(target.lastSeen, now,
                                             isEn: l10n.isEn),
                                       ),
                                       textAlign: TextAlign.center,

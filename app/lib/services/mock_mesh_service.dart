@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import '../domain/geo.dart';
+import '../domain/l10n.dart';
 import '../domain/models.dart';
 import 'local_push_bridge.dart';
 import 'mesh_service.dart';
@@ -342,6 +343,8 @@ class MockMeshService extends MeshService {
     AppNotification? activeBanner,
     bool clearBanner = false,
     List<AppNotification>? notifications,
+    ActiveMeeting? activeMeeting,
+    bool clearMeeting = false,
     SosState? sos,
     MeshTelemetry? telemetry,
   }) {
@@ -354,6 +357,8 @@ class MockMeshService extends MeshService {
       activeBanner:
           clearBanner ? null : (activeBanner ?? _snapshot.activeBanner),
       notifications: notifications ?? _snapshot.notifications,
+      activeMeeting:
+          clearMeeting ? null : (activeMeeting ?? _snapshot.activeMeeting),
       sos: sos ?? _snapshot.sos,
       telemetry: telemetry ?? _snapshot.telemetry,
     );
@@ -475,6 +480,41 @@ class MockMeshService extends MeshService {
     _snapshot = _copySnapshot(
       me: _snapshot.me.copyWith(language: language),
     );
+    notifyListeners();
+  }
+
+  @override
+  void proposeSmartMeeting(String conversationId, MeetingRecommendation rec) {
+    final l10n = L10n(_snapshot.me.language);
+    final meeting = ActiveMeeting(
+      zoneName: rec.zoneName,
+      delta: rec.delta,
+      proposedBy: _snapshot.me.fullName,
+      createdAt: DateTime.now(),
+    );
+    _snapshot = _copySnapshot(activeMeeting: meeting);
+    _enqueueMessage(
+      MeshMessage(
+        msgId: 'meet-${_randomHex(4)}',
+        conversationId: conversationId,
+        type: PacketType.squadLocation,
+        priority: QoSPriority.normalP2,
+        ttl: 6,
+        hopCount: 0,
+        senderId: _snapshot.me.id,
+        senderName: 'Tu',
+        text: l10n.meetingProposedMsg(rec.zoneName, rec.avgDistM),
+        timestamp: DateTime.now(),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: ['Tu (Smart Meeting)', 'Squad'],
+      ),
+    );
+  }
+
+  @override
+  void clearActiveMeeting() {
+    _snapshot = _copySnapshot(clearMeeting: true);
     notifyListeners();
   }
 
