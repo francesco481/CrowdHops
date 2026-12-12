@@ -38,7 +38,7 @@ class TopStatusBar extends StatelessWidget {
             child: Row(
               children: [
                 Image.asset(
-                  'assets/images/bp_logo.png',
+                  'assets/images/nibiru_logo.png',
                   width: 38,
                   height: 32,
                   fit: BoxFit.contain,
