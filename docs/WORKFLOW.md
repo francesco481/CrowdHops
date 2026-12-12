@@ -6,10 +6,10 @@
 flowchart LR
     T["Iau un task"] --> B["Branch scurt"]
     B --> C["Cod + test local"]
-    C --> PR["PR mic"]
-    PR --> CI{"CI verde?"}
-    CI -->|nu| C
-    CI -->|da| R["Verifică perechea"]
+    C --> V{"Verificarea<br/>manuală trece?"}
+    V -->|nu| C
+    V -->|da| PR["PR mic"]
+    PR --> R["Verifică perechea"]
     R --> M["Merge în main"]
     M --> D["Test pe telefon"]
 ```
@@ -17,9 +17,23 @@ flowchart LR
 1. **Iau un singur task** din [PLAN.md](../PLAN.md#4-task-uri) și anunț ID-ul pe canalul echipei.
 2. **Branch:** `<rol>/<id>-<nume>`, de exemplu `m2/4.1-harta`.
 3. **PR mic**, ideal sub 300 de linii. Titlu: `[4.1] Harta cu ultimele poziții`.
-4. **Squash merge** după CI verde și o verificare. Ștergem branch-ul.
+4. **Squash merge** după [verificarea manuală](#verificarea-manuală-înainte-de-pr) și acordul perechii. Ștergem branch-ul.
 
 **Integrăm cel puțin o dată la 2 ore**, chiar dacă funcția e încă oprită din `FeatureFlags`.
+
+## Verificarea manuală, înainte de PR
+
+Nu avem pipeline automat. Autorul verifică local, în câteva minute, și scrie în PR ce a rulat.
+
+| Am modificat | Verific |
+|---|---|
+| `ios/` | Compilează și pornește pe un iPhone |
+| `core/` | `swift test` trece |
+| `sim/` sau `ai/` | Testele din folder trec |
+| Criptarea sau `docs/vectors/` | Trec **și** testele Swift (L1), **și** cele Node (L2) |
+| Orice | Mă uit prin `git diff main` să nu conțină chei |
+
+Cei fără Mac nu pot compila aplicația. Dacă o schimbare din `core/` afectează `ios/`, **M2 compilează branch-ul înainte de merge**.
 
 ## Cine verifică pe cine
 
@@ -29,7 +43,7 @@ flowchart LR
 | M2 ↔ L1 | Interfața folosește calculele din `core/` |
 | L2 ↔ L3 | Simulare, server AI |
 
-- Dacă perechea nu răspunde în **10 minute**, autorul face merge singur, cu CI verde.
+- Dacă perechea nu răspunde în **10 minute**, autorul face merge singur, dacă verificarea manuală a trecut.
 - **Excepție:** [contractul de date](CONTRACT.md) cere mereu acordul lui L1 și M1.
 
 ## Când e gata un task

@@ -7,7 +7,7 @@
 |---|---|---|---|
 | **Duminică, 13 dec., 10:00** | **09:00** | 6 persoane, 3 MacBook-uri | 4 iPhone-uri |
 
-**Documente:** [Contractul de date](docs/CONTRACT.md) · [Cum lucrăm](docs/WORKFLOW.md) · [Teste](docs/TESTE.md) · [Pipeline](docs/PIPELINE.md)
+**Documente:** [Contractul de date](docs/CONTRACT.md) · [Cum lucrăm](docs/WORKFLOW.md) · [Teste](docs/TESTE.md)
 
 ---
 
