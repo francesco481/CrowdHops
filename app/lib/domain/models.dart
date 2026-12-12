@@ -164,16 +164,19 @@ class FestivalZone {
   });
 
   FestivalZone copyWith({
+    int? id,
+    GeoDelta4? delta,
+    int? neighborDensity,
     int? estimatedWaitMin,
     int? hypeVotes,
     int? crowdedVotes,
   }) {
     return FestivalZone(
-      id: id,
+      id: id ?? this.id,
       name: name,
       kind: kind,
-      delta: delta,
-      neighborDensity: neighborDensity,
+      delta: delta ?? this.delta,
+      neighborDensity: neighborDensity ?? this.neighborDensity,
       estimatedWaitMin: estimatedWaitMin ?? this.estimatedWaitMin,
       hypeVotes: hypeVotes ?? this.hypeVotes,
       crowdedVotes: crowdedVotes ?? this.crowdedVotes,

@@ -185,201 +185,6 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        if (hasConnections) ...[
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color: CrowdHopsColors.red.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: CrowdHopsColors.red.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.info_outline,
-                                      size: 15,
-                                      color: Color(0xFFFCA5A5),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        l10n.renameDisconnectNotice(
-                                          snapshot.friends.length,
-                                          activeGroups.length,
-                                        ),
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFFFCA5A5),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (snapshot.friends.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    l10n.connectedFriendsTitle(
-                                        snapshot.friends.length),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: CrowdHopsColors.muted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
-                                      for (final f in snapshot.friends)
-                                        InputChip(
-                                          label: Text(
-                                            f.name,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          deleteIcon: const Icon(
-                                            Icons.person_remove_outlined,
-                                            size: 15,
-                                            color: Color(0xFFFCA5A5),
-                                          ),
-                                          deleteButtonTooltipMessage:
-                                              l10n.disconnectFriendBtn,
-                                          backgroundColor:
-                                              CrowdHopsColors.surface2,
-                                          side: const BorderSide(
-                                            color: CrowdHopsColors.border,
-                                          ),
-                                          onDeleted: () =>
-                                              widget.service.removeFriend(f.id),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                                if (activeGroups.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    l10n.joinedGroupsTitle(activeGroups.length),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: CrowdHopsColors.muted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
-                                      for (final g in activeGroups)
-                                        InputChip(
-                                          label: Text(
-                                            g.title,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          deleteIcon: const Icon(
-                                            Icons.logout_rounded,
-                                            size: 15,
-                                            color: Color(0xFFFCA5A5),
-                                          ),
-                                          deleteButtonTooltipMessage:
-                                              l10n.leaveGroupBtn,
-                                          backgroundColor:
-                                              CrowdHopsColors.surface2,
-                                          side: const BorderSide(
-                                            color: CrowdHopsColors.border,
-                                          ),
-                                          onDeleted: () =>
-                                              widget.service.leaveGroup(g.id),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                                const SizedBox(height: 10),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: const Color(0xFFFCA5A5),
-                                      side: BorderSide(
-                                        color: CrowdHopsColors.red
-                                            .withValues(alpha: 0.55),
-                                      ),
-                                    ),
-                                    icon: const Icon(
-                                        Icons.link_off_rounded,
-                                        size: 16),
-                                    label: Text(
-                                      l10n.disconnectAllBtn(
-                                        snapshot.friends.length,
-                                        activeGroups.length,
-                                      ),
-                                    ),
-                                    onPressed: () async {
-                                      final items = [
-                                        ...snapshot.friends.map((f) => f.name),
-                                        ...activeGroups.map((g) => g.title),
-                                      ].join(', ');
-                                      final confirmed = await showDialog<bool>(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          backgroundColor:
-                                              CrowdHopsColors.surface,
-                                          title: Text(
-                                              l10n.disconnectAllConfirmTitle),
-                                          content: Text(
-                                            l10n.disconnectAllConfirmBody(
-                                                items),
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              color: CrowdHopsColors.muted,
-                                            ),
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.of(ctx).pop(false),
-                                              child: Text(
-                                                  l10n.t('Anulează', 'Cancel')),
-                                            ),
-                                            ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor:
-                                                    CrowdHopsColors.red,
-                                                foregroundColor: Colors.white,
-                                              ),
-                                              onPressed: () =>
-                                                  Navigator.of(ctx).pop(true),
-                                              child: Text(
-                                                  l10n.disconnectFriendBtn),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                      if (confirmed != true || !mounted) return;
-                                      widget.service.disconnectAllFriends();
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
                         Row(
                           children: [
                             Expanded(
@@ -413,6 +218,35 @@ class _ProfileSheetState extends State<ProfileSheet> {
                             ),
                           ],
                         ),
+                        if (hasConnections) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 1.5),
+                                child: Icon(
+                                  Icons.info_outline,
+                                  size: 14,
+                                  color: CrowdHopsColors.muted,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  l10n.renameDisconnectNotice(
+                                    snapshot.friends.length,
+                                    activeGroups.length,
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: CrowdHopsColors.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,

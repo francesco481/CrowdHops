@@ -5,18 +5,26 @@ import CoreLocation
 import MultipeerConnectivity
 
 /// Native iOS Mesh Bridge combining:
-/// 1) Plane 1: CoreBluetooth GATT + Advertising/Scanning (spec/PROTOCOL.md 7C4D0001..0004)
+/// 1) Plane 1: CoreBluetooth GATT Server & Client + Advertising/Scanning
+///    (interoperates cross-platform with Android BLE via UUIDs 7C4D0001..0004)
 /// 2) Plane 2: Apple MultipeerConnectivity ("crowdhops" service, 100% free, zero internet)
 /// 3) Offline GNSS via CoreLocation
 final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   static let methodChannelName = "crowdhops/mesh_transport"
   static let eventChannelName = "crowdhops/mesh_events"
   static let multipeerServiceType = "crowdhops"
+  static let maxGattClients = 6
 
   static let serviceUUID = CBUUID(string: "7C4D0001-5A2E-4B8F-9E10-C40B1D000001")
   static let rxUUID = CBUUID(string: "7C4D0002-5A2E-4B8F-9E10-C40B1D000001")
   static let txUUID = CBUUID(string: "7C4D0003-5A2E-4B8F-9E10-C40B1D000001")
   static let beaconUUID = CBUUID(string: "7C4D0004-5A2E-4B8F-9E10-C40B1D000001")
+
+  private struct GattPeerChars {
+    var rx: CBCharacteristic?
+    var tx: CBCharacteristic?
+    var beacon: CBCharacteristic?
+  }
 
   private var eventSink: FlutterEventSink?
   private var localPeerID: MCPeerID?
@@ -28,6 +36,11 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private var peripheralManager: CBPeripheralManager?
   private var txCharacteristic: CBMutableCharacteristic?
   private var beaconCharacteristic: CBMutableCharacteristic?
+  private var subscribedCentrals = Set<UUID>()
+  private var peripherals: [UUID: CBPeripheral] = [:]
+  private var peripheralChars: [UUID: GattPeerChars] = [:]
+  private var readyPeripherals = Set<UUID>()
+
   private var latestBeaconData = Data(count: 18)
   private var locationManager: CLLocationManager?
   private var started = false
@@ -49,6 +62,7 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
   func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
     self.eventSink = events
+    emitPeerCount()
     return nil
   }
 
@@ -62,7 +76,14 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     switch call.method {
     case "requestPermissions":
       locationManager = locationManager ?? CLLocationManager()
+      locationManager?.delegate = self
       locationManager?.requestWhenInUseAuthorization()
+      if centralManager == nil {
+        centralManager = CBCentralManager(delegate: self, queue: nil)
+      }
+      if peripheralManager == nil {
+        peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
+      }
       result(true)
     case "start":
       let displayName = (args?["displayName"] as? String) ?? UIDevice.current.name
@@ -75,6 +96,7 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       if let typed = args?["bytes"] as? FlutterStandardTypedData, typed.data.count == 18 {
         latestBeaconData = typed.data
         beaconCharacteristic?.value = latestBeaconData
+        pushBeaconToConnectedPeripherals(typed.data)
       }
       result(nil)
     case "broadcastPacket":
@@ -93,29 +115,36 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   }
 
   private func startMesh(displayName: String) {
-    guard !started else { return }
-    started = true
+    if !started {
+      started = true
 
-    let peerID = MCPeerID(displayName: String(displayName.prefix(32)))
-    localPeerID = peerID
-    let session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
-    session.delegate = self
-    mcSession = session
+      let peerID = MCPeerID(displayName: String(displayName.prefix(32)))
+      localPeerID = peerID
+      let session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
+      session.delegate = self
+      mcSession = session
 
-    let adv = MCNearbyServiceAdvertiser(peer: peerID, discoveryInfo: nil, serviceType: Self.multipeerServiceType)
-    adv.delegate = self
-    adv.startAdvertisingPeer()
-    mcAdvertiser = adv
+      let adv = MCNearbyServiceAdvertiser(peer: peerID, discoveryInfo: nil, serviceType: Self.multipeerServiceType)
+      adv.delegate = self
+      adv.startAdvertisingPeer()
+      mcAdvertiser = adv
 
-    let browser = MCNearbyServiceBrowser(peer: peerID, serviceType: Self.multipeerServiceType)
-    browser.delegate = self
-    browser.startBrowsingForPeers()
-    mcBrowser = browser
+      let browser = MCNearbyServiceBrowser(peer: peerID, serviceType: Self.multipeerServiceType)
+      browser.delegate = self
+      browser.startBrowsingForPeers()
+      mcBrowser = browser
+    }
 
-    centralManager = CBCentralManager(delegate: self, queue: nil)
-    peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
+    centralManager = centralManager ?? CBCentralManager(delegate: self, queue: nil)
+    peripheralManager = peripheralManager ?? CBPeripheralManager(delegate: self, queue: nil)
+    if centralManager?.state == .poweredOn {
+      centralManager?.scanForPeripherals(
+        withServices: [Self.serviceUUID],
+        options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+      )
+    }
 
-    let lm = CLLocationManager()
+    let lm = locationManager ?? CLLocationManager()
     lm.delegate = self
     lm.desiredAccuracy = kCLLocationAccuracyBest
     lm.distanceFilter = 2
@@ -131,17 +160,44 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     mcBrowser?.stopBrowsingForPeers()
     mcSession?.disconnect()
     centralManager?.stopScan()
+    for p in peripherals.values {
+      centralManager?.cancelPeripheralConnection(p)
+    }
+    peripherals.removeAll()
+    peripheralChars.removeAll()
+    readyPeripherals.removeAll()
+    subscribedCentrals.removeAll()
     peripheralManager?.stopAdvertising()
     locationManager?.stopUpdatingLocation()
+    emitPeerCount()
+  }
+
+  private func pushBeaconToConnectedPeripherals(_ data: Data) {
+    for id in readyPeripherals {
+      guard let p = peripherals[id], let b = peripheralChars[id]?.beacon else { continue }
+      let writeType: CBCharacteristicWriteType = b.properties.contains(.write) ? .withResponse : .withoutResponse
+      p.writeValue(data, for: b, type: writeType)
+    }
   }
 
   private func sendPacketToAllPeers(_ data: Data) {
     if let session = mcSession, !session.connectedPeers.isEmpty {
       try? session.send(data, toPeers: session.connectedPeers, with: .reliable)
     }
-    if let tx = txCharacteristic, let pm = peripheralManager {
+    if let tx = txCharacteristic, let pm = peripheralManager, !subscribedCentrals.isEmpty {
       pm.updateValue(data, for: tx, onSubscribedCentrals: nil)
     }
+    for id in readyPeripherals {
+      guard let p = peripherals[id], let rx = peripheralChars[id]?.rx else { continue }
+      let writeType: CBCharacteristicWriteType = rx.properties.contains(.write) ? .withResponse : .withoutResponse
+      p.writeValue(data, for: rx, type: writeType)
+    }
+  }
+
+  private func emitPeerCount() {
+    let mcCount = mcSession?.connectedPeers.count ?? 0
+    let bleCount = readyPeripherals.count + subscribedCentrals.count
+    emit(["kind": "peers", "count": mcCount + bleCount])
   }
 
   private func emit(_ payload: [String: Any]) {
@@ -153,7 +209,7 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
 extension MeshTransportPlugin: MCSessionDelegate, MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate {
   func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
-    emit(["kind": "peers", "count": session.connectedPeers.count])
+    emitPeerCount()
   }
 
   func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
@@ -190,9 +246,9 @@ extension MeshTransportPlugin: MCSessionDelegate, MCNearbyServiceAdvertiserDeleg
   func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {}
 }
 
-extension MeshTransportPlugin: CBCentralManagerDelegate, CBPeripheralManagerDelegate {
+extension MeshTransportPlugin: CBCentralManagerDelegate, CBPeripheralManagerDelegate, CBPeripheralDelegate {
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
-    guard central.state == .poweredOn else { return }
+    guard started && central.state == .poweredOn else { return }
     central.scanForPeripherals(
       withServices: [Self.serviceUUID],
       options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
@@ -208,6 +264,87 @@ extension MeshTransportPlugin: CBCentralManagerDelegate, CBPeripheralManagerDele
         "peerId": peripheral.identifier.uuidString,
         "bytes": FlutterStandardTypedData(bytes: beaconBytes),
         "rssi": RSSI.intValue
+      ])
+    }
+    let id = peripheral.identifier
+    guard peripherals[id] == nil, peripherals.count < Self.maxGattClients else { return }
+    peripherals[id] = peripheral
+    peripheral.delegate = self
+    central.connect(peripheral, options: nil)
+  }
+
+  func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+    peripheral.delegate = self
+    peripheral.discoverServices([Self.serviceUUID])
+  }
+
+  func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+    let id = peripheral.identifier
+    peripherals.removeValue(forKey: id)
+    peripheralChars.removeValue(forKey: id)
+    if readyPeripherals.remove(id) != nil {
+      emitPeerCount()
+    }
+  }
+
+  func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+    let id = peripheral.identifier
+    peripherals.removeValue(forKey: id)
+    peripheralChars.removeValue(forKey: id)
+    if readyPeripherals.remove(id) != nil {
+      emitPeerCount()
+    }
+  }
+
+  func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+    guard error == nil, let services = peripheral.services else { return }
+    for svc in services where svc.uuid == Self.serviceUUID {
+      peripheral.discoverCharacteristics([Self.rxUUID, Self.txUUID, Self.beaconUUID], for: svc)
+    }
+  }
+
+  func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+    guard error == nil, let chars = service.characteristics else { return }
+    let id = peripheral.identifier
+    var entry = peripheralChars[id] ?? GattPeerChars()
+    for c in chars {
+      if c.uuid == Self.rxUUID { entry.rx = c }
+      if c.uuid == Self.txUUID { entry.tx = c }
+      if c.uuid == Self.beaconUUID { entry.beacon = c }
+    }
+    peripheralChars[id] = entry
+
+    if let tx = entry.tx {
+      peripheral.setNotifyValue(true, for: tx)
+    }
+    if let beacon = entry.beacon {
+      peripheral.readValue(for: beacon)
+      let writeType: CBCharacteristicWriteType = beacon.properties.contains(.write) ? .withResponse : .withoutResponse
+      peripheral.writeValue(latestBeaconData, for: beacon, type: writeType)
+    }
+    if entry.rx != nil || entry.tx != nil {
+      readyPeripherals.insert(id)
+      emitPeerCount()
+    }
+  }
+
+  func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+    guard error == nil, let data = characteristic.value else { return }
+    let id = peripheral.identifier.uuidString
+    if characteristic.uuid == Self.beaconUUID {
+      if data.count == 18 && ((data[0] >> 5) & 0x07) == 1 {
+        emit([
+          "kind": "beacon",
+          "peerId": id,
+          "bytes": FlutterStandardTypedData(bytes: data),
+          "rssi": -58
+        ])
+      }
+    } else if characteristic.uuid == Self.txUUID {
+      emit([
+        "kind": "packet",
+        "peerId": id,
+        "bytes": FlutterStandardTypedData(bytes: data)
       ])
     }
   }
@@ -229,25 +366,50 @@ extension MeshTransportPlugin: CBCentralManagerDelegate, CBPeripheralManagerDele
     )
     let beacon = CBMutableCharacteristic(
       type: Self.beaconUUID,
-      properties: [.read, .write],
+      properties: [.read, .write, .writeWithoutResponse],
       value: latestBeaconData,
       permissions: [.readable, .writeable]
     )
     txCharacteristic = tx
     beaconCharacteristic = beacon
     service.characteristics = [rx, tx, beacon]
+    peripheral.removeAllServices()
     peripheral.add(service)
     peripheral.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [Self.serviceUUID]])
   }
 
+  func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+    if characteristic.uuid == Self.txUUID {
+      subscribedCentrals.insert(central.identifier)
+      emitPeerCount()
+    }
+  }
+
+  func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
+    if characteristic.uuid == Self.txUUID {
+      subscribedCentrals.remove(central.identifier)
+      emitPeerCount()
+    }
+  }
+
   func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
     for req in requests {
-      if req.characteristic.uuid == Self.rxUUID, let data = req.value {
-        emit([
-          "kind": "packet",
-          "peerId": req.central.identifier.uuidString,
-          "bytes": FlutterStandardTypedData(bytes: data)
-        ])
+      if let data = req.value {
+        if req.characteristic.uuid == Self.rxUUID {
+          emit([
+            "kind": "packet",
+            "peerId": req.central.identifier.uuidString,
+            "bytes": FlutterStandardTypedData(bytes: data)
+          ])
+        } else if req.characteristic.uuid == Self.beaconUUID,
+                  data.count == 18 && ((data[0] >> 5) & 0x07) == 1 {
+          emit([
+            "kind": "beacon",
+            "peerId": req.central.identifier.uuidString,
+            "bytes": FlutterStandardTypedData(bytes: data),
+            "rssi": -58
+          ])
+        }
       }
       peripheral.respond(to: req, withResult: .success)
     }

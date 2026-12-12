@@ -94,8 +94,8 @@ class NativePlatformMeshTransport implements MeshTransport {
 
   @override
   Future<void> start({required String displayName}) async {
-    if (_started || kIsWeb) return;
-    _sub = _events.receiveBroadcastStream().listen(
+    if (kIsWeb) return;
+    _sub ??= _events.receiveBroadcastStream().listen(
       _handleNativeEvent,
       onError: (_) {},
     );

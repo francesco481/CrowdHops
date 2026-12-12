@@ -527,13 +527,66 @@ class _ZoomBtn extends StatelessWidget {
   }
 }
 
-class _HeatNode {
+/// Minimum people/BLE peers in a zone before it renders on the heatmap.
+/// Prevents 1 friend or tiny groups from lighting up empty map areas.
+const int kMinHeatmapZoneDensity = 10;
+
+/// Minimum global KDE peak floor so small crowds right above the threshold
+/// render cool blue instead of bright red.
+const double kHeatmapPeakFloor = 80.0;
+
+class HeatNode {
   final LatLng pos;
   final GeoDelta4 delta;
   final double rawCrowdWeight;
   final double sigmaMeters;
 
-  const _HeatNode(this.pos, this.delta, this.rawCrowdWeight, this.sigmaMeters);
+  const HeatNode(this.pos, this.delta, this.rawCrowdWeight, this.sigmaMeters);
+}
+
+/// Builds organic crowd nodes only for zones meeting [kMinHeatmapZoneDensity].
+/// Empty zones and tiny groups (e.g. 1 friend) produce zero nodes.
+List<HeatNode> buildHeatmapCrowdNodes(
+  List<FestivalZone> zones, {
+  int minZoneDensity = kMinHeatmapZoneDensity,
+}) {
+  final nodes = <HeatNode>[];
+  void addDelta(int dx, int dy, double w, double sigma) {
+    final d = GeoDelta4(dx: dx, dy: dy);
+    nodes.add(HeatNode(deltaToLatLng(d), d, w, sigma));
+  }
+
+  for (final z in zones) {
+    if (z.neighborDensity < minZoneDensity) continue;
+    final w = z.neighborDensity.toDouble();
+    final dx = z.delta.dx;
+    final dy = z.delta.dy;
+    addDelta(dx, dy, w * 0.72, 38);
+    addDelta(dx - 26, dy - 18, w * 0.45, 34);
+    addDelta(dx + 28, dy - 14, w * 0.45, 34);
+    addDelta(dx + 10, dy + 22, w * 0.35, 32);
+  }
+  return nodes;
+}
+
+/// Finds the true global peak KDE density across active heatmap nodes so red
+/// always means "hottest crowd relative to the entire festival", floored at
+/// [kHeatmapPeakFloor] so small groups right above threshold stay cool blue.
+double computeHeatmapGlobalPeak(List<HeatNode> nodes) {
+  var peak = kHeatmapPeakFloor;
+  for (final sample in nodes) {
+    var density = 0.0;
+    for (final other in nodes) {
+      final dx = (sample.delta.dx - other.delta.dx).toDouble();
+      final dy = (sample.delta.dy - other.delta.dy).toDouble();
+      final d2 = dx * dx + dy * dy;
+      final sigma2 = other.sigmaMeters * other.sigmaMeters;
+      if (d2 > 9.0 * sigma2) continue;
+      density += other.rawCrowdWeight * math.exp(-d2 / (2.0 * sigma2));
+    }
+    if (density > peak) peak = density;
+  }
+  return peak;
 }
 
 class _GaussianHeatmapLayer extends StatefulWidget {
@@ -552,7 +605,7 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
   ui.Image? _heatImage;
   String _lastKey = '';
   bool _rendering = false;
-  late List<_HeatNode> _nodes;
+  late List<HeatNode> _nodes;
   late double _globalPeakDensity;
 
   @override
@@ -561,10 +614,26 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
     _rebuildNodesAndPeak();
   }
 
+  static bool _zonesDensityChanged(
+    List<FestivalZone> a,
+    List<FestivalZone> b,
+  ) {
+    if (identical(a, b)) return false;
+    if (a.length != b.length) return true;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].neighborDensity != b[i].neighborDensity ||
+          a[i].delta != b[i].delta) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   void didUpdateWidget(covariant _GaussianHeatmapLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.zones != widget.zones) {
+    if (_zonesDensityChanged(oldWidget.zones, widget.zones)) {
       _rebuildNodesAndPeak();
       _lastKey = '';
     }
@@ -577,57 +646,12 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
   }
 
   void _rebuildNodesAndPeak() {
-    _nodes = _buildOrganicCrowdNodes(widget.zones);
-    _globalPeakDensity = _computeGlobalPeak(_nodes);
-  }
-
-  /// Builds organic crowd nodes carrying raw headcount/BLE-peer weights (not hardcoded to 190).
-  static List<_HeatNode> _buildOrganicCrowdNodes(List<FestivalZone> zones) {
-    final nodes = <_HeatNode>[];
-    void addDelta(int dx, int dy, double w, double sigma) {
-      final d = GeoDelta4(dx: dx, dy: dy);
-      nodes.add(_HeatNode(deltaToLatLng(d), d, w, sigma));
+    _nodes = buildHeatmapCrowdNodes(widget.zones);
+    _globalPeakDensity = computeHeatmapGlobalPeak(_nodes);
+    if (_nodes.isEmpty) {
+      _heatImage?.dispose();
+      _heatImage = null;
     }
-
-    for (final z in zones) {
-      final w = z.neighborDensity.toDouble();
-      final dx = z.delta.dx;
-      final dy = z.delta.dy;
-      if (w <= 0) continue;
-      addDelta(dx, dy, w * 0.72, 38);
-      addDelta(dx - 26, dy - 18, w * 0.45, 34);
-      addDelta(dx + 28, dy - 14, w * 0.45, 34);
-      addDelta(dx + 10, dy + 22, w * 0.35, 32);
-    }
-
-    // Scale corridor weights relative to median/peak festival zones
-    final maxZone = zones.fold<int>(1, (m, z) => math.max(m, z.neighborDensity));
-    addDelta(-55, -25, maxZone * 0.36, 36);
-    addDelta(-5, 95, maxZone * 0.28, 34);
-    addDelta(120, -5, maxZone * 0.22, 34);
-    addDelta(-95, 30, maxZone * 0.18, 32);
-    return nodes;
-  }
-
-  /// Finds the true global peak KDE density across the entire festival map
-  /// so red always means "hottest crowd relative to the entire festival"
-  /// (whether there are 200 or 10,000+ people), with a floor of 80 so tiny 10-person
-  /// test rooms don't turn bright red.
-  static double _computeGlobalPeak(List<_HeatNode> nodes) {
-    var peak = 80.0;
-    for (final sample in nodes) {
-      var density = 0.0;
-      for (final other in nodes) {
-        final dx = (sample.delta.dx - other.delta.dx).toDouble();
-        final dy = (sample.delta.dy - other.delta.dy).toDouble();
-        final d2 = dx * dx + dy * dy;
-        final sigma2 = other.sigmaMeters * other.sigmaMeters;
-        if (d2 > 9.0 * sigma2) continue;
-        density += other.rawCrowdWeight * math.exp(-d2 / (2.0 * sigma2));
-      }
-      if (density > peak) peak = density;
-    }
-    return peak;
   }
 
   static int _lerpByte(int a, int b, double t) =>
@@ -674,6 +698,7 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
   }
 
   void _scheduleRebuild(MapCamera camera) {
+    if (_nodes.isEmpty) return;
     final size = camera.nonRotatedSize;
     if (size.width <= 0 || size.height <= 0) return;
 
@@ -749,7 +774,7 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
       if (mounted) _scheduleRebuild(camera);
     });
 
-    if (_heatImage == null) return const SizedBox.shrink();
+    if (_nodes.isEmpty || _heatImage == null) return const SizedBox.shrink();
     return IgnorePointer(
       child: RawImage(
         image: _heatImage,
