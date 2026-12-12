@@ -17,6 +17,7 @@ import '../domain/models.dart';
 import '../services/local_push_bridge.dart';
 import '../services/mesh_service.dart';
 import 'crypto/mesh_crypto.dart';
+import 'position_share.dart';
 import 'protocol/wire_codec.dart';
 import 'routing/mesh_router.dart';
 import 'storage/local_store.dart';
@@ -77,6 +78,8 @@ class LocalMeshService extends MeshService {
   static const GeoDelta4 _hiddenGeo =
       GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel);
   final Duration _positionInterval;
+  final PositionShareThrottle _positionThrottle;
+  final DateTime Function() _clock;
   Timer? _positionTimer;
 
   /// Newest position timestamp applied per sender key id (drops replays).
@@ -96,10 +99,14 @@ class LocalMeshService extends MeshService {
     MeshTransport? transport,
     bool autoTick = true,
     bool requireOnboarding = false,
-    Duration positionInterval = const Duration(seconds: 30),
+    Duration positionInterval = const Duration(seconds: 10),
+    PositionShareThrottle? positionThrottle,
+    @visibleForTesting DateTime Function()? clock,
     @visibleForTesting Uint8List? initialSquadKey,
   })  : _initialSquadKey = initialSquadKey,
         _positionInterval = positionInterval,
+        _positionThrottle = positionThrottle ?? PositionShareThrottle(),
+        _clock = clock ?? DateTime.now,
         _crypto = crypto ?? MeshCrypto(),
         _router = router ?? MeshRouter(),
         _keyVault = keyVault ?? KeyVault(MemorySecretStore()),
@@ -287,12 +294,12 @@ class LocalMeshService extends MeshService {
       );
       _positionTimer = Timer.periodic(
         _positionInterval,
-        (_) => unawaited(publishEncryptedPosition()),
+        (_) => unawaited(_maybePublishPosition()),
       );
     }
 
     _initialized = true;
-    if (_autoTick) unawaited(publishEncryptedPosition());
+    if (_autoTick) unawaited(_maybePublishPosition());
     if (!_disposed) {
       notifyListeners();
     }
@@ -562,6 +569,10 @@ class LocalMeshService extends MeshService {
       inviterKeyIdHex: _mySenderKeyId.length == 4
           ? WireCodec.bytesToHex(_mySenderKeyId)
           : null,
+      adminKeyIdHex: conv.adminKeyIdHex ??
+          (_mySenderKeyId.length == 4
+              ? WireCodec.bytesToHex(_mySenderKeyId)
+              : null),
     );
   }
 
@@ -591,6 +602,7 @@ class LocalMeshService extends MeshService {
         conversationId,
         invite.name,
         inviterKeyIdHex: invite.inviterKeyIdHex,
+        adminKeyIdHex: invite.adminKeyIdHex,
       );
       notifyListeners();
     }
@@ -605,6 +617,7 @@ class LocalMeshService extends MeshService {
     String id,
     String name, {
     String? inviterKeyIdHex,
+    String? adminKeyIdHex,
   }) async {
     if (_snapshot.conversations.any((c) => c.id == id)) return;
     final words = name.split(' ').where((w) => w.isNotEmpty).toList();
@@ -627,6 +640,7 @@ class LocalMeshService extends MeshService {
       avatarText: initials.isEmpty ? 'GR' : initials,
       unreadCount: 0,
       memberIds: initialMembers,
+      adminKeyIdHex: adminKeyIdHex ?? inviterKeyIdHex,
     );
     _snapshot = _copySnapshot(conversations: [conv, ..._snapshot.conversations]);
     await _store.upsertConversation(conv);
@@ -687,6 +701,7 @@ class LocalMeshService extends MeshService {
     notifyListeners();
     if (count > 0 && count > prev) {
       unawaited(_flushOutboundQueue());
+      unawaited(_maybePublishPosition());
     }
   }
 
@@ -758,7 +773,8 @@ class LocalMeshService extends MeshService {
         // it. The key must match the header's senderKeyId, so a forger cannot
         // swap in their own key and keep someone else's id.
         signatureVerified = await _verifySelfSignedSos(packet);
-      } else if (packet.type == PacketType.groupLeave) {
+      } else if (packet.type == PacketType.groupLeave ||
+          packet.type == PacketType.groupDelete) {
         signatureVerified = await _verifySelfSignedGroupLeave(packet);
       } else if (packet.type == PacketType.unfriend) {
         final pub = _friendPubKeys[packet.senderKeyIdHex];
@@ -1052,6 +1068,25 @@ class LocalMeshService extends MeshService {
           return;
         }
         break;
+
+      case PacketType.groupDelete:
+        if (!signatureVerified) return;
+        try {
+          final gd = WireCodec.decodeGroupDeletePayload(packet.payload);
+          final conv = _snapshot.conversations
+              .where((c) =>
+                  c.id == gd.conversationId && c.kind == ConversationKind.group)
+              .firstOrNull;
+          if (conv == null) return;
+          if (conv.adminKeyIdHex != null &&
+              conv.adminKeyIdHex != packet.senderKeyIdHex) {
+            return;
+          }
+          await _removeGroupLocally(gd.conversationId);
+        } catch (_) {
+          return;
+        }
+        break;
     }
   }
 
@@ -1153,24 +1188,7 @@ class LocalMeshService extends MeshService {
 
     // If only 1 person (the local user) remains in the group, auto-delete it.
     if (remaining.length <= 1) {
-      _groupSquadKeys.remove(conversationId);
-      if (!_disposed) {
-        _snapshot = _copySnapshot(
-          conversations: _snapshot.conversations
-              .where((c) => c.id != conversationId)
-              .toList(),
-          messages: _snapshot.messages
-              .where((m) => m.conversationId != conversationId)
-              .toList(),
-        );
-        notifyListeners();
-      }
-      try {
-        await _keyVault.removeSquad(conversationId);
-      } on Object catch (_) {}
-      if (_initialized && !_disposed) {
-        await _store.deleteConversation(conversationId);
-      }
+      await _removeGroupLocally(conversationId);
       return;
     }
 
@@ -1209,8 +1227,30 @@ class LocalMeshService extends MeshService {
     await _queueAndSendWirePacket(signed);
   }
 
+  Future<void> _removeGroupLocally(String conversationId) async {
+    _groupSquadKeys.remove(conversationId);
+    if (!_disposed) {
+      _snapshot = _copySnapshot(
+        conversations: _snapshot.conversations
+            .where((c) => c.id != conversationId)
+            .toList(),
+        messages: _snapshot.messages
+            .where((m) => m.conversationId != conversationId)
+            .toList(),
+      );
+      notifyListeners();
+    }
+    try {
+      await _keyVault.removeSquad(conversationId);
+    } on Object catch (_) {}
+    if (_initialized && !_disposed) {
+      await _store.deleteConversation(conversationId);
+    }
+  }
+
   Future<void> _broadcastSignedGroupLeave({
     required String conversationId,
+    PacketType packetType = PacketType.groupLeave,
     SimpleKeyPair? signingKeyPair,
     Uint8List? senderPublicKey,
     Uint8List? senderKeyId,
@@ -1225,12 +1265,17 @@ class LocalMeshService extends MeshService {
         sid.length != 4) {
       return;
     }
-    final payload = WireCodec.encodeGroupLeavePayload(
-      senderPublicKey: Uint8List.fromList(pub),
-      conversationId: conversationId,
-    );
+    final payload = packetType == PacketType.groupDelete
+        ? WireCodec.encodeGroupDeletePayload(
+            adminPublicKey: Uint8List.fromList(pub),
+            conversationId: conversationId,
+          )
+        : WireCodec.encodeGroupLeavePayload(
+            senderPublicKey: Uint8List.fromList(pub),
+            conversationId: conversationId,
+          );
     final unsigned = WireMeshPacket(
-      type: PacketType.groupLeave,
+      type: packetType,
       priority: QoSPriority.highP1,
       ttl: 6,
       hopCount: 0,
@@ -1244,18 +1289,27 @@ class LocalMeshService extends MeshService {
     await _queueAndSendWirePacket(signed);
   }
 
-  /// Sends this phone's position, encrypted with the squad key. Relays see a
-  /// `squadLocation` packet with a hidden geoHint and random-looking bytes.
-  /// Nothing is sent in ghost mode, or with no neighbour to hear it (a stale
-  /// position is not worth storing and forwarding later).
+  Future<void> _maybePublishPosition() async {
+    if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
+    if (_transport.connectedPeerCount == 0) return;
+    if (!_positionThrottle.shouldSend(_snapshot.me.delta, _clock())) return;
+    await publishEncryptedPosition();
+  }
+
+  /// Sends this phone's position, encrypted with the squad key and personal X25519
+  /// keys. Relays see a `squadLocation` / `directMessage` packet with a hidden
+  /// geoHint and random-looking bytes. Nothing is sent in ghost mode, or with no
+  /// neighbour to hear it (a stale position is not worth storing and forwarding later).
   @visibleForTesting
   Future<void> publishEncryptedPosition() async {
     if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
     if (_transport.connectedPeerCount == 0) return;
     final epoch = _rekeyEpoch;
+    final sentDelta = _snapshot.me.delta;
+    _positionThrottle.markSent(sentDelta, _clock());
 
     final plain = WireCodec.encodePositionPlaintext(
-      delta: _snapshot.me.delta,
+      delta: sentDelta,
       batteryPct: _snapshot.telemetry.batteryPct,
       needsHelp: _snapshot.sos.active,
     );
@@ -1732,6 +1786,9 @@ class LocalMeshService extends MeshService {
           : clean.toUpperCase(),
       unreadCount: 0,
       memberIds: [_snapshot.me.id],
+      adminKeyIdHex: _mySenderKeyId.length == 4
+          ? WireCodec.bytesToHex(_mySenderKeyId)
+          : null,
     );
     _snapshot = _copySnapshot(conversations: [newConv, ..._snapshot.conversations]);
     notifyListeners();
@@ -1900,7 +1957,10 @@ class LocalMeshService extends MeshService {
       unawaited(_persistIdentity());
       unawaited(_publishLocalBeacon());
       // Leaving ghost mode: let friends see you again right away.
-      if (!_snapshot.me.ghostMode) unawaited(publishEncryptedPosition());
+      if (!_snapshot.me.ghostMode) {
+        _positionThrottle.reset();
+        unawaited(publishEncryptedPosition());
+      }
     }
   }
 
@@ -2104,6 +2164,43 @@ class LocalMeshService extends MeshService {
   }
 
   @override
+  bool isGroupAdmin(String conversationId) {
+    final conv = _snapshot.conversations
+        .where((c) => c.id == conversationId && c.kind == ConversationKind.group)
+        .firstOrNull;
+    if (conv == null || _mySenderKeyId.length != 4) return false;
+    return conv.adminKeyIdHex == WireCodec.bytesToHex(_mySenderKeyId);
+  }
+
+  @override
+  void deleteGroup(String conversationId) {
+    if (!isGroupAdmin(conversationId)) return;
+    final oldKp = _myKeyPair;
+    final oldPub = Uint8List.fromList(_myPubKey);
+    final oldSenderKeyId = Uint8List.fromList(_mySenderKeyId);
+
+    _groupSquadKeys.remove(conversationId);
+    _snapshot = _copySnapshot(
+      conversations: _snapshot.conversations
+          .where((c) => c.id != conversationId)
+          .toList(),
+      messages: _snapshot.messages
+          .where((m) => m.conversationId != conversationId)
+          .toList(),
+    );
+    notifyListeners();
+    unawaited(
+      _leaveGroupWithNoticeAsync(
+        conversationId: conversationId,
+        packetType: PacketType.groupDelete,
+        signingKeyPair: oldKp,
+        senderPublicKey: oldPub,
+        senderKeyId: oldSenderKeyId,
+      ),
+    );
+  }
+
+  @override
   void leaveGroup(String conversationId) {
     final target = _snapshot.conversations
         .where((c) => c.id == conversationId && c.kind == ConversationKind.group)
@@ -2136,12 +2233,14 @@ class LocalMeshService extends MeshService {
 
   Future<void> _leaveGroupWithNoticeAsync({
     required String conversationId,
+    PacketType packetType = PacketType.groupLeave,
     required SimpleKeyPair? signingKeyPair,
     required Uint8List senderPublicKey,
     required Uint8List senderKeyId,
   }) async {
     await _broadcastSignedGroupLeave(
       conversationId: conversationId,
+      packetType: packetType,
       signingKeyPair: signingKeyPair,
       senderPublicKey: senderPublicKey,
       senderKeyId: senderKeyId,
@@ -2277,6 +2376,7 @@ class LocalMeshService extends MeshService {
     _squadRootKey = _crypto.randomBytes(32);
     _rekeyEpoch++;
     final rekeyEpoch = _rekeyEpoch;
+    _positionThrottle.reset();
     _router.resetAllState();
 
     _snapshot = _copySnapshot(
@@ -2551,7 +2651,13 @@ class LocalMeshService extends MeshService {
       ),
     );
     notifyListeners();
-    if (_initialized) unawaited(_publishLocalBeacon());
+    if (_initialized) {
+      unawaited(_publishLocalBeacon());
+      if (!_snapshot.me.ghostMode &&
+          _positionThrottle.shouldSend(clamped, _clock())) {
+        unawaited(publishEncryptedPosition());
+      }
+    }
   }
 
   @override

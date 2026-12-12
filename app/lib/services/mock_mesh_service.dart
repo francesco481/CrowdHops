@@ -407,10 +407,13 @@ class MockMeshService extends MeshService {
       throw ArgumentError.value(conversationId, 'conversationId', 'not a group');
     }
     final squad = await (await _sim).squadKeyFor(conversationId);
+    final myKeyHex = _snapshot.telemetry.ephemeralIdHex;
     return GroupInviteCode.encode(
       name: conv.title,
       squad: squad,
       conversationId: conversationId,
+      inviterKeyIdHex: myKeyHex,
+      adminKeyIdHex: conv.adminKeyIdHex ?? myKeyHex,
     );
   }
 
@@ -440,7 +443,11 @@ class MockMeshService extends MeshService {
         ? inviterId
         : 'group:${invite.squad.groupTag.substring(0, 12)}';
     sim.joinSquad(id, invite.squad);
-    _addGroupToSnapshot(id, invite.name);
+    _addGroupToSnapshot(
+      id,
+      invite.name,
+      adminKeyIdHex: invite.adminKeyIdHex ?? invite.inviterKeyIdHex,
+    );
     try {
       await _keyVault.saveSquad(id, invite.squad, name: invite.name);
     } on Object catch (e) {
@@ -453,7 +460,7 @@ class MockMeshService extends MeshService {
     );
   }
 
-  void _addGroupToSnapshot(String id, String name) {
+  void _addGroupToSnapshot(String id, String name, {String? adminKeyIdHex}) {
     if (_disposed || _snapshot.conversations.any((c) => c.id == id)) return;
     final words = name.split(' ').where((w) => w.isNotEmpty).toList();
     final initials = words.take(2).map((w) => w[0]).join().toUpperCase();
@@ -466,6 +473,8 @@ class MockMeshService extends MeshService {
           subtitle: 'Grup privat · E2EE',
           avatarText: initials.isEmpty ? 'GR' : initials,
           unreadCount: 0,
+          memberIds: [_snapshot.me.id],
+          adminKeyIdHex: adminKeyIdHex,
         ),
         ..._snapshot.conversations,
       ],
@@ -1032,6 +1041,8 @@ class MockMeshService extends MeshService {
           ? clean.substring(0, 2).toUpperCase()
           : clean.toUpperCase(),
       unreadCount: 0,
+      memberIds: [_snapshot.me.id],
+      adminKeyIdHex: _snapshot.telemetry.ephemeralIdHex,
     );
     _snapshot = _copySnapshot(
       conversations: [newConv, ..._snapshot.conversations],
@@ -1194,6 +1205,24 @@ class MockMeshService extends MeshService {
     );
     notifyListeners();
     unawaited(_keyVault.removeSquad(conversationId).catchError((_) {}));
+  }
+
+  @override
+  bool isGroupAdmin(String conversationId) {
+    final conv = _snapshot.conversations
+        .where((c) => c.id == conversationId && c.kind == ConversationKind.group)
+        .firstOrNull;
+    if (conv == null) return false;
+    final admin = conv.adminKeyIdHex;
+    if (admin == null || admin.isEmpty) return false;
+    return admin.toLowerCase() ==
+        _snapshot.telemetry.ephemeralIdHex.toLowerCase();
+  }
+
+  @override
+  void deleteGroup(String conversationId) {
+    if (!isGroupAdmin(conversationId)) return;
+    leaveGroup(conversationId);
   }
 
   @override

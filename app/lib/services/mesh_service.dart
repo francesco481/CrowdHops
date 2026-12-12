@@ -47,6 +47,8 @@ abstract class MeshService extends ChangeNotifier {
   void completeOnboarding({required String firstName, required String lastName});
   void removeFriend(String friendId);
   void leaveGroup(String conversationId);
+  bool isGroupAdmin(String conversationId);
+  void deleteGroup(String conversationId);
   void disconnectAllFriends();
   void updateProfile({required String firstName, required String lastName});
   void notifyLostItemFoundByName();

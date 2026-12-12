@@ -73,6 +73,7 @@ class MeshPacket {
         PacketType.friendHandshake => 7,
         PacketType.unfriend => 8,
         PacketType.groupLeave => 9,
+        PacketType.groupDelete => 10,
       };
 
   static PacketType typeFromCode(int code) => switch (code) {
@@ -86,6 +87,7 @@ class MeshPacket {
         7 => PacketType.friendHandshake,
         8 => PacketType.unfriend,
         9 => PacketType.groupLeave,
+        10 => PacketType.groupDelete,
         _ => throw FormatException('Unknown packet type $code'),
       };
 

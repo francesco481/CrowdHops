@@ -178,7 +178,8 @@ class WireMeshPacket {
       type == PacketType.officialAlert ||
       type == PacketType.lostPhone ||
       type == PacketType.unfriend ||
-      type == PacketType.groupLeave;
+      type == PacketType.groupLeave ||
+      type == PacketType.groupDelete;
 
   static bool usesSquadAead(PacketType type) =>
       type == PacketType.squadChat || type == PacketType.squadLocation;
@@ -669,5 +670,25 @@ class WireCodec {
       allowMalformed: true,
     );
     return (senderPublicKey: pub, conversationId: convId);
+  }
+
+  /// Signed GroupDelete payload (admin-only): same compact self-signed layout
+  /// as GroupLeave (`adminPublicKey (32B) || convIdLen (1B) || convIdUtf8`).
+  static Uint8List encodeGroupDeletePayload({
+    required Uint8List adminPublicKey,
+    required String conversationId,
+  }) =>
+      encodeGroupLeavePayload(
+        senderPublicKey: adminPublicKey,
+        conversationId: conversationId,
+      );
+
+  static ({Uint8List adminPublicKey, String conversationId})
+      decodeGroupDeletePayload(Uint8List bytes) {
+    final decoded = decodeGroupLeavePayload(bytes);
+    return (
+      adminPublicKey: decoded.senderPublicKey,
+      conversationId: decoded.conversationId,
+    );
   }
 }

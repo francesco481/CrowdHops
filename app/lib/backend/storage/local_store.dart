@@ -279,7 +279,17 @@ class SqliteMeshStore implements LocalMeshStore {
     _db = await _factory.openDatabase(
       _dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute(
+              'ALTER TABLE conversations ADD COLUMN admin_key_id_hex TEXT',
+            );
+            await db.execute(
+              'ALTER TABLE conversations ADD COLUMN member_ids_json TEXT',
+            );
+          }
+        },
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE identity (
@@ -329,7 +339,9 @@ class SqliteMeshStore implements LocalMeshStore {
               verified INTEGER NOT NULL,
               read_only INTEGER NOT NULL,
               unread_count INTEGER NOT NULL,
-              friend_id TEXT
+              friend_id TEXT,
+              admin_key_id_hex TEXT,
+              member_ids_json TEXT
             )
           ''');
           await db.execute('''
@@ -507,17 +519,29 @@ class SqliteMeshStore implements LocalMeshStore {
     final rows = await _database.query('conversations');
     return rows
         .map(
-          (r) => Conversation(
-            id: r['id'] as String,
-            kind: ConversationKind.values[r['kind'] as int],
-            title: r['title'] as String,
-            subtitle: r['subtitle'] as String,
-            avatarText: r['avatar_text'] as String,
-            verified: (r['verified'] as int) == 1,
-            readOnly: (r['read_only'] as int) == 1,
-            unreadCount: r['unread_count'] as int,
-            friendId: r['friend_id'] as String?,
-          ),
+          (r) {
+            final membersRaw = r['member_ids_json'] as String?;
+            var members = const <String>[];
+            if (membersRaw != null && membersRaw.isNotEmpty) {
+              try {
+                final decoded = jsonDecode(membersRaw) as List<dynamic>;
+                members = decoded.map((e) => '$e').toList();
+              } catch (_) {}
+            }
+            return Conversation(
+              id: r['id'] as String,
+              kind: ConversationKind.values[r['kind'] as int],
+              title: r['title'] as String,
+              subtitle: r['subtitle'] as String,
+              avatarText: r['avatar_text'] as String,
+              verified: (r['verified'] as int) == 1,
+              readOnly: (r['read_only'] as int) == 1,
+              unreadCount: r['unread_count'] as int,
+              friendId: r['friend_id'] as String?,
+              memberIds: members,
+              adminKeyIdHex: r['admin_key_id_hex'] as String?,
+            );
+          },
         )
         .toList();
   }
@@ -536,6 +560,8 @@ class SqliteMeshStore implements LocalMeshStore {
         'read_only': conv.readOnly ? 1 : 0,
         'unread_count': conv.unreadCount,
         'friend_id': conv.friendId,
+        'admin_key_id_hex': conv.adminKeyIdHex,
+        'member_ids_json': jsonEncode(conv.memberIds),
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
