@@ -37,7 +37,16 @@ void main() {
   late Directory dir;
 
   setUp(() => dir = Directory.systemTemp.createTempSync('crowdhops_qr_'));
-  tearDown(() => dir.deleteSync(recursive: true));
+  tearDown(() async {
+    // dispose() closes SQLite in the background; on Windows an open file
+    // cannot be deleted, so give it a moment and clean up best-effort.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    try {
+      dir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // left for the OS temp cleanup
+    }
+  });
 
   test('QR friend codes line up with the mini-backend identity', () async {
     final ana = await phone(dir, 'ana');

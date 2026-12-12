@@ -51,7 +51,7 @@ When `flashSyncActive` is enabled within close range (<25 m), both phones derive
 | `0` | 1 B | `versionAndFlags` | Bits `[7..5]`: version (`1`); Bit `4`: `isSOS`; Bit `3`: `isLostPhone`; Bit `2`: `isRelayEligible`; Bit `1`: `flashSyncActive`; Bit `0`: `isCharging` |
 | `1` | 1 B | `batteryAndZone` | Bits `[7..5]`: battery bucket (`0..7`, ~12.5% steps); Bits `[4..0]`: `zoneId` (`0..31`) |
 | `2` | 4 B | `ephemeralNodeId` | `HMAC-SHA256(identitySeed, "ch-ephem" \|\| uint64_be(unixSec / 900))[0..<4]` |
-| `6` | 4 B | `geoDelta` | `dx: Int16`, `dy: Int16` (big-endian) |
+| `6` | 4 B | `geoDelta` | **Always `0x8000, 0x8000` (hidden).** The beacon is readable by anyone in Bluetooth range, so positions travel only in encrypted `SquadLocation` packets (§4). Receivers ignore any coordinates found here. |
 | `10` | 1 B | `neighborCount` | `min(uniquePeersLast5Min, 255)` (passive crowd density signal) |
 | `11` | 1 B | `flashColorHue` | `0..255` quantized hue |
 | `12` | 6 B | `squadTag` | `HMAC-SHA256(squadKey, ephemeralNodeId)[0..<6]` (`0x000000000000` if no squad) |
@@ -92,6 +92,13 @@ Fits inside a single negotiated BLE GATT frame (`MTU >= 185`).
 
 ### Signature Preimage Rule (Relay-Safe Signatures)
 Relays MUST decrement `ttl` (offset `2`) and increment `hopCount` (offset `3`) without invalidating the end-to-end Ed25519 signature. Therefore, the signature is computed and verified over bytes `[0 ..< 25 + payloadLen]` **with offsets `2` (`ttl`) and `3` (`hopCount`) zeroed (`0x00`)**.
+
+### Location Privacy (encrypted positions)
+A position never appears in clear: not in the beacon (§3) and not in any packet's `geoHint`. Senders set `geoHint` to `0x8000, 0x8000` on chat and location packets. Only `SOS` keeps a location in clear, on purpose, so medics can read it.
+- Every 30 s (and when leaving ghost mode), a phone sends a `SquadLocation` packet, AEAD-encrypted with the squad key as below. Nothing is sent in ghost mode or with no neighbour in range.
+- Plaintext (8 B): `0x00 || 0x03 || dx (Int16) || dy (Int16) || battery % (1 B) || flags (1 B, bit 0 = needs help)`, big-endian. `0x00` means no conversation id; `0x03` is the position subtype, distinct from chat (`0`), meeting (`1`) and status (`2`).
+- Receivers identify the sender by the AAD-authenticated `senderKeyId`, never by the neighbour that delivered the packet (a relaying friend must not move). Only friends added by QR are shown; positions older than the last one applied, or more than 2 min in the future, are dropped.
+- Relays see the packet type, sender key id and timestamp, but not where the sender is.
 
 ### Squad AEAD Encryption (`SquadChat` / `SquadLocation`)
 - Key derivation: `squadEncKey = HKDF-SHA256(ikm: squadRootKey, info: "crowdhops-squad-v1")` (`32 bytes`).

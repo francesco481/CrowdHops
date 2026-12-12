@@ -361,6 +361,46 @@ class WireCodec {
     return Uint8List.fromList(encoded.sublist(0, end));
   }
 
+  /// Squad plaintext subtype for an encrypted position update (`squadLocation`).
+  static const int squadSubtypePosition = 3;
+
+  /// Encrypted position, the only way a location leaves the phone:
+  /// `[0x00 (no conversation), 0x03, dx(2B), dy(2B), battery(1B), flags(1B)]`,
+  /// big-endian. flags bit 0 = needs help. Sealed with the squad key, so
+  /// relays carry it without reading it.
+  static Uint8List encodePositionPlaintext({
+    required GeoDelta4 delta,
+    required int batteryPct,
+    bool needsHelp = false,
+  }) {
+    final out = Uint8List(8);
+    final bd = ByteData.sublistView(out);
+    out[0] = 0;
+    out[1] = squadSubtypePosition;
+    bd.setInt16(2, delta.dx.clamp(-32768, 32767), Endian.big);
+    bd.setInt16(4, delta.dy.clamp(-32768, 32767), Endian.big);
+    out[6] = batteryPct.clamp(0, 100);
+    out[7] = needsHelp ? 1 : 0;
+    return out;
+  }
+
+  /// Null if [plain] is not a position update.
+  static ({GeoDelta4 delta, int batteryPct, bool needsHelp})?
+      decodePositionPlaintext(Uint8List plain) {
+    if (plain.length != 8 || plain[0] != 0 || plain[1] != squadSubtypePosition) {
+      return null;
+    }
+    final bd = ByteData.sublistView(plain);
+    return (
+      delta: GeoDelta4(
+        dx: bd.getInt16(2, Endian.big),
+        dy: bd.getInt16(4, Endian.big),
+      ),
+      batteryPct: plain[6].clamp(0, 100),
+      needsHelp: (plain[7] & 1) == 1,
+    );
+  }
+
   /// Encodes chat / meeting / status payload: `[convLen(1B), convId, kind(1B), text]`.
   static Uint8List encodeSquadPlaintext({
     required String conversationId,

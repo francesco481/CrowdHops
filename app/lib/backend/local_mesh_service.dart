@@ -58,6 +58,16 @@ class LocalMeshService extends MeshService {
 
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _flushTimer;
+
+  /// Location privacy: positions travel only inside squad-encrypted
+  /// `squadLocation` packets; beacons and packet headers never carry them.
+  static const GeoDelta4 _hiddenGeo =
+      GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel);
+  final Duration _positionInterval;
+  Timer? _positionTimer;
+
+  /// Newest position timestamp applied per sender key id (drops replays).
+  final Map<String, int> _lastPositionSec = {};
   Timer? _bannerTimer;
   Future<void>? _initFuture;
   bool _initialized = false;
@@ -72,7 +82,9 @@ class LocalMeshService extends MeshService {
     MeshTransport? transport,
     bool autoTick = true,
     KeyVault? keyVault,
+    Duration positionInterval = const Duration(seconds: 30),
   })  : _keyVault = keyVault ?? KeyVault(MemorySecretStore()),
+        _positionInterval = positionInterval,
         _crypto = crypto ?? MeshCrypto(),
         _router = router ?? MeshRouter(),
         _storeFactory = storeFactory,
@@ -225,9 +237,14 @@ class LocalMeshService extends MeshService {
         const Duration(milliseconds: 1200),
         (_) => unawaited(_flushOutboundQueue()),
       );
+      _positionTimer = Timer.periodic(
+        _positionInterval,
+        (_) => unawaited(publishEncryptedPosition()),
+      );
     }
 
     _initialized = true;
+    if (_autoTick) unawaited(publishEncryptedPosition());
     if (!_disposed) {
       notifyListeners();
     }
@@ -420,9 +437,10 @@ class LocalMeshService extends MeshService {
     final updatedFriends = _snapshot.friends.map((f) {
       if (f.id == event.peerId || f.ephemeralIdHex == frame.ephemeralIdHex) {
         changed = true;
-        final nextDelta = frame.isGhostLocation ? f.delta : frame.geoDelta;
+        // Beacons are unauthenticated and readable by anyone, so their
+        // coordinates are ignored: positions come only from encrypted
+        // squadLocation packets (see _applyFriendPosition).
         return f.copyWith(
-          delta: nextDelta,
           batteryPct: frame.estimatedBatteryPct,
           lastSeenAt: now,
           rssi: event.rssi,
@@ -477,6 +495,7 @@ class LocalMeshService extends MeshService {
         signatureVerified = await _crypto.verifyPacketSignature(packet, pub);
       }
     }
+    if (_disposed) return;
 
     final decision = _router.evaluateInbound(
       packet: packet,
@@ -505,12 +524,14 @@ class LocalMeshService extends MeshService {
       DateTime.now().millisecondsSinceEpoch,
     );
 
+    if (_disposed) return;
     await _applyDecodedPacketToState(
       packet: packet,
       signatureVerified: signatureVerified,
       peerId: event.peerId,
     );
 
+    if (_disposed) return;
     if (decision == IngressDecision.acceptLocalAndForward) {
       await _flushOutboundQueue();
     }
@@ -532,6 +553,11 @@ class LocalMeshService extends MeshService {
           aad: packet.aeadAad(),
         );
         if (plain == null) return;
+        final position = WireCodec.decodePositionPlaintext(plain);
+        if (position != null) {
+          _applyFriendPosition(packet, peerId, position);
+          return;
+        }
         final decoded = WireCodec.decodeSquadPlaintext(plain);
         final senderName = _resolvePeerName(peerId, packet.senderKeyIdHex);
         await _appendUiMessage(
@@ -622,6 +648,92 @@ class LocalMeshService extends MeshService {
     }
   }
 
+  /// Sends this phone's position, encrypted with the squad key. Relays see a
+  /// `squadLocation` packet with a hidden geoHint and random-looking bytes.
+  /// Nothing is sent in ghost mode, or with no neighbour to hear it (a stale
+  /// position is not worth storing and forwarding later).
+  @visibleForTesting
+  Future<void> publishEncryptedPosition() async {
+    if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
+    if (_transport.connectedPeerCount == 0) return;
+
+    final plain = WireCodec.encodePositionPlaintext(
+      delta: _snapshot.me.delta,
+      batteryPct: _snapshot.telemetry.batteryPct,
+      needsHelp: _snapshot.sos.active,
+    );
+    final stub = WireMeshPacket(
+      type: PacketType.squadLocation,
+      priority: QoSPriority.normalP2,
+      ttl: 6,
+      hopCount: 0,
+      msgIdBytes: _crypto.randomBytes(8),
+      senderKeyId: _mySenderKeyId,
+      timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      geoHint: _hiddenGeo,
+      payload: Uint8List(0),
+    );
+    final enc = await _crypto.encryptSquadPayload(
+      squadRootKey: _squadRootKey,
+      plaintext: plain,
+      aad: stub.aeadAad(),
+    );
+    final packet = WireMeshPacket(
+      type: stub.type,
+      priority: stub.priority,
+      ttl: stub.ttl,
+      hopCount: stub.hopCount,
+      msgIdBytes: stub.msgIdBytes,
+      senderKeyId: stub.senderKeyId,
+      timestampSec: stub.timestampSec,
+      geoHint: stub.geoHint,
+      payload: enc,
+    );
+    if (_disposed) return;
+    _router.enqueueOutbound(packet);
+    await _store.recordSeenMsgId(
+      packet.msgIdHex,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    await _flushOutboundQueue();
+  }
+
+  /// Moves a friend's marker from a decrypted position update. The sender is
+  /// identified by the packet's senderKeyId (authenticated as AEAD data), not
+  /// by the neighbour that handed us the packet: a friend relaying someone
+  /// else's position must not move. Only for hopCount 0 is the neighbour the
+  /// sender itself.
+  void _applyFriendPosition(
+    WireMeshPacket packet,
+    String peerId,
+    ({GeoDelta4 delta, int batteryPct, bool needsHelp}) position,
+  ) {
+    if (_disposed) return;
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (packet.timestampSec > nowSec + 120) return; // from the future
+    final keyHex = packet.senderKeyIdHex;
+    if (keyHex == WireCodec.bytesToHex(_mySenderKeyId)) return;
+    if (packet.timestampSec < (_lastPositionSec[keyHex] ?? 0)) return;
+
+    final idx = _snapshot.friends.indexWhere((f) =>
+        f.ephemeralIdHex == keyHex ||
+        (packet.hopCount == 0 && f.id == peerId));
+    if (idx == -1) return; // a squad member who is not a friend: ignore
+    _lastPositionSec[keyHex] = packet.timestampSec;
+
+    final friend = _snapshot.friends[idx];
+    final updated = friend.copyWith(
+      delta: position.delta,
+      batteryPct: position.batteryPct,
+      lastSeenAt: DateTime.fromMillisecondsSinceEpoch(packet.timestampSec * 1000),
+      hops: packet.hopCount,
+    );
+    final friends = [..._snapshot.friends]..[idx] = updated;
+    _snapshot = _copySnapshot(friends: friends);
+    notifyListeners();
+    unawaited(_store.upsertFriend(updated));
+  }
+
   String _resolvePeerName(String peerId, String senderKeyIdHex) {
     for (final f in _snapshot.friends) {
       if (f.id == peerId || f.ephemeralIdHex == senderKeyIdHex) return f.name;
@@ -634,9 +746,9 @@ class LocalMeshService extends MeshService {
     final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final ephem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec);
     final squadTag = await _crypto.computeSquadTag(_squadRootKey, ephem);
-    final delta = _snapshot.me.ghostMode
-        ? const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel)
-        : _snapshot.me.delta;
+    // The beacon is broadcast in clear to anyone in Bluetooth range, so it
+    // never carries coordinates. Friends get them from publishEncryptedPosition.
+    const delta = _hiddenGeo;
 
     final frame = BeaconFrame(
       isSos: _snapshot.sos.active,
@@ -697,6 +809,7 @@ class LocalMeshService extends MeshService {
         .toList();
 
     for (final pkt in batch) {
+      if (_disposed) return; // the store is closed after dispose()
       final raw = pkt.encode();
       final selectedPeers = _router.selectForwardPeers(
         packet: pkt,
@@ -713,6 +826,7 @@ class LocalMeshService extends MeshService {
           await _transport.sendPacketToPeer(target.peerId, raw);
         }
       }
+      if (_disposed) return;
       await _store.deleteOutboundPacket(pkt.msgIdHex);
     }
 
@@ -846,7 +960,8 @@ class LocalMeshService extends MeshService {
       msgIdBytes: msgIdBytes,
       senderKeyId: _mySenderKeyId,
       timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      geoHint: _snapshot.me.delta,
+      // Plaintext header: never put the sender's position here.
+      geoHint: _hiddenGeo,
       payload: Uint8List(0),
     );
     final enc = await _crypto.encryptSquadPayload(
@@ -1057,6 +1172,8 @@ class LocalMeshService extends MeshService {
     if (_initialized) {
       unawaited(_persistIdentity());
       unawaited(_publishLocalBeacon());
+      // Leaving ghost mode: let friends see you again right away.
+      if (!_snapshot.me.ghostMode) unawaited(publishEncryptedPosition());
     }
   }
 
@@ -1833,6 +1950,7 @@ class LocalMeshService extends MeshService {
   void dispose() {
     _disposed = true;
     _flushTimer?.cancel();
+    _positionTimer?.cancel();
     _bannerTimer?.cancel();
     for (final s in _subs) {
       unawaited(s.cancel());
