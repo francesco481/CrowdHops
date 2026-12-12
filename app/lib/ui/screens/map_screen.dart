@@ -36,14 +36,6 @@ class _MapScreenState extends State<MapScreen> {
   String? _selectedId;
   double _currentZoom = 16.3;
 
-  // Invert (~88%) + HueRotate(180deg) keeps Black Sea navy blue and land dark charcoal
-  static const ColorFilter _osmDarkFilter = ColorFilter.matrix(<double>[
-    0.505, -1.258, -0.127, 0, 224,
-    -0.375, -0.378, -0.127, 0, 224,
-    -0.375, -1.258, 0.753, 0, 224,
-    0, 0, 0, 1, 0,
-  ]);
-
   static Gradient _avatarGradient(String id) {
     return switch (id) {
       'f-alex' => const LinearGradient(
@@ -115,10 +107,6 @@ class _MapScreenState extends State<MapScreen> {
                 tileProvider: OfflineMapPack.createTileProvider(),
                 minNativeZoom: OfflineMapPack.minZoom.toInt(),
                 maxNativeZoom: OfflineMapPack.maxNativeZoom,
-                tileBuilder: (context, tileWidget, tile) => ColorFiltered(
-                  colorFilter: _osmDarkFilter,
-                  child: tileWidget,
-                ),
               ),
               _GaussianHeatmapLayer(zones: snapshot.zones),
               MarkerLayer(
