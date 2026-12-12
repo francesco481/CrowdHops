@@ -5,11 +5,15 @@ import 'package:ditto_live/ditto_live.dart' as sdk;
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../backend/transport/ditto_mesh_transport.dart';
+import 'ditto_doc_store.dart';
+
 enum MeshPhase { setup, starting, permissions, authError, failed, ready }
 
 typedef MeshReading = ({MeshPhase phase, int peers});
 
-/// Only observes presence. No chat, location or SOS documents are published.
+/// Owns the Ditto client: permissions, login, sync and the presence graph.
+/// Packets and beacons go through [docStore], used by `DittoMeshTransport`.
 class DittoPresence extends ValueNotifier<MeshReading> {
   DittoPresence() : super((phase: MeshPhase.setup, peers: 0));
 
@@ -17,7 +21,22 @@ class DittoPresence extends ValueNotifier<MeshReading> {
   static const _token = String.fromEnvironment('DITTO_DEVELOPMENT_TOKEN');
   static const _url = String.fromEnvironment('DITTO_SERVER_URL');
 
+  /// True when the build carries the Ditto settings (`--dart-define-from-file`).
+  /// Without them the app falls back to its own radio transport.
+  static bool get isConfigured =>
+      !kIsWeb && _id.isNotEmpty && _token.isNotEmpty && _url.startsWith('https://');
+
   sdk.Ditto? _client;
+  DittoDocStore? _docStore;
+
+  /// The synced store of the running client, or null while Ditto is down.
+  MeshDocStore? get docStore {
+    final client = _client;
+    if (client == null) return null;
+    final cached = _docStore;
+    if (cached != null && identical(cached.ditto, client)) return cached;
+    return _docStore = DittoDocStore(client);
+  }
   sdk.PresenceObserver? _observer;
   sdk.TransportConditionsObserver? _conditions;
   final conditions = <String, String>{};
@@ -41,7 +60,10 @@ class DittoPresence extends ValueNotifier<MeshReading> {
       else
         Permission.locationWhenInUse,
     ];
-    final result = await permissions.request();
+    // Location is asked in the same dialog round for the user's own GPS
+    // position. The mesh works without it, so it is not required below.
+    final result =
+        await [...permissions, Permission.locationWhenInUse].request();
     missing = await sdk.DittoSyncPermissions().missingPermissions();
     return missing.isEmpty &&
         permissions.every((p) => result[p]?.isGranted == true);
@@ -80,12 +102,7 @@ class DittoPresence extends ValueNotifier<MeshReading> {
   }
 
   Future<void> start() async {
-    if (kIsWeb ||
-        _id.isEmpty ||
-        _token.isEmpty ||
-        !_url.startsWith('https://')) {
-      return;
-    }
+    if (!isConfigured) return;
     if (_busy || _disposed) return;
     _busy = true;
     try {

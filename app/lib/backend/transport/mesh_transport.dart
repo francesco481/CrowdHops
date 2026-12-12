@@ -42,9 +42,24 @@ abstract class MeshTransport {
   Future<void> start({required String displayName});
   Future<void> stop();
   Future<void> updateLocalBeacon(Uint8List beaconFrame18);
-  Future<void> broadcastPacket(Uint8List packetBytes);
-  Future<void> sendPacketToPeer(String peerId, Uint8List packetBytes);
+
+  /// [slot] names state that only matters in its latest version (a position).
+  /// A transport that stores packets replaces the previous packet of the same
+  /// slot; the radio transports ignore it.
+  Future<void> broadcastPacket(Uint8List packetBytes, {String? slot});
+  Future<void> sendPacketToPeer(
+    String peerId,
+    Uint8List packetBytes, {
+    String? slot,
+  });
   void dispose();
+}
+
+/// GPS coordinates as metres east and north of the festival anchor.
+GeoDelta4 gnssToDelta(double lat, double lng) {
+  final dx = ((lng - festivalAnchorLng) * 111320.0 * 0.7200).round();
+  final dy = ((lat - festivalAnchorLat) * 110574.0).round();
+  return clampGeoDelta4(dx, dy);
 }
 
 /// Native MethodChannel/EventChannel bridge to:
@@ -146,9 +161,7 @@ class NativePlatformMeshTransport implements MeshTransport {
         final lat = (event['lat'] as num?)?.toDouble();
         final lng = (event['lng'] as num?)?.toDouble();
         if (lat != null && lng != null) {
-          final dx = ((lng - festivalAnchorLng) * 111320.0 * 0.7200).round();
-          final dy = ((lat - festivalAnchorLat) * 110574.0).round();
-          _gnssCtrl.add(clampGeoDelta4(dx, dy));
+          _gnssCtrl.add(gnssToDelta(lat, lng));
         }
         break;
     }
@@ -174,7 +187,7 @@ class NativePlatformMeshTransport implements MeshTransport {
   }
 
   @override
-  Future<void> broadcastPacket(Uint8List packetBytes) async {
+  Future<void> broadcastPacket(Uint8List packetBytes, {String? slot}) async {
     if (!_started || kIsWeb) return;
     try {
       await _method.invokeMethod<void>('broadcastPacket', {'bytes': packetBytes});
@@ -182,7 +195,11 @@ class NativePlatformMeshTransport implements MeshTransport {
   }
 
   @override
-  Future<void> sendPacketToPeer(String peerId, Uint8List packetBytes) async {
+  Future<void> sendPacketToPeer(
+    String peerId,
+    Uint8List packetBytes, {
+    String? slot,
+  }) async {
     if (!_started || kIsWeb) return;
     try {
       await _method.invokeMethod<void>('sendPacketToPeer', {

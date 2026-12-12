@@ -105,6 +105,17 @@ class MeshTransportPlugin(
                 stopMesh()
                 result.success(null)
             }
+            "startGnss" -> {
+                // GPS alone, for the Ditto transport: no Nearby, no BLE.
+                startGnss()
+                result.success(null)
+            }
+            "stopGnss" -> {
+                try {
+                    locationManager?.removeUpdates(locationListener)
+                } catch (_: Throwable) {}
+                result.success(null)
+            }
             "updateBeacon" -> {
                 val bytes = call.argument<ByteArray>("bytes")
                 if (bytes != null && bytes.size == 18) {

@@ -36,7 +36,8 @@ class VirtualPeerNode {
 /// Ed25519 `MeshPacket`s so every message passes through `WireCodec` & `MeshCrypto`.
 class LoopbackSimTransport implements MeshTransport {
   final MeshCrypto crypto;
-  final Uint8List squadRootKey;
+  /// The device's squad key; the service keeps it in step with its own.
+  Uint8List squadRootKey;
   final bool autoTick;
 
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
@@ -137,13 +138,17 @@ class LoopbackSimTransport implements MeshTransport {
   }
 
   @override
-  Future<void> broadcastPacket(Uint8List packetBytes) async {
+  Future<void> broadcastPacket(Uint8List packetBytes, {String? slot}) async {
     // Validates wire framing on egress.
     WireMeshPacket.decode(packetBytes);
   }
 
   @override
-  Future<void> sendPacketToPeer(String peerId, Uint8List packetBytes) async {
+  Future<void> sendPacketToPeer(
+    String peerId,
+    Uint8List packetBytes, {
+    String? slot,
+  }) async {
     WireMeshPacket.decode(packetBytes);
   }
 

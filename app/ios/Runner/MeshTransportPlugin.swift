@@ -71,6 +71,13 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     case "stop":
       stopMesh()
       result(nil)
+    case "startGnss":
+      // GPS alone, for the Ditto transport: no Multipeer, no CoreBluetooth.
+      startGnss()
+      result(nil)
+    case "stopGnss":
+      locationManager?.stopUpdatingLocation()
+      result(nil)
     case "updateBeacon":
       if let typed = args?["bytes"] as? FlutterStandardTypedData, typed.data.count == 18 {
         latestBeaconData = typed.data
@@ -115,7 +122,11 @@ final class MeshTransportPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     centralManager = CBCentralManager(delegate: self, queue: nil)
     peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
 
-    let lm = CLLocationManager()
+    startGnss()
+  }
+
+  private func startGnss() {
+    let lm = locationManager ?? CLLocationManager()
     lm.delegate = self
     lm.desiredAccuracy = kCLLocationAccuracyBest
     lm.distanceFilter = 2

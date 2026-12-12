@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'backend/local_mesh_service.dart';
+import 'backend/transport/ditto_mesh_transport.dart';
 import 'crypto/key_vault.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
@@ -41,8 +42,22 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   void initState() {
     super.initState();
     _ownsService = widget.service == null;
+    // With the Ditto settings in the build, packets and beacons travel
+    // through Ditto. Without them the service picks its own radio transport
+    // (phones) or the simulator (web, desktop). Never both: they would
+    // compete for Bluetooth.
     _service = widget.service ??
-        LocalMeshService(keyVault: KeyVault(SecureSecretStore()));
+        LocalMeshService(
+          keyVault: KeyVault(SecureSecretStore()),
+          transport: DittoPresence.isConfigured
+              ? DittoMeshTransport(
+                  changes: _presence,
+                  currentStore: () => _presence.docStore,
+                  currentPeers: () => _presence.value.peers,
+                  gnss: NativeGnssSource(),
+                )
+              : null,
+        );
     if (_ownsService) _presence.start();
   }
 

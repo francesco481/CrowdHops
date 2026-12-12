@@ -17,6 +17,7 @@ import '../domain/models.dart';
 import '../services/local_push_bridge.dart';
 import '../services/mesh_service.dart';
 import 'crypto/mesh_crypto.dart';
+import 'position_share.dart';
 import 'protocol/wire_codec.dart';
 import 'routing/mesh_router.dart';
 import 'storage/local_store.dart';
@@ -24,7 +25,9 @@ import 'storage/local_store_factory.dart';
 import 'transport/loopback_sim_transport.dart';
 import 'transport/mesh_transport.dart';
 
-/// Default demo squad root key (32B). Replaced per-squad via offline QR key exchange.
+/// The squad key every install shared before each phone generated its own.
+/// It protects nothing; a stored identity that still holds it gets a fresh
+/// random key at start-up. Tests and the simulator may still pass it in.
 final Uint8List kDefaultSquadRootKey = Uint8List.fromList(
   List<int>.generate(32, (i) => (0x7C + i * 3) & 0xFF),
 );
@@ -54,6 +57,17 @@ class LocalMeshService extends MeshService {
   Uint8List _organizerPubKey = Uint8List(32);
   final Map<String, Uint8List> _friendPubKeys = {};
 
+  /// The group every install starts with, encrypted with [_squadRootKey].
+  static const String _defaultGroupId = 'group:squad-bp42';
+  static const GeoDelta4 _unknownGeo =
+      GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel);
+
+  final PositionShareThrottle _positionThrottle;
+  Timer? _positionTimer;
+
+  /// Sender clock (seconds) of the newest position applied per friend.
+  final Map<String, int> _lastPositionSec = {};
+
   Identity? _e2eeIdentity;
   DmCipher? _dmCipher;
   final Map<String, Contact> _qrContacts = {};
@@ -76,7 +90,9 @@ class LocalMeshService extends MeshService {
     Future<LocalMeshStore> Function()? storeFactory,
     MeshTransport? transport,
     bool autoTick = true,
+    PositionShareThrottle? positionThrottle,
   })  : _crypto = crypto ?? MeshCrypto(),
+        _positionThrottle = positionThrottle ?? PositionShareThrottle(),
         _router = router ?? MeshRouter(),
         _keyVault = keyVault ?? KeyVault(MemorySecretStore()),
         _storeFactory = storeFactory,
@@ -120,7 +136,7 @@ class LocalMeshService extends MeshService {
         userId: 'me-${WireCodec.bytesToHex(keyId)}',
         identitySeed: seed,
         signingPubKey: pub,
-        squadRootKey: Uint8List.fromList(kDefaultSquadRootKey),
+        squadRootKey: _crypto.randomBytes(32),
         squadId: 'BP26-NEON-${WireCodec.bytesToHex(keyId.sublist(0, 2)).toUpperCase()}',
         firstName: _snapshot.me.firstName,
         lastName: _snapshot.me.lastName,
@@ -152,6 +168,11 @@ class LocalMeshService extends MeshService {
     _myPubKey = identity.signingPubKey;
     _mySenderKeyId = await _crypto.computeSenderKeyId(_myPubKey);
     _squadRootKey = identity.squadRootKey;
+    if (listEquals(_squadRootKey, kDefaultSquadRootKey)) {
+      // Installed before per-phone keys: every such phone held the same key.
+      _squadRootKey = _crypto.randomBytes(32);
+      await _store.saveIdentity(identity.copyWith(squadRootKey: _squadRootKey));
+    }
 
     final storedFriends = await _store.loadFriends();
     final storedConvs = await _store.loadConversations();
@@ -209,6 +230,12 @@ class LocalMeshService extends MeshService {
                 autoTick: _autoTick,
               ));
 
+    final transport = _transport;
+    if (transport is LoopbackSimTransport) {
+      // The simulated friends are in this phone's squad.
+      transport.squadRootKey = _squadRootKey;
+    }
+
     _subs.add(_transport.inboundBeacons.listen(_onInboundBeacon));
     _subs.add(_transport.inboundPackets.listen((e) => unawaited(_onInboundPacket(e))));
     _subs.add(_transport.peerCountStream.listen(_onPeerCountChanged));
@@ -223,12 +250,28 @@ class LocalMeshService extends MeshService {
         const Duration(milliseconds: 1200),
         (_) => unawaited(_flushOutboundQueue()),
       );
+      _positionTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => unawaited(_sharePosition()),
+      );
     }
 
     _initialized = true;
     if (!_disposed) {
       notifyListeners();
     }
+  }
+
+  /// One identity on the wire: the key in a friend's QR code is also the key
+  /// that signs this phone's SOS and names it as the sender of its packets.
+  /// Otherwise a friend could neither verify the SOS nor tell who wrote a
+  /// group message.
+  void _adoptIdentity(Identity identity) {
+    _e2eeIdentity = identity;
+    _dmCipher = DmCipher(identity);
+    _myKeyPair = identity.signKeyPair;
+    _myPubKey = identity.publicIdentity.signPublicKey;
+    _mySenderKeyId = identity.publicIdentity.keyId;
   }
 
   Future<Identity> _ensureE2eeReady() {
@@ -251,8 +294,7 @@ class LocalMeshService extends MeshService {
       identity = await Identity.generate();
     }
 
-    _e2eeIdentity = identity;
-    _dmCipher = DmCipher(identity);
+    _adoptIdentity(identity);
     _groupSquadKeys['group:squad-bp42'] ??= await SquadKey.fromRootKey(_squadRootKey);
     _groupSquadKeys.addAll(savedSquads);
 
@@ -396,6 +438,7 @@ class LocalMeshService extends MeshService {
       debugPrint('CrowdHops: could not save contact ($e)');
     }
 
+    unawaited(_sharePosition(force: true));
     return FriendAddResult(
       friendId: contact.id,
       name: contact.name,
@@ -475,6 +518,7 @@ class LocalMeshService extends MeshService {
       debugPrint('CrowdHops: could not save squad key ($e)');
     }
 
+    unawaited(_sharePosition(force: true));
     return GroupJoinResult(
       conversationId: id,
       name: invite.name,
@@ -546,6 +590,7 @@ class LocalMeshService extends MeshService {
     notifyListeners();
     if (count > 0 && count > prev) {
       unawaited(_flushOutboundQueue());
+      unawaited(_sharePosition(force: true));
     }
   }
 
@@ -669,23 +714,47 @@ class LocalMeshService extends MeshService {
           payload: packet.payload,
           aad: packet.aeadAad(),
         );
+        // The conversation, on this phone, of the key that opened the packet.
+        String? keyConvId = plain == null ? null : _defaultGroupId;
         if (plain == null) {
-          for (final squad in _groupSquadKeys.values) {
+          for (final entry in _groupSquadKeys.entries) {
             plain = await _crypto.decryptSquadPayload(
-              squadRootKey: squad.rootKey,
+              squadRootKey: entry.value.rootKey,
               payload: packet.payload,
               aad: packet.aeadAad(),
             );
-            if (plain != null) break;
+            if (plain != null) {
+              keyConvId = entry.key;
+              break;
+            }
           }
         }
         if (plain == null) return;
         final decoded = WireCodec.decodeSquadPlaintext(plain);
+        if (decoded.subtype == SharedPosition.squadSubtype) {
+          final position = SharedPosition.tryParse(decoded.text);
+          if (position != null) {
+            await _applySharedPosition(
+              position,
+              friendId: 'c-${position.keyIdHex}',
+              sentAt: ts,
+            );
+          }
+          return;
+        }
+        // Each phone names a group conversation on its own (the creator and
+        // the one who joined by QR use different ids), so a group message
+        // belongs to the local conversation of its key, not to the id the
+        // sender wrote.
+        final conversationId =
+            keyConvId != null && decoded.conversationId.startsWith('group:')
+                ? keyConvId
+                : decoded.conversationId;
         final senderName = _resolvePeerName(peerId, packet.senderKeyIdHex);
         await _appendUiMessage(
           MeshMessage(
             msgId: packet.msgIdHex,
-            conversationId: decoded.conversationId,
+            conversationId: conversationId,
             type: packet.type,
             priority: packet.priority,
             ttl: packet.ttl,
@@ -715,6 +784,18 @@ class LocalMeshService extends MeshService {
             (c) => constantTimeEquals(
                 c.identity.signPublicKey, opened.sender.signPublicKey),
           );
+          if (opened.text.startsWith(SharedPosition.dmPrefix)) {
+            final position = SharedPosition.tryParse(
+                opened.text.substring(SharedPosition.dmPrefix.length));
+            if (position != null) {
+              await _applySharedPosition(
+                position,
+                friendId: sender.id,
+                sentAt: ts,
+              );
+            }
+            return;
+          }
           await _appendUiMessage(
             MeshMessage(
               msgId: packet.msgIdHex,
@@ -763,7 +844,10 @@ class LocalMeshService extends MeshService {
         await _appendUiMessage(
           MeshMessage(
             msgId: packet.msgIdHex,
-            conversationId: 'group:squad-bp42',
+            conversationId:
+                _snapshot.conversations.any((c) => c.id == _defaultGroupId)
+                    ? _defaultGroupId
+                    : 'channel:official',
             type: PacketType.sos,
             priority: QoSPriority.criticalP0,
             ttl: packet.ttl,
@@ -812,9 +896,9 @@ class LocalMeshService extends MeshService {
     final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final ephem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec);
     final squadTag = await _crypto.computeSquadTag(_squadRootKey, ephem);
-    final delta = _snapshot.me.ghostMode
-        ? const GeoDelta4(dx: kGhostCoordSentinel, dy: kGhostCoordSentinel)
-        : _snapshot.me.delta;
+    // Every phone nearby can read a beacon, so it carries the zone only. The
+    // exact position goes to friends and groups, encrypted (_sharePosition).
+    final ghost = _snapshot.me.ghostMode;
 
     final frame = BeaconFrame(
       isSos: _snapshot.sos.active,
@@ -823,14 +907,173 @@ class LocalMeshService extends MeshService {
       flashSyncActive: _snapshot.me.flashSyncActive,
       isCharging: _snapshot.telemetry.isCharging,
       batteryBucket: BeaconFrame.batteryPctToBucket(_snapshot.telemetry.batteryPct),
-      zoneId: 1,
+      zoneId: ghost ? 0 : _nearestZoneId(_snapshot.me.delta),
       ephemeralNodeId: ephem,
-      geoDelta: delta,
+      geoDelta: _unknownGeo,
       neighborCount: _snapshot.telemetry.activeBlePeers.clamp(0, 255),
       flashColorHue: (_snapshot.me.flashHue * 255 / 360).round().clamp(0, 255),
       squadTag: squadTag,
     );
     await _transport.updateLocalBeacon(frame.encode());
+  }
+
+  /// Zone 0 means "no zone": ghost mode, or too far from every zone.
+  int _nearestZoneId(GeoDelta4 delta) {
+    var bestId = 0;
+    var bestDist = 400;
+    for (final z in _snapshot.zones) {
+      final d = distanceMeters(delta, z.delta);
+      if (d < bestDist && z.id >= 0 && z.id <= 31) {
+        bestDist = d;
+        bestId = z.id;
+      }
+    }
+    return bestId;
+  }
+
+  /// Sends this phone's exact position to every group it is in and to every
+  /// QR friend, each copy encrypted for its readers only. Sent straight to
+  /// the transport: a position is worthless once a newer one exists, so it is
+  /// not kept in the store-and-forward queue.
+  Future<void> _sharePosition({bool force = false}) async {
+    if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
+    if (_transport.connectedPeerCount == 0) return;
+    final now = DateTime.now();
+    final delta = _snapshot.me.delta;
+    if (!force && !_positionThrottle.shouldSend(delta, now)) return;
+    _positionThrottle.markSent(delta, now);
+
+    final me = await _ensureE2eeReady();
+    final text = SharedPosition(
+      delta: delta,
+      batteryPct: _snapshot.telemetry.batteryPct,
+      keyIdHex: me.publicIdentity.keyIdHex,
+      name: _snapshot.me.fullName,
+    ).encode();
+    final unixSec = now.millisecondsSinceEpoch ~/ 1000;
+    // The slot rotates with the 15-minute beacon id, so the stored position
+    // cannot be followed for longer than a beacon.
+    final slotBase = 'pos-${WireCodec.bytesToHex(
+      await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec),
+    )}';
+
+    final groups = <String, Uint8List>{_defaultGroupId: _squadRootKey};
+    for (final entry in _groupSquadKeys.entries) {
+      groups.putIfAbsent(entry.key, () => entry.value.rootKey);
+    }
+    var index = 0;
+    for (final entry in groups.entries) {
+      final stub = WireMeshPacket(
+        type: PacketType.squadLocation,
+        priority: QoSPriority.normalP2,
+        ttl: 6,
+        hopCount: 0,
+        msgIdBytes: _crypto.randomBytes(8),
+        senderKeyId: _mySenderKeyId,
+        timestampSec: unixSec,
+        geoHint: _unknownGeo,
+        payload: Uint8List(0),
+      );
+      final enc = await _crypto.encryptSquadPayload(
+        squadRootKey: entry.value,
+        plaintext: WireCodec.encodeSquadPlaintext(
+          conversationId: entry.key,
+          subtype: SharedPosition.squadSubtype,
+          text: text,
+        ),
+        aad: stub.aeadAad(),
+      );
+      await _sendPositionPacket(
+        WireMeshPacket(
+          type: stub.type,
+          priority: stub.priority,
+          ttl: stub.ttl,
+          hopCount: stub.hopCount,
+          msgIdBytes: stub.msgIdBytes,
+          senderKeyId: stub.senderKeyId,
+          timestampSec: stub.timestampSec,
+          geoHint: stub.geoHint,
+          payload: enc,
+        ),
+        slot: '$slotBase-g${index++}',
+      );
+    }
+
+    final cipher = _dmCipher;
+    if (cipher == null) return;
+    index = 0;
+    for (final contact in _qrContacts.values.toList()) {
+      final sealed = await cipher.seal(
+        recipient: contact.identity,
+        plaintext: utf8.encode('${SharedPosition.dmPrefix}$text'),
+        priority: QoSPriority.normalP2,
+        ttl: 6,
+        geoHint: _unknownGeo,
+      );
+      await _sendPositionPacket(
+        WireMeshPacket.decode(sealed.encode()),
+        slot: '$slotBase-d${index++}',
+      );
+    }
+  }
+
+  Future<void> _sendPositionPacket(
+    WireMeshPacket packet, {
+    required String slot,
+  }) async {
+    if (_disposed) return;
+    // Seen, so that a copy relayed back by a neighbour is dropped.
+    _router.seedSeenIds([packet.msgIdHex]);
+    await _transport.broadcastPacket(packet.encode(), slot: slot);
+  }
+
+  /// Puts a friend's decrypted position on the map. A group member who is
+  /// not a QR friend yet appears under the name they sent.
+  Future<void> _applySharedPosition(
+    SharedPosition position, {
+    required String friendId,
+    required DateTime sentAt,
+  }) async {
+    if (_disposed) return;
+    if (position.keyIdHex == _e2eeIdentity?.publicIdentity.keyIdHex) return;
+    final now = DateTime.now();
+    final seenAt = sentAt.isAfter(now) ? now : sentAt;
+    // A relayed copy can arrive after a newer position.
+    final sentSec = sentAt.millisecondsSinceEpoch ~/ 1000;
+    if (sentSec < (_lastPositionSec[friendId] ?? 0)) return;
+    _lastPositionSec[friendId] = sentSec;
+
+    final friends = [..._snapshot.friends];
+    final at = friends.indexWhere((f) => f.id == friendId);
+    final FriendNode friend;
+    if (at == -1) {
+      friend = FriendNode(
+        id: friendId,
+        name: position.name,
+        ephemeralIdHex: position.keyIdHex,
+        delta: position.delta,
+        batteryPct: position.batteryPct,
+        lastSeenAt: seenAt,
+        hops: 1,
+        rssi: -65,
+        isLostPhone: false,
+        flashSyncActive: false,
+        flashHue: 155,
+        quickStatus: '',
+      );
+      friends.add(friend);
+    } else {
+      final heardAt = friends[at].lastSeenAt;
+      friend = friends[at].copyWith(
+        delta: position.delta,
+        batteryPct: position.batteryPct,
+        lastSeenAt: seenAt.isAfter(heardAt) ? seenAt : heardAt,
+      );
+      friends[at] = friend;
+    }
+    _snapshot = _copySnapshot(friends: friends);
+    notifyListeners();
+    await _store.upsertFriend(friend);
   }
 
   Future<void> _queueAndSendWirePacket(WireMeshPacket packet) async {
@@ -1026,7 +1269,7 @@ class LocalMeshService extends MeshService {
             plaintext: textBytes,
             priority: QoSPriority.normalP2,
             ttl: 8,
-            geoHint: _snapshot.me.delta,
+            geoHint: _unknownGeo,
             msgId: msgIdBytes,
           );
           await _queueAndSendWirePacket(WireMeshPacket.decode(sealed.encode()));
@@ -1048,7 +1291,7 @@ class LocalMeshService extends MeshService {
       msgIdBytes: msgIdBytes,
       senderKeyId: _mySenderKeyId,
       timestampSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      geoHint: _snapshot.me.delta,
+      geoHint: _unknownGeo,
       payload: Uint8List(0),
     );
     final rootKey = _groupSquadKeys[conversationId]?.rootKey ?? _squadRootKey;
@@ -1270,6 +1513,7 @@ class LocalMeshService extends MeshService {
     if (_initialized) {
       unawaited(_persistIdentity());
       unawaited(_publishLocalBeacon());
+      unawaited(_sharePosition(force: true));
     }
   }
 
@@ -1439,12 +1683,10 @@ class LocalMeshService extends MeshService {
     try {
       await _keyVault.wipe();
       final freshE2ee = await _keyVault.loadOrCreateIdentity();
-      _e2eeIdentity = freshE2ee;
-      _dmCipher = DmCipher(freshE2ee);
+      _adoptIdentity(freshE2ee);
     } on Object catch (_) {
       final freshE2ee = await Identity.generate();
-      _e2eeIdentity = freshE2ee;
-      _dmCipher = DmCipher(freshE2ee);
+      _adoptIdentity(freshE2ee);
     }
 
     await _store.wipeAllHistoryAndKeys();
@@ -1616,7 +1858,10 @@ class LocalMeshService extends MeshService {
       ),
     );
     notifyListeners();
-    if (_initialized) unawaited(_publishLocalBeacon());
+    if (_initialized) {
+      unawaited(_publishLocalBeacon());
+      unawaited(_sharePosition());
+    }
   }
 
   @override
@@ -2058,6 +2303,7 @@ class LocalMeshService extends MeshService {
   void dispose() {
     _disposed = true;
     _flushTimer?.cancel();
+    _positionTimer?.cancel();
     _bannerTimer?.cancel();
     for (final s in _subs) {
       unawaited(s.cancel());
