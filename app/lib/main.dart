@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
+import 'services/ditto_presence.dart';
 import 'services/mesh_service.dart';
 import 'services/mock_mesh_service.dart';
 import 'ui/screens/chat_screen.dart';
@@ -27,6 +28,7 @@ class CrowdHopsRoot extends StatefulWidget {
 }
 
 class _CrowdHopsRootState extends State<CrowdHopsRoot> {
+  final _presence = DittoPresence();
   late final MeshService _service;
   late final bool _ownsService;
   int _tabIndex = 0;
@@ -38,10 +40,12 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
     super.initState();
     _ownsService = widget.service == null;
     _service = widget.service ?? MockMeshService();
+    if (_ownsService) _presence.start();
   }
 
   @override
   void dispose() {
+    _presence.dispose();
     if (_ownsService) {
       _service.dispose();
     }
@@ -112,6 +116,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                       Column(
                         children: [
                           TopStatusBar(
+                            presence: _presence,
                             snapshot: snapshot,
                             service: _service,
                             onOpenQr: () =>
