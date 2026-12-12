@@ -21,7 +21,8 @@ void main() {
     expect(computeRelayRole(10, true, RelayRole.lastBreath), RelayRole.relay);
   });
 
-  test('MockMeshService prioritizes SOS P0 and rejects spoofed alerts', () {
+  test('MockMeshService prioritizes SOS P0 and rejects spoofed alerts',
+      () async {
     final service = MockMeshService(autoTick: false);
     final before = service.snapshot.telemetry.packetsRateLimited;
 
@@ -46,6 +47,7 @@ void main() {
     expect(service.snapshot.activeBanner, isNull);
 
     service.simulateIncomingMessage();
+    await service.idle; // encrypted delivery through relays is async
     expect(service.snapshot.activeBanner, isNotNull);
 
     final recs = computeSmartMeetings(

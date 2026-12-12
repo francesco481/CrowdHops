@@ -12,6 +12,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
+  cryptography: ^2.7.0
+  flutter_secure_storage: ^11.2.0
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.1
 
 dev_dependencies:
   flutter_test:

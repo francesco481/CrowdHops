@@ -11,6 +11,13 @@ abstract class MeshService extends ChangeNotifier {
   void sendQuickStatus(String conversationId, String status);
   void markConversationRead(String conversationId);
   String createGroup(String title);
+
+  /// This device's friend QR payload (public keys only, no secrets).
+  Future<String> myContactCode();
+
+  /// Adds a friend from their scanned QR payload.
+  /// Throws [FormatException] if the code is invalid or is this device's own.
+  Future<FriendAddResult> addFriendFromCode(String code);
   void triggerSos();
   void cancelSos();
   void toggleFindMeFlash([String? targetFriendId]);

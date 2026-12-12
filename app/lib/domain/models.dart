@@ -7,6 +7,7 @@ enum PacketType {
   squadLocation,
   zonePulse,
   lostPhone,
+  directMessage,
 }
 
 enum RelayRole { relay, leaf, lastBreath }
@@ -166,6 +167,51 @@ class FestivalZone {
   }
 }
 
+/// Outcome of scanning a friend's QR code.
+class FriendAddResult {
+  final String friendId;
+  final String name;
+
+  /// True if this exact key was already a contact (nothing new was added).
+  final bool alreadyKnown;
+
+  /// 8 digits both phones show; equal codes mean no key was swapped.
+  final String safetyCode;
+
+  const FriendAddResult({
+    required this.friendId,
+    required this.name,
+    required this.alreadyKnown,
+    required this.safetyCode,
+  });
+}
+
+enum HopRole { sender, relay, recipient }
+
+/// What one node on the path saw of a message: the bytes on air, and whether
+/// it could decrypt them. Filled by the crypto simulation, shown in chat.
+class HopObservation {
+  final String node;
+  final HopRole role;
+  final bool canRead;
+  final int ttl;
+  final int hopCount;
+
+  /// Short hex preview of the encrypted payload as this node received it.
+  final String wirePreview;
+  final int bytesOnAir;
+
+  const HopObservation({
+    required this.node,
+    required this.role,
+    required this.canRead,
+    required this.ttl,
+    required this.hopCount,
+    required this.wirePreview,
+    required this.bytesOnAir,
+  });
+}
+
 class MeshMessage {
   final String msgId;
   final String conversationId;
@@ -180,6 +226,7 @@ class MeshMessage {
   final bool verifiedEd25519;
   final bool encryptedE2EE;
   final List<String> hopTrace;
+  final List<HopObservation> wireTrace;
 
   const MeshMessage({
     required this.msgId,
@@ -195,6 +242,7 @@ class MeshMessage {
     required this.verifiedEd25519,
     required this.encryptedE2EE,
     required this.hopTrace,
+    this.wireTrace = const [],
   });
 }
 

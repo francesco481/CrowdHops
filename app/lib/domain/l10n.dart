@@ -107,6 +107,35 @@ class L10n {
         'Scanați codul față în față, fără internet',
         'Scan this code face-to-face, offline',
       );
+  String get myCodeTab => t('Codul meu', 'My code');
+  String get scanTab => t('Scanează', 'Scan');
+  String get myCodeHint => t(
+        'Prietenul îl scanează, apoi îl scanezi și tu pe al lui.',
+        'Your friend scans it, then you scan theirs.',
+      );
+  String get pasteCodeHint => t('sau lipește codul aici', 'or paste the code here');
+  String get addFriendBtn => t('Adaugă', 'Add');
+  String get addedByQr => t('Adăugat prin QR', 'Added by QR');
+  String friendAdded(String name) => t('$name a fost adăugat', '$name was added');
+  String alreadyFriend(String name) =>
+      t('$name era deja în listă', '$name was already added');
+  String get safetyCodeLabel => t('Cod de siguranță', 'Safety code');
+  String get compareSafetyCode => t(
+        'Comparați codul pe ambele telefoane. Dacă e identic, nimeni nu a schimbat cheile.',
+        'Compare this code on both phones. If it matches, nobody swapped the keys.',
+      );
+  String get scanBack => t(
+        'Acum lasă-l pe prieten să-ți scaneze codul, ca să vă puteți scrie în ambele sensuri.',
+        'Now let your friend scan your code so you can message both ways.',
+      );
+  String get invalidCode => t('Cod CrowdHops invalid', 'Not a valid CrowdHops code');
+  String get ownCode => t('Acesta e codul tău', 'This is your own code');
+  String get scanAgain => t('Scanează alt cod', 'Scan another code');
+  String get openChat => t('Deschide chat', 'Open chat');
+  String get cameraUnavailable => t(
+        'Camera nu e disponibilă. Lipește codul mai jos.',
+        'Camera unavailable. Paste the code below.',
+      );
 
   // Profile
   String get yourProfile => t('Profilul tău', 'Your profile');

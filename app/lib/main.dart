@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'crypto/key_vault.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
 import 'services/mesh_service.dart';
@@ -8,6 +9,7 @@ import 'ui/screens/map_screen.dart';
 import 'ui/screens/radar_screen.dart';
 import 'ui/screens/sos_screen.dart';
 import 'ui/theme/crowdhops_theme.dart';
+import 'ui/widgets/friend_qr_sheet.dart';
 import 'ui/widgets/in_app_notification_banner.dart';
 import 'ui/widgets/notifications_sheet.dart';
 import 'ui/widgets/profile_sheet.dart';
@@ -37,7 +39,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   void initState() {
     super.initState();
     _ownsService = widget.service == null;
-    _service = widget.service ?? MockMeshService();
+    _service = widget.service ??
+        MockMeshService(keyVault: KeyVault(SecureSecretStore()));
   }
 
   @override
@@ -51,41 +54,15 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   void _showQrModal(BuildContext context, String displayName, L10n l10n) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: CrowdHopsColors.surface,
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              l10n.addFriendsTitle,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l10n.addFriendsSub,
-              style: const TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(Icons.qr_code_2, size: 132, color: Colors.black),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              displayName,
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-        ),
+      builder: (_) => FriendQrSheet(
+        service: _service,
+        l10n: l10n,
+        onOpenChat: (convId) => setState(() {
+          _chatConvId = convId;
+          _tabIndex = 2;
+        }),
       ),
     );
   }

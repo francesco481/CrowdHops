@@ -66,5 +66,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>CrowdHops uses the camera to scan your friends' QR codes and exchange encryption keys, offline.</string>
 </dict>
 </plist>
