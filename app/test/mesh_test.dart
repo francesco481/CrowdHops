@@ -79,6 +79,13 @@ void main() {
     final service = MockMeshService(autoTick: false);
     await tester.pumpWidget(CrowdHopsRoot(service: service));
 
+    expect(find.text('Lider test · neconfigurat'), findsOneWidget);
+    await tester.tap(find.text('Lider test · neconfigurat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Liderul rețelei'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
     expect(find.text('Invită'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.add).last);
     await tester.pump();

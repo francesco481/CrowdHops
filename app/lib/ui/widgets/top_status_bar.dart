@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
+import '../../services/ditto_presence.dart';
 import '../theme/crowdhops_theme.dart';
 
 class TopStatusBar extends StatelessWidget {
+  final DittoPresence presence;
+  final VoidCallback onOpenLeader;
   final MeshSnapshot snapshot;
   final MeshService service;
   final VoidCallback onOpenQr;
@@ -13,6 +16,8 @@ class TopStatusBar extends StatelessWidget {
 
   const TopStatusBar({
     super.key,
+    required this.presence,
+    required this.onOpenLeader,
     required this.snapshot,
     required this.service,
     required this.onOpenQr,
@@ -69,12 +74,12 @@ class TopStatusBar extends StatelessWidget {
                           const SizedBox(width: 5),
                           Expanded(
                             child: Text(
-                              l10n.statusSubtitle(
+                              'Demo · ${l10n.statusSubtitle(
                                 sosActive: sos.active,
                                 offline: telemetry.networkMode ==
                                     NetworkMode.meshOffline,
                                 peers: telemetry.activeBlePeers,
-                              ),
+                              )}',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11.5,
@@ -83,6 +88,35 @@ class TopStatusBar extends StatelessWidget {
                             ),
                           ),
                         ],
+                      ),
+                      ValueListenableBuilder<MeshReading>(
+                        valueListenable: presence,
+                        builder: (context, reading, _) {
+                          final leader = reading.election.leader;
+                          final label = switch (reading.phase) {
+                            MeshPhase.setup => 'Lider test · neconfigurat',
+                            MeshPhase.starting => 'Lider test · conectare…',
+                            MeshPhase.authError => 'Lider test · autentificare eșuată',
+                            MeshPhase.failed => 'Lider test · eroare Ditto',
+                            MeshPhase.ready => leader == null
+                                ? 'Lider test · așteptăm telefoane'
+                                : 'Lider: ${leader.label} · '
+                                    '${reading.election.ranked.length} telefoane',
+                          };
+                          return InkWell(
+                            onTap: onOpenLeader,
+                            child: Text(label,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: leader == null
+                                    ? CrowdHopsColors.muted
+                                    : CrowdHopsColors.mint,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),

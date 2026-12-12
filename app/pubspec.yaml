@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  ditto_live: 5.2.0
   cupertino_icons: ^1.0.8
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
