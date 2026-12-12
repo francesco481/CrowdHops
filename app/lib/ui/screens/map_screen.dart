@@ -32,7 +32,6 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   final MapController _mapController = MapController();
   String? _selectedId;
-  bool _showHeatmap = true;
 
   // Invert (~88%) + HueRotate(180deg) keeps Black Sea navy blue and land dark charcoal
   static const ColorFilter _osmDarkFilter = ColorFilter.matrix(<double>[
@@ -69,11 +68,6 @@ class _MapScreenState extends State<MapScreen> {
             (f) => f.id == _selectedId,
             orElse: () => friends.first,
           );
-    final bars = snapshot.zones
-        .where((z) => z.kind == ZoneKind.bar)
-        .toList()
-      ..sort((a, b) => a.estimatedWaitMin.compareTo(b.estimatedWaitMin));
-    final freeBar = bars.isNotEmpty ? bars.first : null;
     final now = DateTime.now();
     final myLatLng = deltaToLatLng(me.delta);
 
@@ -102,7 +96,7 @@ class _MapScreenState extends State<MapScreen> {
                   child: tileWidget,
                 ),
               ),
-              if (_showHeatmap) _GaussianHeatmapLayer(zones: snapshot.zones),
+              _GaussianHeatmapLayer(zones: snapshot.zones),
               MarkerLayer(
                 markers: [
                   for (final z in snapshot.zones)
@@ -237,139 +231,53 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
 
-        // Top floating Instagram-style Squad Strip + Heatmap pills
+        // Top floating Instagram-style Squad Strip
         Positioned(
           top: 8,
           left: 10,
           right: 10,
-          child: Column(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Container(
-                    height: 82,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    color: Colors.black.withValues(alpha: 0.64),
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        _StoryItem(
-                          label: 'Invită',
-                          gradient: const LinearGradient(
-                              colors: [Color(0xFF1C1C24), Color(0xFF1C1C24)]),
-                          selected: false,
-                          onTap: widget.onOpenQr,
-                          child: const Icon(Icons.add, color: Colors.white),
-                        ),
-                        for (final f in friends)
-                          _StoryItem(
-                            label:
-                                '${f.name} · ${distanceMeters(me.delta, f.delta)}m',
-                            gradient: _avatarGradient(f.id),
-                            selected: selected?.id == f.id,
-                            onTap: () {
-                              setState(() => _selectedId = f.id);
-                              _focusOn(deltaToLatLng(f.delta));
-                            },
-                            child: Text(
-                              f.name.substring(0, 2).toUpperCase(),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                      ],
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Container(
+                height: 82,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                color: Colors.black.withValues(alpha: 0.64),
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    _StoryItem(
+                      label: 'Invită',
+                      gradient: const LinearGradient(
+                          colors: [Color(0xFF1C1C24), Color(0xFF1C1C24)]),
+                      selected: false,
+                      onTap: widget.onOpenQr,
+                      child: const Icon(Icons.add, color: Colors.white),
                     ),
-                  ),
+                    for (final f in friends)
+                      _StoryItem(
+                        label:
+                            '${f.name} · ${distanceMeters(me.delta, f.delta)}m',
+                        gradient: _avatarGradient(f.id),
+                        selected: selected?.id == f.id,
+                        onTap: () {
+                          setState(() => _selectedId = f.id);
+                          _focusOn(deltaToLatLng(f.delta));
+                        },
+                        child: Text(
+                          f.name.substring(0, 2).toUpperCase(),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  GestureDetector(
-                    onTap: () => setState(() => _showHeatmap = !_showHeatmap),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 11, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.78),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: CrowdHopsColors.border),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.local_fire_department,
-                            size: 14,
-                            color: _showHeatmap
-                                ? CrowdHopsColors.sunsetOrange
-                                : CrowdHopsColors.muted,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            _showHeatmap ? 'Heatmap: Live' : 'Heatmap: OFF',
-                            style: const TextStyle(
-                                fontSize: 11.5, fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => _focusOn(myLatLng),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 11, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.78),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: CrowdHopsColors.border),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.my_location,
-                              size: 13, color: Colors.white),
-                          SizedBox(width: 4),
-                          Text(
-                            'Beach, Please!',
-                            style: TextStyle(
-                                fontSize: 11.5, fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (freeBar != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 11, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.78),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                            color: CrowdHopsColors.mint.withValues(alpha: 0.35)),
-                      ),
-                      child: Text(
-                        '${freeBar.name} · ~${freeBar.estimatedWaitMin}m',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: CrowdHopsColors.mint,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
 
