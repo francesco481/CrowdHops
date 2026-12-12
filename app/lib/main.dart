@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'domain/l10n.dart';
 import 'domain/models.dart';
 import 'services/mesh_service.dart';
 import 'services/mock_mesh_service.dart';
@@ -47,7 +48,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
     super.dispose();
   }
 
-  void _showQrModal(BuildContext context, String displayName) {
+  void _showQrModal(BuildContext context, String displayName, L10n l10n) {
     showModalBottomSheet(
       context: context,
       backgroundColor: CrowdHopsColors.surface,
@@ -56,14 +57,14 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Adaugă prieteni',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            Text(
+              l10n.addFriendsTitle,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Scanați codul față în față, fără internet',
-              style: TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
+            Text(
+              l10n.addFriendsSub,
+              style: const TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
             ),
             const SizedBox(height: 14),
             Container(
@@ -100,6 +101,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
         builder: (context, _) {
           final snapshot = _service.snapshot;
           final banner = snapshot.activeBanner;
+          final l10n = L10n(snapshot.me.language);
           return Scaffold(
             body: SafeArea(
               child: Center(
@@ -113,7 +115,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                             snapshot: snapshot,
                             service: _service,
                             onOpenQr: () =>
-                                _showQrModal(context, snapshot.me.fullName),
+                                _showQrModal(context, snapshot.me.fullName, l10n),
                             onOpenNotifications: () => showModalBottomSheet(
                               context: context,
                               isScrollControlled: true,
@@ -140,8 +142,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 16, vertical: 7),
                               color: CrowdHopsColors.red.withValues(alpha: 0.16),
-                              child: const Text(
-                                'Baterie scăzută (≤15%) — ultimul tău loc rămâne vizibil grupului.',
+                              child: Text(
+                                l10n.lastBreathBanner,
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 12,
@@ -155,8 +157,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                               0 => MapScreen(
                                   snapshot: snapshot,
                                   service: _service,
-                                  onOpenQr: () =>
-                                      _showQrModal(context, snapshot.me.fullName),
+                                  onOpenQr: () => _showQrModal(
+                                      context, snapshot.me.fullName, l10n),
                                   onOpenRadarFor: (id) => setState(() {
                                     _radarFriendId = id;
                                     _tabIndex = 1;
@@ -209,13 +211,13 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                 _tabIndex = i;
               }),
               destinations: [
-                const NavigationDestination(
-                  icon: Icon(Icons.map_outlined),
-                  label: 'Prieteni',
+                NavigationDestination(
+                  icon: const Icon(Icons.map_outlined),
+                  label: l10n.navFriends,
                 ),
-                const NavigationDestination(
-                  icon: Icon(Icons.explore_outlined),
-                  label: 'Radar',
+                NavigationDestination(
+                  icon: const Icon(Icons.explore_outlined),
+                  label: l10n.navRadar,
                 ),
                 NavigationDestination(
                   icon: Badge(
@@ -228,12 +230,12 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                     backgroundColor: CrowdHopsColors.instaRose,
                     child: const Icon(Icons.chat_bubble_outline),
                   ),
-                  label: 'Chat',
+                  label: l10n.navChat,
                 ),
-                const NavigationDestination(
-                  icon: Icon(Icons.warning_amber_rounded,
+                NavigationDestination(
+                  icon: const Icon(Icons.warning_amber_rounded,
                       color: CrowdHopsColors.red),
-                  label: 'SOS',
+                  label: l10n.navSos,
                 ),
               ],
             ),

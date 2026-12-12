@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../domain/geo.dart';
+import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -61,6 +62,7 @@ class _MapScreenState extends State<MapScreen> {
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
     final me = snapshot.me;
+    final l10n = L10n(me.language);
     final friends = snapshot.friends;
     final selected = friends.isEmpty
         ? null
@@ -249,7 +251,7 @@ class _MapScreenState extends State<MapScreen> {
                   scrollDirection: Axis.horizontal,
                   children: [
                     _StoryItem(
-                      label: 'Invită',
+                      label: l10n.invite,
                       gradient: const LinearGradient(
                           colors: [Color(0xFF1C1C24), Color(0xFF1C1C24)]),
                       selected: false,
@@ -338,7 +340,7 @@ class _MapScreenState extends State<MapScreen> {
                                             fontSize: 15),
                                       ),
                                       Text(
-                                        '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now)}',
+                                        '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now, isEn: l10n.isEn)}',
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 12,
@@ -377,7 +379,7 @@ class _MapScreenState extends State<MapScreen> {
                                 onPressed: () =>
                                     widget.onOpenRadarFor(selected.id),
                                 icon: const Icon(Icons.explore, size: 16),
-                                label: const Text('Găsește-l'),
+                                label: Text(l10n.findFriend),
                               ),
                             ),
                           ),
@@ -392,7 +394,7 @@ class _MapScreenState extends State<MapScreen> {
                                   widget.onOpenChatFor(selected.id),
                               icon: const Icon(Icons.chat_bubble_outline,
                                   size: 15),
-                              label: const Text('Mesaj'),
+                              label: Text(l10n.message),
                             ),
                           ),
                           const SizedBox(width: 8),

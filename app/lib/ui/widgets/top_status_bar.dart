@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -24,6 +25,7 @@ class TopStatusBar extends StatelessWidget {
     final telemetry = snapshot.telemetry;
     final me = snapshot.me;
     final sos = snapshot.sos;
+    final l10n = L10n(me.language);
     final unreadNotifs = snapshot.notifications.where((n) => !n.read).length;
 
     return Container(
@@ -67,12 +69,12 @@ class TopStatusBar extends StatelessWidget {
                           const SizedBox(width: 5),
                           Expanded(
                             child: Text(
-                              sos.active
-                                  ? 'SOS trimis'
-                                  : telemetry.networkMode ==
-                                          NetworkMode.meshOffline
-                                      ? 'Offline Mesh · ${telemetry.activeBlePeers} aproape'
-                                      : 'Online',
+                              l10n.statusSubtitle(
+                                sosActive: sos.active,
+                                offline: telemetry.networkMode ==
+                                    NetworkMode.meshOffline,
+                                peers: telemetry.activeBlePeers,
+                              ),
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11.5,

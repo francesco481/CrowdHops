@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../domain/geo.dart';
+import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -21,13 +22,6 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  static const _quickStatuses = [
-    'Ajung în 5 min',
-    'La Bar #4',
-    'Față Main Stage',
-    'Baterie mică!',
-  ];
-
   final _controller = TextEditingController();
   final _groupController = TextEditingController();
   bool _showVibe = false;
@@ -70,8 +64,6 @@ class _ChatScreenState extends State<ChatScreen> {
         const LinearGradient(colors: [CrowdHopsColors.mint, Color(0xFF0EA5E9)]),
       'channel:official' =>
         const LinearGradient(colors: [Color(0xFF38BDF8), Color(0xFF6366F1)]),
-      'channel:lost-found' =>
-        const LinearGradient(colors: [Color(0xFFF59E0B), CrowdHopsColors.red]),
       _ => CrowdHopsColors.dmGradient,
     };
   }
@@ -101,6 +93,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
+    final l10n = L10n(snapshot.me.language);
+    final quickStatuses = l10n.quickStatuses;
 
     if (!_showVibe && _activeConvId != null) {
       final convIdx =
@@ -115,6 +109,7 @@ class _ChatScreenState extends State<ChatScreen> {
             : snapshot.friends
                 .where((f) => f.id == activeConv.friendId)
                 .firstOrNull;
+        final sub = l10n.localizeSubtitle(activeConv.subtitle);
 
         return Column(
           children: [
@@ -154,10 +149,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         Row(
                           children: [
-                            Text(
-                              activeConv.title,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w800, fontSize: 15),
+                            Flexible(
+                              child: Text(
+                                activeConv.title,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 15),
+                              ),
                             ),
                             if (activeConv.verified) ...[
                               const SizedBox(width: 5),
@@ -168,8 +166,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                         Text(
                           friend != null
-                              ? '${distanceMeters(snapshot.me.delta, friend.delta)} m · ${activeConv.subtitle}'
-                              : activeConv.subtitle,
+                              ? '${distanceMeters(snapshot.me.delta, friend.delta)} m · $sub'
+                              : sub,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
@@ -181,10 +180,10 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             Expanded(
               child: threadMsgs.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
-                        'Niciun mesaj încă. Trimite un salut în mesh!',
-                        style: TextStyle(color: CrowdHopsColors.muted),
+                        l10n.emptyThread,
+                        style: const TextStyle(color: CrowdHopsColors.muted),
                       ),
                     )
                   : ListView.separated(
@@ -251,10 +250,11 @@ class _ChatScreenState extends State<ChatScreen> {
                   color: CrowdHopsColors.surface,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Text(
-                  'Doar alerte SOS / urgențe și notificări pentru obiecte pierdute și găsite de la Beach, Please!.',
+                child: Text(
+                  l10n.officialReadOnlyNote,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: CrowdHopsColors.muted),
+                  style: const TextStyle(
+                      fontSize: 12.5, color: CrowdHopsColors.muted),
                 ),
               )
             else ...[
@@ -263,17 +263,17 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: _quickStatuses.length,
+                  itemCount: quickStatuses.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 6),
                   itemBuilder: (_, idx) => OutlinedButton(
                     onPressed: () => widget.service
-                        .sendQuickStatus(activeConv.id, _quickStatuses[idx]),
+                        .sendQuickStatus(activeConv.id, quickStatuses[idx]),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       minimumSize: Size.zero,
                     ),
-                    child: Text(_quickStatuses[idx],
+                    child: Text(quickStatuses[idx],
                         style: const TextStyle(fontSize: 12)),
                   ),
                 ),
@@ -287,7 +287,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         controller: _controller,
                         onSubmitted: (_) => _send(),
                         decoration: InputDecoration(
-                          hintText: 'Scrie în ${activeConv.title}...',
+                          hintText: l10n.writeIn(activeConv.title),
                           isDense: true,
                           filled: true,
                           fillColor: CrowdHopsColors.surface2,
@@ -342,14 +342,14 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 Expanded(
                   child: _SegBtn(
-                    label: 'Mesaje & Canale',
+                    label: l10n.tabMessages,
                     active: !_showVibe,
                     onTap: () => setState(() => _showVibe = false),
                   ),
                 ),
                 Expanded(
                   child: _SegBtn(
-                    label: 'Baruri & Vibe',
+                    label: l10n.tabBarsVibe,
                     active: _showVibe,
                     onTap: () => setState(() => _showVibe = true),
                   ),
@@ -367,7 +367,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: TextField(
                     onChanged: (v) => setState(() => _query = v),
                     decoration: InputDecoration(
-                      hintText: 'Caută prieteni, grupuri...',
+                      hintText: l10n.searchChatsHint,
                       prefixIcon: const Icon(Icons.search, size: 18),
                       isDense: true,
                       filled: true,
@@ -388,7 +388,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   onPressed: () =>
                       setState(() => _showNewGroup = !_showNewGroup),
                   icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Grup'),
+                  label: Text(l10n.newGroupBtn),
                 ),
               ],
             ),
@@ -402,7 +402,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: TextField(
                       controller: _groupController,
                       decoration: InputDecoration(
-                        hintText: 'Nume grup (ex. Camping Nord)',
+                        hintText: l10n.newGroupHint,
                         isDense: true,
                         filled: true,
                         fillColor: CrowdHopsColors.surface2,
@@ -416,7 +416,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   const SizedBox(width: 8),
                   ElevatedButton(
                     onPressed: _createGroup,
-                    child: const Text('Creează'),
+                    child: Text(l10n.createBtn),
                   ),
                 ],
               ),
@@ -428,23 +428,23 @@ class _ChatScreenState extends State<ChatScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 _FilterChip(
-                  label: 'Toate',
+                  label: l10n.filterAll,
                   selected: _filterKind == null,
                   onTap: () => setState(() => _filterKind = null),
                 ),
                 _FilterChip(
-                  label: 'Privat (1-la-1)',
+                  label: l10n.filterDm,
                   selected: _filterKind == ConversationKind.dm,
                   onTap: () => setState(() => _filterKind = ConversationKind.dm),
                 ),
                 _FilterChip(
-                  label: 'Grupuri',
+                  label: l10n.filterGroups,
                   selected: _filterKind == ConversationKind.group,
                   onTap: () =>
                       setState(() => _filterKind = ConversationKind.group),
                 ),
                 _FilterChip(
-                  label: 'Oficial BP',
+                  label: l10n.filterOfficial,
                   selected: _filterKind == ConversationKind.channel,
                   onTap: () =>
                       setState(() => _filterKind = ConversationKind.channel),
@@ -466,7 +466,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 final lastMsg = msgs.isNotEmpty ? msgs.last : null;
                 final age = lastMsg == null
                     ? ''
-                    : formatAgeSeconds(lastMsg.timestamp, now);
+                    : formatAgeSeconds(lastMsg.timestamp, now, isEn: l10n.isEn);
 
                 return InkWell(
                   onTap: () => _openConversation(c.id),
@@ -541,7 +541,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      lastMsg?.text ?? c.subtitle,
+                                      lastMsg?.text ??
+                                          l10n.localizeSubtitle(c.subtitle),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -615,8 +616,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                 const SizedBox(height: 3),
                                 Text(
                                   z.kind == ZoneKind.bar
-                                      ? 'Coadă ~${z.estimatedWaitMin} min'
-                                      : '${z.neighborDensity} persoane în zonă',
+                                      ? l10n.queueWait(z.estimatedWaitMin)
+                                      : l10n.peopleAround(z.neighborDensity),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: isBusy
@@ -639,7 +640,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               child: OutlinedButton(
                                 onPressed: () => widget.service
                                     .reportZoneVibe(z.id, isHype: true),
-                                child: Text('🔥 Tare (${z.hypeVotes})'),
+                                child: Text(l10n.hypeBtn(z.hypeVotes)),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -647,7 +648,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               child: OutlinedButton(
                                 onPressed: () => widget.service
                                     .reportZoneVibe(z.id, isHype: false),
-                                child: Text('Aglomerat (${z.crowdedVotes})'),
+                                child: Text(l10n.crowdedBtn(z.crowdedVotes)),
                               ),
                             ),
                           ],

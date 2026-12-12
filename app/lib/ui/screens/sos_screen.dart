@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -59,6 +60,7 @@ class _SosScreenState extends State<SosScreen>
   @override
   Widget build(BuildContext context) {
     final sos = widget.snapshot.sos;
+    final l10n = L10n(widget.snapshot.me.language);
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -120,8 +122,8 @@ class _SosScreenState extends State<SosScreen>
                                   ),
                                   Text(
                                     holding
-                                        ? 'Nu ridica degetul'
-                                        : 'Ține apăsat 3 sec',
+                                        ? l10n.dontLift
+                                        : l10n.hold3Sec,
                                     style: const TextStyle(
                                         fontSize: 11, color: Colors.white70),
                                   ),
@@ -134,23 +136,26 @@ class _SosScreenState extends State<SosScreen>
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Trimite poziția ta exactă și fișa medicală către echipa de prim ajutor și prietenii tăi, chiar și fără semnal.',
+                  Text(
+                    l10n.sosDescription,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                         fontSize: 12.5, color: CrowdHopsColors.muted),
                   ),
                 ] else ...[
                   const Icon(Icons.shield, size: 42, color: CrowdHopsColors.red),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Ajutorul a fost alertat',
-                    style: TextStyle(
+                  Text(
+                    l10n.helpAlerted,
+                    style: const TextStyle(
                         fontSize: 19, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Cel mai apropiat punct: ${sos.nearestSecurityZone} (${sos.nearestSecurityDistM} m)',
+                    l10n.nearestPoint(
+                      sos.nearestSecurityZone ?? 'Medical',
+                      sos.nearestSecurityDistM ?? 0,
+                    ),
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 13),
                   ),
@@ -163,15 +168,15 @@ class _SosScreenState extends State<SosScreen>
                         foregroundColor: Colors.white,
                       ),
                       onPressed: widget.service.cancelSos,
-                      child: const Text('Anulează Alerta SOS (Sunt în siguranță)'),
+                      child: Text(l10n.cancelSos),
                     ),
                   ),
                 ],
                 const SizedBox(height: 10),
-                const Text(
-                  'Nu înlocuiește apelul de urgență 112 acolo unde există semnal celular.',
+                Text(
+                  l10n.emergency112,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: CrowdHopsColors.muted),
+                  style: const TextStyle(fontSize: 11, color: CrowdHopsColors.muted),
                 ),
               ],
             ),
@@ -187,17 +192,17 @@ class _SosScreenState extends State<SosScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Fișă Medicală',
-                      style: TextStyle(
+                    Text(
+                      l10n.medicalCardTitle,
+                      style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     if (_saved)
-                      const Text(
-                        'Salvat',
-                        style: TextStyle(
+                      Text(
+                        l10n.saved,
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: CrowdHopsColors.mint,
@@ -211,15 +216,14 @@ class _SosScreenState extends State<SosScreen>
                     Expanded(
                       child: TextField(
                         controller: _bloodCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'Grupă sangvină'),
+                        decoration: InputDecoration(labelText: l10n.bloodType),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
                         controller: _allergiesCtrl,
-                        decoration: const InputDecoration(labelText: 'Alergii'),
+                        decoration: InputDecoration(labelText: l10n.allergies),
                       ),
                     ),
                   ],
@@ -227,14 +231,12 @@ class _SosScreenState extends State<SosScreen>
                 const SizedBox(height: 8),
                 TextField(
                   controller: _condCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Condiții medicale'),
+                  decoration: InputDecoration(labelText: l10n.medicalConditions),
                 ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _contactCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Contact urgență'),
+                  decoration: InputDecoration(labelText: l10n.emergencyContact),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -255,7 +257,7 @@ class _SosScreenState extends State<SosScreen>
                       );
                       setState(() => _saved = true);
                     },
-                    child: const Text('Salvează local pe telefon'),
+                    child: Text(l10n.saveOnPhone),
                   ),
                 ),
               ],

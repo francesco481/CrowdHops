@@ -102,6 +102,7 @@ class MockMeshService extends MeshService {
         ghostMode: false,
         autoBatterySaver: true,
         notificationsEnabled: true,
+        language: AppLanguage.ro,
         flashSyncActive: false,
         flashHue: 155,
         squadCode: 'BP26-NEON-7C4D',
@@ -248,7 +249,7 @@ class MockMeshService extends MeshService {
           id: 'dm:f-alex',
           kind: ConversationKind.dm,
           title: 'Alex',
-          subtitle: 'Privat · E2EE',
+          subtitle: 'DM · E2EE',
           avatarText: 'AL',
           unreadCount: 1,
           friendId: 'f-alex',
@@ -257,7 +258,7 @@ class MockMeshService extends MeshService {
           id: 'dm:f-mara',
           kind: ConversationKind.dm,
           title: 'Mara',
-          subtitle: 'Privat · E2EE',
+          subtitle: 'DM · E2EE',
           avatarText: 'MA',
           unreadCount: 0,
           friendId: 'f-mara',
@@ -464,6 +465,15 @@ class MockMeshService extends MeshService {
       me: _snapshot.me.copyWith(
         notificationsEnabled: !_snapshot.me.notificationsEnabled,
       ),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void setLanguage(AppLanguage language) {
+    if (_snapshot.me.language == language) return;
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(language: language),
     );
     notifyListeners();
   }

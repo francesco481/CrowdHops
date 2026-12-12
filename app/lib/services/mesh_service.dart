@@ -17,6 +17,7 @@ abstract class MeshService extends ChangeNotifier {
   void toggleGhostMode();
   void toggleAutoBatterySaver();
   void toggleNotifications();
+  void setLanguage(AppLanguage language);
   void dismissNotificationBanner();
   void markAllNotificationsRead();
   void simulateIncomingMessage();

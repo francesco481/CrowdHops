@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../domain/geo.dart';
+import '../../domain/l10n.dart';
 import '../../services/local_push_bridge.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -21,7 +22,7 @@ class NotificationsSheet extends StatefulWidget {
 class _NotificationsSheetState extends State<NotificationsSheet> {
   String _perm = LocalPushBridge.getPermissionStatus();
 
-  Future<void> _requestPush() async {
+  Future<void> _requestPush(L10n l10n) async {
     final granted = await LocalPushBridge.requestPermission();
     if (!mounted) return;
     setState(() {
@@ -29,8 +30,11 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
     });
     if (granted) {
       LocalPushBridge.showPush(
-        title: 'CrowdHops • Notificări active',
-        body: 'Vei primi alerte Beach, Please! și mesaje chiar și cu ecranul blocat.',
+        title: l10n.t('CrowdHops • Notificări active', 'CrowdHops • Notifications active'),
+        body: l10n.t(
+          'Vei primi alerte Beach, Please! și mesaje chiar și cu ecranul blocat.',
+          'You will receive Beach, Please! alerts and messages even on lock screen.',
+        ),
       );
     }
   }
@@ -41,6 +45,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
       animation: widget.service,
       builder: (context, _) {
         final snapshot = widget.service.snapshot;
+        final l10n = L10n(snapshot.me.language);
         final items = snapshot.notifications;
         final now = DateTime.now();
 
@@ -54,17 +59,17 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Column(
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Notificări',
-                          style: TextStyle(
+                          l10n.notificationsTitle,
+                          style: const TextStyle(
                               fontWeight: FontWeight.w800, fontSize: 17),
                         ),
                         Text(
-                          'Push pe telefon + alerte în aplicație',
-                          style: TextStyle(
+                          l10n.notificationsSub,
+                          style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
                       ],
@@ -73,7 +78,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                       children: [
                         TextButton(
                           onPressed: widget.service.markAllNotificationsRead,
-                          child: const Text('Citite toate'),
+                          child: Text(l10n.markAllRead),
                         ),
                         IconButton(
                           onPressed: () => Navigator.of(context).pop(),
@@ -97,19 +102,15 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'Notificări Push (background / lock screen)',
-                                    style: TextStyle(
+                                  Text(
+                                    l10n.pushCardTitle,
+                                    style: const TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 13.5),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    _perm == 'granted'
-                                        ? 'Permisiune acordată — primești Push instant'
-                                        : _perm == 'denied'
-                                            ? 'Blocate din setările browserului / telefonului'
-                                            : 'Apasă Activează pentru notificări Push pe sistem',
+                                    l10n.pushStatus(_perm),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: _perm == 'granted'
@@ -126,8 +127,8 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                   backgroundColor: CrowdHopsColors.instaRose,
                                   foregroundColor: Colors.white,
                                 ),
-                                onPressed: _requestPush,
-                                child: const Text('Activează'),
+                                onPressed: () => _requestPush(l10n),
+                                child: Text(l10n.enableBtn),
                               ),
                           ],
                         ),
@@ -142,7 +143,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                 },
                                 icon: const Icon(Icons.mark_chat_unread,
                                     size: 15),
-                                label: const Text('Test mesaj nou'),
+                                label: Text(l10n.testNewMsgBtn),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -153,7 +154,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                   widget.service.notifyLostItemFoundByName();
                                 },
                                 icon: const Icon(Icons.verified, size: 15),
-                                label: const Text('Test Lost & Found'),
+                                label: Text(l10n.testLostFoundBtn),
                               ),
                             ),
                           ],
@@ -165,12 +166,13 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                 const SizedBox(height: 12),
                 Flexible(
                   child: items.isEmpty
-                      ? const Padding(
-                          padding: EdgeInsets.all(24),
+                      ? Padding(
+                          padding: const EdgeInsets.all(24),
                           child: Text(
-                            'Nu ai notificări încă.',
+                            l10n.noNotifications,
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: CrowdHopsColors.muted),
+                            style:
+                                const TextStyle(color: CrowdHopsColors.muted),
                           ),
                         )
                       : ListView.separated(
@@ -236,7 +238,8 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                               ),
                                               Text(
                                                 formatAgeSeconds(
-                                                    n.createdAt, now),
+                                                    n.createdAt, now,
+                                                    isEn: l10n.isEn),
                                                 style: const TextStyle(
                                                   fontSize: 11,
                                                   color: CrowdHopsColors.muted,

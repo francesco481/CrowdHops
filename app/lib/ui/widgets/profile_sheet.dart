@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -40,6 +41,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
       builder: (context, _) {
         final snapshot = widget.service.snapshot;
         final me = snapshot.me;
+        final l10n = L10n(me.language);
 
         return SafeArea(
           child: SingleChildScrollView(
@@ -86,9 +88,9 @@ class _ProfileSheetState extends State<ProfileSheet> {
                                 fontSize: 17,
                               ),
                             ),
-                            const Text(
-                              'Profilul tău',
-                              style: TextStyle(
+                            Text(
+                              l10n.yourProfile,
+                              style: const TextStyle(
                                 fontSize: 12,
                                 color: CrowdHopsColors.muted,
                               ),
@@ -106,6 +108,42 @@ class _ProfileSheetState extends State<ProfileSheet> {
                 const SizedBox(height: 14),
                 Card(
                   child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          l10n.languageTitle,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            _LangBtn(
+                              label: 'RO',
+                              selected: me.language == AppLanguage.ro,
+                              onTap: () =>
+                                  widget.service.setLanguage(AppLanguage.ro),
+                            ),
+                            const SizedBox(width: 6),
+                            _LangBtn(
+                              label: 'EN',
+                              selected: me.language == AppLanguage.en,
+                              onTap: () =>
+                                  widget.service.setLanguage(AppLanguage.en),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,17 +151,19 @@ class _ProfileSheetState extends State<ProfileSheet> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
-                              'Identitate Festival (Lost & Found + SOS)',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
+                            Expanded(
+                              child: Text(
+                                l10n.identityTitle,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
                               ),
                             ),
                             if (_saved)
-                              const Text(
-                                'Salvat',
-                                style: TextStyle(
+                              Text(
+                                l10n.saved,
+                                style: const TextStyle(
                                   color: CrowdHopsColors.mint,
                                   fontWeight: FontWeight.w700,
                                   fontSize: 12,
@@ -132,9 +172,9 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        const Text(
-                          'Numele și prenumele sunt folosite doar ca Beach, Please! SOS & Lost & Found să îți poată da mesaj dacă ai pierdut un act, telefon sau bun personal.',
-                          style: TextStyle(
+                        Text(
+                          l10n.identitySub,
+                          style: const TextStyle(
                             fontSize: 12,
                             color: CrowdHopsColors.muted,
                           ),
@@ -146,7 +186,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               child: TextField(
                                 controller: _firstCtrl,
                                 decoration: InputDecoration(
-                                  labelText: 'Prenume',
+                                  labelText: l10n.firstName,
                                   filled: true,
                                   fillColor: CrowdHopsColors.surface2,
                                   border: OutlineInputBorder(
@@ -161,7 +201,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               child: TextField(
                                 controller: _lastCtrl,
                                 decoration: InputDecoration(
-                                  labelText: 'Nume',
+                                  labelText: l10n.lastName,
                                   filled: true,
                                   fillColor: CrowdHopsColors.surface2,
                                   border: OutlineInputBorder(
@@ -188,7 +228,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               );
                               setState(() => _saved = true);
                             },
-                            child: const Text('Salvează numele'),
+                            child: Text(l10n.saveName),
                           ),
                         ),
                       ],
@@ -200,14 +240,14 @@ class _ProfileSheetState extends State<ProfileSheet> {
                   child: Column(
                     children: [
                       SwitchListTile(
-                        title: const Text(
-                          'Notificări Push & In-App',
-                          style: TextStyle(
+                        title: Text(
+                          l10n.pushInAppTitle,
+                          style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 14),
                         ),
-                        subtitle: const Text(
-                          'Alerte instant pentru mesaje, SOS și Lost & Found',
-                          style: TextStyle(
+                        subtitle: Text(
+                          l10n.pushInAppSub,
+                          style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
                         activeThumbColor: CrowdHopsColors.instaRose,
@@ -216,14 +256,14 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       ),
                       const Divider(height: 1, color: CrowdHopsColors.border),
                       SwitchListTile(
-                        title: const Text(
-                          'Mod Invizibil (Ghost Mode)',
-                          style: TextStyle(
+                        title: Text(
+                          l10n.ghostModeTitle,
+                          style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 14),
                         ),
-                        subtitle: const Text(
-                          'Prietenii nu îți mai văd poziția pe hartă',
-                          style: TextStyle(
+                        subtitle: Text(
+                          l10n.ghostModeSub,
+                          style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
                         activeThumbColor: CrowdHopsColors.instaRose,
@@ -232,14 +272,14 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       ),
                       const Divider(height: 1, color: CrowdHopsColors.border),
                       SwitchListTile(
-                        title: const Text(
-                          'Economisire automată sub 15%',
-                          style: TextStyle(
+                        title: Text(
+                          l10n.batterySaverTitle,
+                          style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 14),
                         ),
-                        subtitle: const Text(
-                          'Păstrează ultimul tău loc vizibil grupului când bateria e critică',
-                          style: TextStyle(
+                        subtitle: Text(
+                          l10n.batterySaverSub,
+                          style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
                         activeThumbColor: CrowdHopsColors.instaRose,
@@ -255,15 +295,13 @@ class _ProfileSheetState extends State<ProfileSheet> {
                   child: ListTile(
                     leading: const Icon(Icons.inventory_2_outlined,
                         color: CrowdHopsColors.verified),
-                    title: const Text(
-                      'Notificare Lost & Found pe numele meu',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    title: Text(
+                      l10n.lostItemTestTitle,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 13.5),
                     ),
                     subtitle: Text(
-                      _lostSent
-                          ? 'Mesaj primit în „Beach, Please! Official & SOS”'
-                          : 'Exemplu mesaj când un bun pe numele ${me.fullName} este găsit',
+                      l10n.lostItemTestSub(me.fullName, _lostSent),
                       style: const TextStyle(
                           fontSize: 12, color: CrowdHopsColors.muted),
                     ),
@@ -272,7 +310,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                         widget.service.notifyLostItemFoundByName();
                         setState(() => _lostSent = true);
                       },
-                      child: const Text('Testează'),
+                      child: Text(l10n.testBtn),
                     ),
                   ),
                 ),
@@ -281,6 +319,34 @@ class _ProfileSheetState extends State<ProfileSheet> {
           ),
         );
       },
+    );
+  }
+}
+
+class _LangBtn extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _LangBtn({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: selected ? Colors.white : CrowdHopsColors.surface2,
+        foregroundColor: selected ? Colors.black : Colors.white,
+        side: BorderSide.none,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        minimumSize: Size.zero,
+      ),
+      child: Text(label,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
     );
   }
 }

@@ -59,15 +59,25 @@ void main() {
     await tester.tap(find.text('Radar'));
     await tester.pumpAndSettle();
     expect(find.text('Find Me Flash'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Mara');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(Card), matching: find.text('Mara')), findsOneWidget);
+    expect(find.textContaining('Alex ·'), findsNothing);
 
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
+    expect(find.text('DM'), findsOneWidget);
     expect(find.text('Squad #BP42'), findsOneWidget);
     expect(find.text('Beach, Please! Official & SOS'), findsOneWidget);
 
     await tester.tap(find.text('SOS'));
     await tester.pumpAndSettle();
     expect(find.text('Fișă Medicală'), findsOneWidget);
+
+    service.setLanguage(AppLanguage.en);
+    await tester.pumpAndSettle();
+    expect(find.text('Medical ID'), findsOneWidget);
+    expect(find.text('Friends'), findsOneWidget);
 
     service.dispose();
   });

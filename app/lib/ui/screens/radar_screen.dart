@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../domain/geo.dart';
+import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
@@ -31,6 +32,7 @@ class _RadarScreenState extends State<RadarScreen> {
 
   Timer? _flashTimer;
   String? _selectedFriendId;
+  String _searchQuery = '';
   int _flashIdx = 0;
   bool _flashOn = true;
 
@@ -68,21 +70,27 @@ class _RadarScreenState extends State<RadarScreen> {
     final snapshot = widget.snapshot;
     final service = widget.service;
     final me = snapshot.me;
+    final l10n = L10n(me.language);
     final friends = snapshot.friends;
     if (friends.isEmpty) return const SizedBox.shrink();
 
-    final target = friends.firstWhere(
-      (f) => f.id == _selectedFriendId,
-      orElse: () => friends.first,
-    );
+    final q = _searchQuery.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? friends
+        : friends.where((f) => f.name.toLowerCase().contains(q)).toList();
 
-    final dist = distanceMeters(me.delta, target.delta);
-    final absBearing = bearingDegrees(me.delta, target.delta);
-    final relAngle = relativeAngleDeg(me.delta, target.delta, me.headingDeg);
+    final target = filtered.isEmpty
+        ? null
+        : filtered.firstWhere(
+            (f) => f.id == _selectedFriendId,
+            orElse: () => filtered.first,
+          );
+
     final flashColor = _flashColors[_flashIdx];
     final now = DateTime.now();
 
-    if (me.flashSyncActive) {
+    if (me.flashSyncActive && target != null) {
+      final dist = distanceMeters(me.delta, target.delta);
       return Container(
         color: _flashOn ? flashColor : CrowdHopsColors.bg,
         padding: const EdgeInsets.all(24),
@@ -90,7 +98,7 @@ class _RadarScreenState extends State<RadarScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'Find Me Flash · ${target.name}',
+              '${l10n.findMeFlash} · ${target.name}',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 color: _flashOn ? CrowdHopsColors.bg : flashColor,
@@ -108,7 +116,7 @@ class _RadarScreenState extends State<RadarScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Ridică telefonul — clipește sincron cu grupul',
+                  l10n.flashHint,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 17,
@@ -127,7 +135,7 @@ class _RadarScreenState extends State<RadarScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 onPressed: () => service.toggleFindMeFlash(target.id),
-                child: const Text('Oprește'),
+                child: Text(l10n.stop),
               ),
             ),
           ],
@@ -136,161 +144,204 @@ class _RadarScreenState extends State<RadarScreen> {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: Column(
         children: [
-          SizedBox(
-            height: 36,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: friends.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, idx) {
-                final f = friends[idx];
-                final active = f.id == target.id;
-                return OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor:
-                        active ? Colors.white : CrowdHopsColors.surface2,
-                    foregroundColor: active ? Colors.black : Colors.white,
-                  ),
-                  onPressed: () => setState(() => _selectedFriendId = f.id),
-                  child: Text('${f.name} · ${distanceMeters(me.delta, f.delta)} m'),
-                );
-              },
+          TextField(
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: InputDecoration(
+              hintText: l10n.searchFriendHint,
+              prefixIcon: const Icon(Icons.search, size: 18),
+              isDense: true,
+              filled: true,
+              fillColor: CrowdHopsColors.surface2,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: Card(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      children: [
-                        const Text(
-                          'Îl cauți pe',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: CrowdHopsColors.muted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          target.name,
-                          style: const TextStyle(
-                              fontSize: 22, fontWeight: FontWeight.w800),
-                        ),
-                      ],
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 36,
+            child: filtered.isEmpty
+                ? Center(
+                    child: Text(
+                      l10n.noFriendFound,
+                      style: const TextStyle(
+                          fontSize: 12, color: CrowdHopsColors.muted),
                     ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: 196,
-                      height: 196,
-                      child: CustomPaint(
-                        painter: _DialPainter(
-                          targetAngleRad: relAngle * math.pi / 180.0,
-                          arrowColor: target.isLostPhone
-                              ? CrowdHopsColors.red
-                              : CrowdHopsColors.instaRose,
+                  )
+                : ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, idx) {
+                      final f = filtered[idx];
+                      final active = f.id == target?.id;
+                      return OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor:
+                              active ? Colors.white : CrowdHopsColors.surface2,
+                          foregroundColor: active ? Colors.black : Colors.white,
                         ),
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                        onPressed: () =>
+                            setState(() => _selectedFriendId = f.id),
+                        child: Text(
+                          '${f.name} · ${distanceMeters(me.delta, f.delta)} m',
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          const SizedBox(height: 10),
+          if (target != null)
+            Expanded(
+              child: Card(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        children: [
+                          Text(
+                            l10n.lookingFor,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: CrowdHopsColors.muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            target.name,
+                            style: const TextStyle(
+                                fontSize: 22, fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Builder(
+                        builder: (context) {
+                          final dist = distanceMeters(me.delta, target.delta);
+                          final absBearing =
+                              bearingDegrees(me.delta, target.delta);
+                          final relAngle = relativeAngleDeg(
+                              me.delta, target.delta, me.headingDeg);
+                          return SizedBox(
+                            width: 190,
+                            height: 190,
+                            child: CustomPaint(
+                              painter: _DialPainter(
+                                targetAngleRad: relAngle * math.pi / 180.0,
+                                arrowColor: target.isLostPhone
+                                    ? CrowdHopsColors.red
+                                    : CrowdHopsColors.instaRose,
+                              ),
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '$dist m',
+                                      style: const TextStyle(
+                                        fontSize: 40,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    Text(
+                                      l10n.toward(
+                                        cardinalDirection(absBearing,
+                                            isEn: l10n.isEn),
+                                        formatAgeSeconds(target.lastSeenAt, now,
+                                            isEn: l10n.isEn),
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: CrowdHopsColors.muted,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                '$dist m',
-                                style: const TextStyle(
-                                  fontSize: 42,
-                                  fontWeight: FontWeight.w900,
+                              Expanded(
+                                child: Text(
+                                  l10n.yourHeading(me.headingDeg.round()),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: CrowdHopsColors.muted),
                                 ),
                               ),
                               Text(
-                                'spre ${cardinalDirection(absBearing)} · ${formatAgeSeconds(target.lastSeenAt, now)}',
-                                textAlign: TextAlign.center,
+                                l10n.rotatePhone,
                                 style: const TextStyle(
-                                  fontSize: 12,
-                                  color: CrowdHopsColors.muted,
-                                  fontWeight: FontWeight.w600,
+                                    fontSize: 12, color: CrowdHopsColors.muted),
+                              ),
+                            ],
+                          ),
+                          Slider(
+                            min: 0,
+                            max: 359,
+                            value: me.headingDeg,
+                            activeColor: CrowdHopsColors.instaRose,
+                            onChanged: service.setHeadingDeg,
+                          ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: CrowdHopsColors.instaRose,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 13),
+                                  ),
+                                  onPressed: () =>
+                                      service.toggleFindMeFlash(target.id),
+                                  icon:
+                                      const Icon(Icons.auto_awesome, size: 16),
+                                  label: Text(l10n.findMeFlash),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: () => setState(() => _flashIdx =
+                                    (_flashIdx + 1) % _flashColors.length),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.all(13),
+                                  minimumSize: Size.zero,
+                                ),
+                                child: Container(
+                                  width: 14,
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: flashColor,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Direcția ta: ${me.headingDeg.round()}°',
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 12, color: CrowdHopsColors.muted),
-                              ),
-                            ),
-                            const Text(
-                              'Rotește telefonul',
-                              style: TextStyle(
-                                  fontSize: 12, color: CrowdHopsColors.muted),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          min: 0,
-                          max: 359,
-                          value: me.headingDeg,
-                          activeColor: CrowdHopsColors.instaRose,
-                          onChanged: service.setHeadingDeg,
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: CrowdHopsColors.instaRose,
-                                  foregroundColor: Colors.white,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 13),
-                                ),
-                                onPressed: () =>
-                                    service.toggleFindMeFlash(target.id),
-                                icon: const Icon(Icons.auto_awesome, size: 16),
-                                label: const Text('Find Me Flash'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: () => setState(() =>
-                                  _flashIdx = (_flashIdx + 1) % _flashColors.length),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.all(13),
-                                minimumSize: Size.zero,
-                              ),
-                              child: Container(
-                                width: 14,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: flashColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -311,8 +362,7 @@ class _DialPainter extends CustomPainter {
     canvas.drawCircle(
       center,
       radius,
-      Paint()
-        ..color = arrowColor.withValues(alpha: 0.08),
+      Paint()..color = arrowColor.withValues(alpha: 0.08),
     );
     canvas.drawCircle(
       center,

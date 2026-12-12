@@ -37,8 +37,10 @@ double relativeAngleDeg(GeoDelta4 from, GeoDelta4 to, double headingDeg) {
   return (bearingDegrees(from, to) - headingDeg + 360.0) % 360.0;
 }
 
-String cardinalDirection(double deg) {
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SV', 'V', 'NV'];
+String cardinalDirection(double deg, {bool isEn = false}) {
+  final dirs = isEn
+      ? const ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+      : const ['N', 'NE', 'E', 'SE', 'S', 'SV', 'V', 'NV'];
   final idx = (((deg % 360) + 360) % 360 / 45.0).round() % 8;
   return dirs[idx];
 }
@@ -69,10 +71,10 @@ RelayRole computeRelayRole(
   return previousRole == RelayRole.lastBreath ? RelayRole.leaf : previousRole;
 }
 
-String formatAgeSeconds(DateTime lastSeen, DateTime now) {
+String formatAgeSeconds(DateTime lastSeen, DateTime now, {bool isEn = false}) {
   final sec = math.max(0, now.difference(lastSeen).inSeconds);
-  if (sec < 5) return 'acum';
-  if (sec < 60) return 'acum ${sec}s';
+  if (sec < 5) return isEn ? 'now' : 'acum';
+  if (sec < 60) return isEn ? '${sec}s ago' : 'acum ${sec}s';
   final min = sec ~/ 60;
-  return 'acum ${min}m';
+  return isEn ? '${min}m ago' : 'acum ${min}m';
 }

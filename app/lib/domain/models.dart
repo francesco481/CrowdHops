@@ -17,6 +17,8 @@ enum ZoneKind { stage, bar, medical, gate, lostFound }
 
 enum ConversationKind { dm, group, channel }
 
+enum AppLanguage { ro, en }
+
 class Conversation {
   final String id;
   final ConversationKind kind;
@@ -337,6 +339,7 @@ class LocalUserState {
   final bool ghostMode;
   final bool autoBatterySaver;
   final bool notificationsEnabled;
+  final AppLanguage language;
   final bool flashSyncActive;
   final int flashHue;
   final String squadCode;
@@ -351,6 +354,7 @@ class LocalUserState {
     required this.ghostMode,
     required this.autoBatterySaver,
     required this.notificationsEnabled,
+    required this.language,
     required this.flashSyncActive,
     required this.flashHue,
     required this.squadCode,
@@ -374,6 +378,7 @@ class LocalUserState {
     bool? ghostMode,
     bool? autoBatterySaver,
     bool? notificationsEnabled,
+    AppLanguage? language,
     bool? flashSyncActive,
     MedicalCard? medicalCard,
   }) {
@@ -386,6 +391,7 @@ class LocalUserState {
       ghostMode: ghostMode ?? this.ghostMode,
       autoBatterySaver: autoBatterySaver ?? this.autoBatterySaver,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      language: language ?? this.language,
       flashSyncActive: flashSyncActive ?? this.flashSyncActive,
       flashHue: flashHue,
       squadCode: squadCode,
