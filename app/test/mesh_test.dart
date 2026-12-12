@@ -5,6 +5,7 @@ import 'package:crowdhops/domain/models.dart';
 import 'package:crowdhops/main.dart';
 import 'package:crowdhops/services/mock_mesh_service.dart';
 import 'package:crowdhops/services/offline_tile_provider.dart';
+import 'package:crowdhops/ui/widgets/profile_sheet.dart';
 import 'package:latlong2/latlong.dart';
 
 void main() {
@@ -169,6 +170,52 @@ void main() {
     expect(service.snapshot.me.needsOnboarding, false);
     expect(service.snapshot.me.fullName, 'Elena Marin');
     expect(find.text('Invită'), findsOneWidget);
+
+    service.dispose();
+  });
+
+  testWidgets('ProfileSheet shows hourglass & delete progress bar on rename confirmation',
+      (tester) async {
+    final service = MockMeshService(autoTick: false);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfileSheet(service: service),
+        ),
+      ),
+    );
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'Vladut');
+    await tester.enterText(fields.at(1), 'Ionescu');
+    await tester.ensureVisible(find.text('Salvează numele'));
+    await tester.tap(find.text('Salvează numele'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Schimbi numele și prenumele?'), findsOneWidget);
+    await tester.tap(find.text('Deconectează și salvează'));
+    await tester.pump();
+
+    // Hourglass + delete progress bar visible during wipe sequence
+    expect(find.byIcon(Icons.hourglass_top_rounded), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Se șterg datele...'), findsOneWidget);
+
+    // Advance through all wipe steps to 100% completion
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Totul s-a terminat!'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(service.snapshot.me.fullName, 'Vladut Ionescu');
+    expect(service.snapshot.friends, isEmpty);
+
+    await tester.tap(find.text('Gata'));
+    await tester.pumpAndSettle();
+    expect(find.text('Totul s-a terminat!'), findsNothing);
 
     service.dispose();
   });

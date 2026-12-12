@@ -219,6 +219,23 @@ class L10n {
         'Deconectează și salvează',
         'Disconnect & Save',
       );
+  String get wipingTitle => t('Se șterg datele...', 'Wiping data...');
+  String get wipingStepFriends =>
+      t('Se deconectează prietenii...', 'Disconnecting friends...');
+  String get wipingStepGroups => t(
+        'Se iese din grupuri și se șterge istoricul...',
+        'Leaving groups & wiping history...',
+      );
+  String get wipingStepKeys => t(
+        'Se resetează cheile și se salvează noul nume...',
+        'Rotating keys & saving new name...',
+      );
+  String get wipingDoneTitle => t('Totul s-a terminat!', 'All done!');
+  String wipingDoneSub(String fullName) => t(
+        'Toți prietenii, grupurile și mesajele vechi au fost șterse. Identitatea nouă este activă: $fullName.',
+        'All previous friends, groups, and messages were wiped. Your new identity is active: $fullName.',
+      );
+  String get doneBtn => t('Gata', 'Done');
   String get pushInAppTitle => t('Notificări Push & In-App', 'Push & In-App Notifications');
   String get pushInAppSub => t(
         'Alerte instant pentru mesaje, SOS și Lost & Found',
