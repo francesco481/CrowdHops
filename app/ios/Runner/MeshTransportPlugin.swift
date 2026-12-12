@@ -240,9 +240,11 @@ extension MeshTransportPlugin: CBCentralManagerDelegate, CBPeripheralManagerDele
     )
     let beacon = CBMutableCharacteristic(
       type: Self.beaconUUID,
-      properties: [.read, .write],
+      // A characteristic with a stored value must be read-only, or Core
+      // Bluetooth refuses the service with an exception. Nothing writes here.
+      properties: [.read],
       value: latestBeaconData,
-      permissions: [.readable, .writeable]
+      permissions: [.readable]
     )
     txCharacteristic = tx
     beaconCharacteristic = beacon

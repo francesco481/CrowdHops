@@ -9,6 +9,12 @@ if [[ $# != 1 ]]; then
   echo 'Alege ID-ul unui telefon și rulează ./run-device.sh ID'
   exec flutter devices
 fi
+# MESH_TRANSPORT=native ./run-device.sh ID builds without the Ditto settings:
+# the app then uses its own radios (Multipeer + BLE on iPhone, Nearby + BLE on
+# Android). Every phone in a test must run the same transport.
+if [[ "${MESH_TRANSPORT:-ditto}" == native ]]; then
+  exec flutter run --release -d "$1"
+fi
 # The Ditto settings: DITTO_ENV_FILE, else app/.env, else the DittoChat demo's.
 if [[ -n "${DITTO_ENV_FILE:-}" ]]; then
   config="$DITTO_ENV_FILE"

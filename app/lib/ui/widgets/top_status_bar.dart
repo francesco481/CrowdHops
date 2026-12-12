@@ -61,8 +61,11 @@ class TopStatusBar extends StatelessWidget {
                         valueListenable: presence,
                         builder: (context, reading, _) {
                           final label = switch (reading.phase) {
+                            // Built without the Ditto settings: the app's
+                            // own radios (or the simulator) are in use.
                             MeshPhase.setup =>
-                              'Ditto · ${l10n.t("neconfigurat", "not configured")}',
+                              '${l10n.t("Fără Ditto", "No Ditto")} · '
+                                  '${snapshot.telemetry.activeBlePeers} ${l10n.t("în jur", "nearby")}',
                             MeshPhase.starting => 'Ditto · …',
                             MeshPhase.permissions => l10n.t(
                                 'Verifică permisiunile', 'Check permissions'),

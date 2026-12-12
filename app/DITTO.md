@@ -32,9 +32,11 @@ Bara de sus spune care transport e pornit:
 | Ce scrie sus | Ce înseamnă |
 |---|---|
 | `Mesh · N vizibile` | Ditto e pornit; N telefoane în rețea |
-| `Ditto · neconfigurat` | build fără `.env`: rulează transportul vechi, nu Ditto |
+| `Fără Ditto · N în jur` | build fără `.env`: rulează transportul propriu (Multipeer/Nearby + BLE), cu N telefoane conectate |
 | `Eroare autentificare` | prima pornire fără internet, sau token greșit |
 | `Verifică permisiunile` | Bluetooth sau rețea locală refuzate |
+
+Pentru un test cu transportul propriu, fără Ditto: `MESH_TRANSPORT=native ./run-device.sh ID` (sau `flutter run --release -d ID`, fără `--dart-define-from-file`). Toate telefoanele din test trebuie să ruleze același transport; iPhone și Android nu se văd între ele pe transportul propriu.
 
 Setările stau în `app/.env` (copiază `app/.env.template`; fișierul nu ajunge în git). `./run-device.sh ID` îl folosește singur. Pentru Android de pe Windows/Linux: `flutter run --release -d ID --dart-define-from-file=.env`.
 

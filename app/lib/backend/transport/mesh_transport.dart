@@ -114,6 +114,10 @@ class NativePlatformMeshTransport implements MeshTransport {
       _handleNativeEvent,
       onError: (_) {},
     );
+    // Android grants Bluetooth, nearby-device and location access only when
+    // asked; without it the radios stay silent and nothing says why.
+    await requestPermissions()
+        .timeout(const Duration(minutes: 2), onTimeout: () => false);
     try {
       await _method.invokeMethod<void>('start', {'displayName': displayName});
       _started = true;
