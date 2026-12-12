@@ -142,7 +142,7 @@ class TopStatusBar extends StatelessWidget {
                         height: 10,
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
-                          color: CrowdHopsColors.instaRose,
+                          color: CrowdHopsColors.accent,
                         ),
                       ),
                     ),
@@ -163,7 +163,7 @@ class TopStatusBar extends StatelessWidget {
                   child: Text(
                     me.initials,
                     style: const TextStyle(
-                      color: Colors.white,
+                      color: CrowdHopsColors.onAccent,
                       fontWeight: FontWeight.w800,
                       fontSize: 12,
                     ),

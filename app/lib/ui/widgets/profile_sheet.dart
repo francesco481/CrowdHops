@@ -70,13 +70,13 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           height: 44,
                           decoration: const BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: CrowdHopsColors.igGradient,
+                            color: CrowdHopsColors.accent,
                           ),
                           alignment: Alignment.center,
                           child: Text(
                             me.initials,
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: CrowdHopsColors.onAccent,
                               fontWeight: FontWeight.w900,
                               fontSize: 16,
                             ),
@@ -350,7 +350,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
-                        activeThumbColor: CrowdHopsColors.instaRose,
+                        activeThumbColor: CrowdHopsColors.accent,
                         value: me.notificationsEnabled,
                         onChanged: (_) => widget.service.toggleNotifications(),
                       ),
@@ -366,7 +366,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
-                        activeThumbColor: CrowdHopsColors.instaRose,
+                        activeThumbColor: CrowdHopsColors.accent,
                         value: me.ghostMode,
                         onChanged: (_) => widget.service.toggleGhostMode(),
                       ),
@@ -382,7 +382,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
-                        activeThumbColor: CrowdHopsColors.instaRose,
+                        activeThumbColor: CrowdHopsColors.accent,
                         value: me.autoBatterySaver,
                         onChanged: (_) =>
                             widget.service.toggleAutoBatterySaver(),

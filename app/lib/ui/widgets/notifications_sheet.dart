@@ -124,8 +124,8 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                             if (_perm != 'granted')
                               ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: CrowdHopsColors.instaRose,
-                                  foregroundColor: Colors.white,
+                                  backgroundColor: CrowdHopsColors.accent,
+                                  foregroundColor: CrowdHopsColors.onAccent,
                                 ),
                                 onPressed: () => _requestPush(l10n),
                                 child: Text(l10n.enableBtn),
@@ -186,7 +186,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                 ? CrowdHopsColors.red
                                 : n.isOfficial
                                     ? CrowdHopsColors.verified
-                                    : CrowdHopsColors.instaRose;
+                                    : CrowdHopsColors.accent;
                             return InkWell(
                               onTap: () {
                                 Navigator.of(context).pop();

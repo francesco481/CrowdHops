@@ -59,13 +59,13 @@ class _ChatScreenState extends State<ChatScreen> {
   static Gradient _convGradient(String id) {
     return switch (id) {
       'group:squad-bp42' || 'dm:f-alex' => const LinearGradient(
-          colors: [CrowdHopsColors.sunsetOrange, CrowdHopsColors.instaRose]),
+          colors: [CrowdHopsColors.flare, CrowdHopsColors.flareDark]),
       'dm:f-mara' => const LinearGradient(
-          colors: [Color(0xFFEC4899), CrowdHopsColors.electricViolet]),
+          colors: [CrowdHopsColors.sky, Color(0xFF7FC4F0)]),
       'dm:f-vlad' =>
-        const LinearGradient(colors: [CrowdHopsColors.mint, Color(0xFF0EA5E9)]),
+        const LinearGradient(colors: [CrowdHopsColors.mint, CrowdHopsColors.sky]),
       'channel:official' =>
-        const LinearGradient(colors: [Color(0xFF38BDF8), Color(0xFF6366F1)]),
+        const LinearGradient(colors: [CrowdHopsColors.sky, CrowdHopsColors.flare]),
       _ => CrowdHopsColors.dmGradient,
     };
   }
@@ -139,7 +139,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Text(
                       activeConv.avatarText,
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: CrowdHopsColors.onAccent,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -510,8 +510,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(width: 8),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: CrowdHopsColors.instaRose,
-                        foregroundColor: Colors.white,
+                        backgroundColor: CrowdHopsColors.accent,
+                        foregroundColor: CrowdHopsColors.onAccent,
                         padding: const EdgeInsets.all(13),
                         minimumSize: Size.zero,
                       ),
@@ -591,8 +591,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: CrowdHopsColors.instaRose,
-                    foregroundColor: Colors.white,
+                    backgroundColor: CrowdHopsColors.accent,
+                    foregroundColor: CrowdHopsColors.onAccent,
                   ),
                   onPressed: () =>
                       setState(() => _showNewGroup = !_showNewGroup),
@@ -699,7 +699,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: Text(
                             c.avatarText,
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: CrowdHopsColors.onAccent,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -771,14 +771,14 @@ class _ChatScreenState extends State<ChatScreen> {
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: CrowdHopsColors.instaRose,
+                                        color: CrowdHopsColors.accent,
                                         borderRadius:
                                             BorderRadius.circular(999),
                                       ),
                                       child: Text(
                                         '${c.unreadCount}',
                                         style: const TextStyle(
-                                          color: Colors.white,
+                                          color: CrowdHopsColors.onAccent,
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w800,
                                         ),

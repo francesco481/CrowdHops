@@ -21,7 +21,7 @@ class InAppNotificationBanner extends StatelessWidget {
         ? CrowdHopsColors.red
         : notification.isOfficial
             ? CrowdHopsColors.verified
-            : CrowdHopsColors.instaRose;
+            : CrowdHopsColors.accent;
 
     return Positioned(
       top: 8,

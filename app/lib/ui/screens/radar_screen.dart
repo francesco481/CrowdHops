@@ -326,7 +326,7 @@ class _RadarScreenState extends State<RadarScreen> {
                                     : null,
                             arrowColor: target.isLostPhone
                                 ? CrowdHopsColors.red
-                                : CrowdHopsColors.instaRose,
+                                : CrowdHopsColors.accent,
                           ),
                           child: Center(
                             child: Padding(
@@ -408,8 +408,8 @@ class _RadarScreenState extends State<RadarScreen> {
                               Expanded(
                                 child: ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: CrowdHopsColors.instaRose,
-                                    foregroundColor: Colors.white,
+                                    backgroundColor: CrowdHopsColors.accent,
+                                    foregroundColor: CrowdHopsColors.onAccent,
                                     padding: const EdgeInsets.symmetric(
                                         vertical: 13),
                                   ),

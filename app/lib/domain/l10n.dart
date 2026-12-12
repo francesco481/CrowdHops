@@ -198,6 +198,14 @@ class L10n {
         'Please enter both your first name and last name.',
       );
   String get continueBtn => t('Continuă', 'Continue');
+  String get onboardingHeadline => t(
+        'Îți găsești gașca chiar și fără semnal',
+        'Find your crew even without signal',
+      );
+  String get onboardingNote => t(
+        'Fără conturi și fără numere de telefon.',
+        'No accounts and no phone numbers.',
+      );
 
   // Disconnect friends & leave groups before rename
   String connectedFriendsTitle(int count) => t(
