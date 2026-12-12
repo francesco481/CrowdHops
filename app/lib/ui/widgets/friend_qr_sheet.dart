@@ -158,12 +158,6 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
               widget.service.snapshot.me.fullName,
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
             ),
-            const SizedBox(height: 4),
-            Text(
-              l10n.myCodeHint,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
-            ),
           ],
         );
       },

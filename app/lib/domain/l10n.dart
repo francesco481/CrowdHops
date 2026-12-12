@@ -121,10 +121,6 @@ class L10n {
       );
   String get myCodeTab => t('Codul meu', 'My code');
   String get scanTab => t('Scanează', 'Scan');
-  String get myCodeHint => t(
-        'Prietenul îl scanează, apoi îl scanezi și tu pe al lui.',
-        'Your friend scans it, then you scan theirs.',
-      );
   String get pasteCodeHint => t('sau lipește codul aici', 'or paste the code here');
   String get addFriendBtn => t('Adaugă', 'Add');
   String get addedByQr => t('Adăugat prin QR', 'Added by QR');

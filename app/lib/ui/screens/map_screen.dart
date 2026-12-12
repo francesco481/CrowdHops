@@ -40,10 +40,10 @@ class _MapScreenState extends State<MapScreen> {
     return switch (id) {
       'f-alex' => const LinearGradient(
           colors: [CrowdHopsColors.flare, CrowdHopsColors.flareDark]),
-      'f-mara' => const LinearGradient(
-          colors: [CrowdHopsColors.sky, Color(0xFF7FC4F0)]),
-      'f-vlad' =>
-        const LinearGradient(colors: [CrowdHopsColors.mint, CrowdHopsColors.sky]),
+      'f-mara' =>
+        const LinearGradient(colors: [CrowdHopsColors.sky, Color(0xFF7FC4F0)]),
+      'f-vlad' => const LinearGradient(
+          colors: [CrowdHopsColors.mint, CrowdHopsColors.sky]),
       _ => CrowdHopsColors.igGradient,
     };
   }
@@ -113,53 +113,57 @@ class _MapScreenState extends State<MapScreen> {
                 _GaussianHeatmapLayer(zones: snapshot.zones),
               MarkerLayer(
                 markers: [
-                  for (final z in snapshot.zones)
-                    Marker(
-                      point: deltaToLatLng(z.delta),
-                      width: 124,
-                      height: 44,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.78),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
+                  // The zones (Main Stage, bars, medical point) are placed for
+                  // the festival in Costinești. On the București map they would
+                  // sit on random streets around Romexpo, so they are not drawn.
+                  if (isCostinestiMap)
+                    for (final z in snapshot.zones)
+                      Marker(
+                        point: deltaToLatLng(z.delta),
+                        width: 124,
+                        height: 44,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.78),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: z.kind == ZoneKind.medical
+                                      ? CrowdHopsColors.red
+                                      : Colors.white24,
+                                ),
+                              ),
+                              child: Text(
+                                z.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
                                 color: z.kind == ZoneKind.medical
                                     ? CrowdHopsColors.red
-                                    : Colors.white24,
+                                    : z.kind == ZoneKind.bar
+                                        ? CrowdHopsColors.mint
+                                        : CrowdHopsColors.amber,
                               ),
                             ),
-                            child: Text(
-                              z.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: z.kind == ZoneKind.medical
-                                  ? CrowdHopsColors.red
-                                  : z.kind == ZoneKind.bar
-                                      ? CrowdHopsColors.mint
-                                      : CrowdHopsColors.amber,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
                   for (final f in friends)
                     Marker(
                       point: deltaToLatLng(f.delta),
@@ -181,7 +185,8 @@ class _MapScreenState extends State<MapScreen> {
                                 gradient: f.isLostPhone
                                     ? null
                                     : _avatarGradient(f.id),
-                                color: f.isLostPhone ? CrowdHopsColors.red : null,
+                                color:
+                                    f.isLostPhone ? CrowdHopsColors.red : null,
                                 border: Border.all(
                                   color: selected?.id == f.id
                                       ? CrowdHopsColors.accent
@@ -719,9 +724,9 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
     _lastKey = key;
     _rendering = true;
 
-    final metersPerPixel =
-        156543.03392 * math.cos(festivalAnchorLat * math.pi / 180.0) /
-            math.pow(2.0, camera.zoom);
+    final metersPerPixel = 156543.03392 *
+        math.cos(festivalAnchorLat * math.pi / 180.0) /
+        math.pow(2.0, camera.zoom);
     final scaleX = _gridW / size.width;
     final scaleY = _gridH / size.height;
 
@@ -751,7 +756,8 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
           final dy = y - ptsY[i];
           final d2 = dx * dx + dy * dy;
           if (d2 > cutoffSq[i]) continue;
-          rawDensity += _nodes[i].rawCrowdWeight * math.exp(-d2 * inv2SigmaSq[i]);
+          rawDensity +=
+              _nodes[i].rawCrowdWeight * math.exp(-d2 * inv2SigmaSq[i]);
         }
         final norm = (rawDensity * invPeak).clamp(0.0, 1.0);
         final shaped = norm <= 0.0 ? 0.0 : math.pow(norm, 0.80).toDouble();
