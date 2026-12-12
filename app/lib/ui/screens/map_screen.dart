@@ -39,11 +39,11 @@ class _MapScreenState extends State<MapScreen> {
   static Gradient _avatarGradient(String id) {
     return switch (id) {
       'f-alex' => const LinearGradient(
-          colors: [CrowdHopsColors.sunsetOrange, CrowdHopsColors.instaRose]),
+          colors: [CrowdHopsColors.flare, CrowdHopsColors.flareDark]),
       'f-mara' => const LinearGradient(
-          colors: [Color(0xFFEC4899), CrowdHopsColors.electricViolet]),
+          colors: [CrowdHopsColors.sky, Color(0xFF7FC4F0)]),
       'f-vlad' =>
-        const LinearGradient(colors: [CrowdHopsColors.mint, Color(0xFF0EA5E9)]),
+        const LinearGradient(colors: [CrowdHopsColors.mint, CrowdHopsColors.sky]),
       _ => CrowdHopsColors.igGradient,
     };
   }
@@ -154,7 +154,7 @@ class _MapScreenState extends State<MapScreen> {
                                   ? CrowdHopsColors.red
                                   : z.kind == ZoneKind.bar
                                       ? CrowdHopsColors.mint
-                                      : CrowdHopsColors.sunsetOrange,
+                                      : CrowdHopsColors.amber,
                             ),
                           ),
                         ],
@@ -184,7 +184,7 @@ class _MapScreenState extends State<MapScreen> {
                                 color: f.isLostPhone ? CrowdHopsColors.red : null,
                                 border: Border.all(
                                   color: selected?.id == f.id
-                                      ? CrowdHopsColors.instaRose
+                                      ? CrowdHopsColors.accent
                                       : Colors.white,
                                   width: 2.5,
                                 ),
@@ -229,7 +229,7 @@ class _MapScreenState extends State<MapScreen> {
                         shape: BoxShape.circle,
                         color: Colors.white,
                         border: Border.all(
-                            color: CrowdHopsColors.instaRose, width: 3.5),
+                            color: CrowdHopsColors.accent, width: 3.5),
                         boxShadow: const [
                           BoxShadow(
                             color: Color(0x88FF0069),
@@ -284,7 +284,7 @@ class _MapScreenState extends State<MapScreen> {
                           f.name.substring(0, 2).toUpperCase(),
                           style: const TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                            color: CrowdHopsColors.onAccent,
                           ),
                         ),
                       ),
@@ -390,7 +390,7 @@ class _MapScreenState extends State<MapScreen> {
                                   child: Text(
                                     selected.name.substring(0, 2).toUpperCase(),
                                     style: const TextStyle(
-                                      color: Colors.white,
+                                      color: CrowdHopsColors.onAccent,
                                       fontWeight: FontWeight.w800,
                                       fontSize: 14,
                                     ),
@@ -444,7 +444,7 @@ class _MapScreenState extends State<MapScreen> {
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.transparent,
                                   shadowColor: Colors.transparent,
-                                  foregroundColor: Colors.white,
+                                  foregroundColor: CrowdHopsColors.onAccent,
                                 ),
                                 onPressed: () =>
                                     widget.onOpenRadarFor(selected.id),

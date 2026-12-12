@@ -58,7 +58,7 @@ class _SmartMeetingSheetState extends State<SmartMeetingSheet> {
                       Row(
                         children: [
                           const Icon(Icons.auto_awesome,
-                              size: 18, color: CrowdHopsColors.instaRose),
+                              size: 18, color: CrowdHopsColors.accent),
                           const SizedBox(width: 7),
                           Text(
                             l10n.smartMeetingTitle,
@@ -102,7 +102,7 @@ class _SmartMeetingSheetState extends State<SmartMeetingSheet> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.transparent,
                   shadowColor: Colors.transparent,
-                  foregroundColor: Colors.white,
+                  foregroundColor: CrowdHopsColors.onAccent,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
                 onPressed: () {
@@ -158,12 +158,12 @@ class _MeetingOptionCard extends StatelessWidget {
         padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
           color: isSelected
-              ? CrowdHopsColors.instaRose.withValues(alpha: 0.10)
+              ? CrowdHopsColors.accent.withValues(alpha: 0.10)
               : CrowdHopsColors.surface2,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: isSelected
-                ? CrowdHopsColors.instaRose
+                ? CrowdHopsColors.accent
                 : CrowdHopsColors.border,
           ),
         ),
@@ -198,7 +198,7 @@ class _MeetingOptionCard extends StatelessWidget {
                             style: const TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.w900,
-                              color: Colors.white,
+                              color: CrowdHopsColors.onAccent,
                             ),
                           ),
                         ),

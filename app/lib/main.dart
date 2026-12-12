@@ -148,7 +148,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                 ),
                 child: const Icon(
                   Icons.person_add_alt_1_rounded,
-                  color: Colors.white,
+                  color: CrowdHopsColors.onAccent,
                   size: 19,
                 ),
               ),
@@ -387,7 +387,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                     label: Text(
                       '${snapshot.conversations.fold<int>(0, (s, c) => s + c.unreadCount)}',
                     ),
-                    backgroundColor: CrowdHopsColors.instaRose,
+                    backgroundColor: CrowdHopsColors.accent,
+                    textColor: CrowdHopsColors.onAccent,
                     child: const Icon(Icons.chat_bubble_outline),
                   ),
                   selectedIcon: Badge(
@@ -397,7 +398,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                     label: Text(
                       '${snapshot.conversations.fold<int>(0, (s, c) => s + c.unreadCount)}',
                     ),
-                    backgroundColor: CrowdHopsColors.instaRose,
+                    backgroundColor: CrowdHopsColors.accent,
+                    textColor: CrowdHopsColors.onAccent,
                     child: const Icon(Icons.chat_bubble, color: Colors.white),
                   ),
                   label: l10n.navChat,
