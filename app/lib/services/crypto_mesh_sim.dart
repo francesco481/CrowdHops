@@ -152,23 +152,37 @@ class CryptoMeshSim {
     );
   }
 
-  /// Sends a squad message; [readerId] is the member whose decryption the
-  /// simulation shows (every member could decrypt it).
+  /// Registers a group joined by QR under [conversationId].
+  void joinSquad(String conversationId, SquadKey squad) {
+    _squads[conversationId] = squad;
+  }
+
+  /// The local conversation that already holds the key with [groupTag].
+  String? conversationForGroupTag(String groupTag) {
+    for (final e in _squads.entries) {
+      if (e.value.groupTag == groupTag) return e.key;
+    }
+    return null;
+  }
+
+  /// Sends a squad message; [readerId] is the simulated member whose
+  /// decryption the trace shows. Pass null when the members are real phones
+  /// (a group shared by QR): the trace then stops at the last relay.
   Future<SimDelivery> sendSquad({
     required String conversationId,
     required String fromId,
-    required String readerId,
+    required String? readerId,
     required String text,
     PacketType type = PacketType.squadChat,
     int relayCount = 2,
   }) async {
     final sender = _user(fromId);
-    _user(readerId);
+    if (readerId != null) _user(readerId);
     final squad = await _squadFor(conversationId);
 
     return _deliver(
       fromId: fromId,
-      readerId: readerId,
+      readerId: readerId ?? fromId,
       text: text,
       maxChunk: SquadCipher.maxPlaintext,
       relayCount: relayCount,
@@ -181,11 +195,13 @@ class CryptoMeshSim {
       ),
       relayCanRead: (relay, p) async =>
           await SquadCipher.open(p, [_strangerSquad]) != null,
-      open: (p) async {
-        final opened = await SquadCipher.open(p, [squad]);
-        if (opened == null) return null;
-        return (opened.plaintext, _userIdByKeyId(opened.senderKeyId));
-      },
+      open: readerId == null
+          ? null
+          : (p) async {
+              final opened = await SquadCipher.open(p, [squad]);
+              if (opened == null) return null;
+              return (opened.plaintext, _userIdByKeyId(opened.senderKeyId));
+            },
       sender: sender,
     );
   }

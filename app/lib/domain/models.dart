@@ -186,6 +186,21 @@ class FriendAddResult {
   });
 }
 
+/// Outcome of scanning a group invite QR code.
+class GroupJoinResult {
+  final String conversationId;
+  final String name;
+
+  /// True if this phone already had the group's key.
+  final bool alreadyMember;
+
+  const GroupJoinResult({
+    required this.conversationId,
+    required this.name,
+    required this.alreadyMember,
+  });
+}
+
 enum HopRole { sender, relay, recipient }
 
 /// What one node on the path saw of a message: the bytes on air, and whether

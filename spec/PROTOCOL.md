@@ -116,6 +116,13 @@ Public keys are exchanged only by scanning in person; a key that arrives over th
 - Safety code: `SHA-256("crowdhops-safety-v1" || min(K_a, K_b) || max(K_a, K_b))`, where `K = X25519 pub || Ed25519 pub` and keys are ordered bytewise. The first 4 bytes are read as a big-endian `UInt32`, then reduced `mod 10^8` and shown as `dddd dddd`. Both phones show the same code; if they differ, a key was swapped.
 - Reference implementation: `app/lib/crypto/contact_code.dart`.
 
+### Group Invite QR Code (squad key)
+- Payload: `crowdhops://join?v=1&name=<group, URL-encoded, max 40 chars>&k=<squadRootKey>`, with the 32-byte key as base64url without padding. This is the format from `docs/CONTRACT.md`.
+- **It contains the group secret.** Anyone who scans or photographs it can read every message of the group, so it is shown only face to face, with a warning on screen.
+- The joiner derives `squadEncKey` from `k` (§4). The local conversation id is `group:` followed by the first 12 hex characters of `groupTag`, so the same invite always maps to the same conversation. An invite whose `groupTag` the phone already holds is recognised as an existing membership.
+- Leaving a group does not revoke the key; that would need a new key, shared by a new invite.
+- Reference implementation: `app/lib/crypto/group_invite.dart`.
+
 ---
 
 ## 5. Smart Routing & Anti-Storm Rules

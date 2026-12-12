@@ -6,6 +6,7 @@ import '../domain/l10n.dart';
 import '../domain/models.dart';
 import '../crypto/bytes.dart';
 import '../crypto/contact_code.dart';
+import '../crypto/group_invite.dart';
 import '../crypto/identity.dart';
 import '../crypto/key_vault.dart';
 import '../crypto/squad_cipher.dart';
@@ -358,11 +359,13 @@ class MockMeshService extends MeshService {
     // friends and relays are throwaway phones with fresh keys each run.
     Identity? identity;
     var squads = <String, SquadKey>{};
+    var squadNames = <String, String>{};
     var contacts = <Contact>[];
     var persist = true;
     try {
       identity = await _keyVault.loadOrCreateIdentity();
       squads = await _keyVault.loadSquads();
+      squadNames = await _keyVault.loadSquadNames();
       contacts = await _keyVault.loadContacts();
     } on Object catch (e) {
       // Storage unavailable (e.g. missing platform support): keep the demo
@@ -384,7 +387,78 @@ class MockMeshService extends MeshService {
       sim.addExternalContact(c.id, c.name, c.identity);
       _addContactToSnapshot(c);
     }
+    // Groups created here or joined by QR in an earlier session.
+    for (final id in squads.keys) {
+      _addGroupToSnapshot(id, squadNames[id] ?? 'Grup');
+    }
     return sim;
+  }
+
+  @override
+  Future<String> groupInviteCode(String conversationId) async {
+    final conv = _snapshot.conversations
+        .where((c) => c.id == conversationId)
+        .firstOrNull;
+    if (conv == null || conv.kind != ConversationKind.group) {
+      throw ArgumentError.value(conversationId, 'conversationId', 'not a group');
+    }
+    final squad = await (await _sim).squadKeyFor(conversationId);
+    return GroupInviteCode.encode(name: conv.title, squad: squad);
+  }
+
+  @override
+  Future<GroupJoinResult> joinGroupFromCode(String code) async {
+    final invite = await GroupInviteCode.parse(code);
+    final sim = await _sim;
+    final existing = sim.conversationForGroupTag(invite.squad.groupTag);
+    if (existing != null) {
+      final title = _snapshot.conversations
+              .where((c) => c.id == existing)
+              .map((c) => c.title)
+              .firstOrNull ??
+          invite.name;
+      return GroupJoinResult(
+        conversationId: existing,
+        name: title,
+        alreadyMember: true,
+      );
+    }
+
+    // The id comes from the key, so scanning the same invite on two phones
+    // (or twice) lands in the same conversation.
+    final id = 'group:${invite.squad.groupTag.substring(0, 12)}';
+    sim.joinSquad(id, invite.squad);
+    _addGroupToSnapshot(id, invite.name);
+    try {
+      await _keyVault.saveSquad(id, invite.squad, name: invite.name);
+    } on Object catch (e) {
+      debugPrint('CrowdHops: could not save squad key ($e)');
+    }
+    return GroupJoinResult(
+      conversationId: id,
+      name: invite.name,
+      alreadyMember: false,
+    );
+  }
+
+  void _addGroupToSnapshot(String id, String name) {
+    if (_disposed || _snapshot.conversations.any((c) => c.id == id)) return;
+    final words = name.split(' ').where((w) => w.isNotEmpty).toList();
+    final initials = words.take(2).map((w) => w[0]).join().toUpperCase();
+    _snapshot = _copySnapshot(
+      conversations: [
+        Conversation(
+          id: id,
+          kind: ConversationKind.group,
+          title: name,
+          subtitle: 'Grup privat · E2EE',
+          avatarText: initials.isEmpty ? 'GR' : initials,
+          unreadCount: 0,
+        ),
+        ..._snapshot.conversations,
+      ],
+    );
+    notifyListeners();
   }
 
   @override
@@ -468,8 +542,12 @@ class MockMeshService extends MeshService {
   static bool _isQrContact(String friendId) => friendId.startsWith('c-');
 
   Future<void> _saveSquad(String conversationId, SquadKey key) async {
+    final name = _snapshot.conversations
+        .where((c) => c.id == conversationId)
+        .map((c) => c.title)
+        .firstOrNull;
     try {
-      await _keyVault.saveSquad(conversationId, key);
+      await _keyVault.saveSquad(conversationId, key, name: name);
     } on Object catch (e) {
       debugPrint('CrowdHops: could not save squad key ($e)');
     }
@@ -494,8 +572,13 @@ class MockMeshService extends MeshService {
     _pending.add(tracked);
   }
 
-  /// A friend to show as the reader of squad messages the local user sends.
-  String _squadReaderId() {
+  static const _demoSquadId = 'group:squad-bp42';
+
+  /// A simulated friend to show as the reader of squad messages the local
+  /// user sends. Only the built-in demo squad has simulated members; any
+  /// other group's members are real phones (they joined by QR), so null.
+  String? _squadReaderId(String conversationId) {
+    if (conversationId != _demoSquadId) return null;
     final simulated =
         _snapshot.friends.where((f) => !_isQrContact(f.id)).toList();
     return simulated
@@ -742,7 +825,7 @@ class MockMeshService extends MeshService {
         d = await sim.sendSquad(
           conversationId: conversationId,
           fromId: meId,
-          readerId: _squadReaderId(),
+          readerId: _squadReaderId(conversationId),
           text: text,
           type: squadType,
           relayCount: relays,

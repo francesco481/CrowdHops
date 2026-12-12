@@ -35,6 +35,10 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
   bool _busy = false;
   String? _error;
   FriendAddResult? _result;
+  GroupJoinResult? _groupResult;
+
+  static bool _isCrowdHopsCode(String raw) =>
+      raw.startsWith('crowdhops://friend') || raw.startsWith('crowdhops://join');
 
   L10n get l10n => widget.l10n;
 
@@ -51,9 +55,16 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
       _error = null;
     });
     try {
-      final result = await widget.service.addFriendFromCode(code);
-      if (!mounted) return;
-      setState(() => _result = result);
+      // One scanner for both kinds of code: friend keys or a group invite.
+      if (code.trim().startsWith('crowdhops://join')) {
+        final joined = await widget.service.joinGroupFromCode(code);
+        if (!mounted) return;
+        setState(() => _groupResult = joined);
+      } else {
+        final result = await widget.service.addFriendFromCode(code);
+        if (!mounted) return;
+        setState(() => _result = result);
+      }
     } on FormatException catch (e) {
       if (!mounted) return;
       setState(() => _error =
@@ -99,11 +110,14 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
               onSelectionChanged: (s) => setState(() {
                 _scanning = s.first;
                 _result = null;
+                _groupResult = null;
                 _error = null;
               }),
             ),
             const SizedBox(height: 14),
-            if (_result != null)
+            if (_groupResult != null)
+              _groupResultView(_groupResult!)
+            else if (_result != null)
               _resultView(_result!)
             else if (_scanning)
               _scanView()
@@ -170,7 +184,7 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
                 onDetect: (capture) {
                   for (final b in capture.barcodes) {
                     final raw = b.rawValue;
-                    if (raw != null && raw.startsWith('crowdhops://friend')) {
+                    if (raw != null && _isCrowdHopsCode(raw)) {
                       _submit(raw);
                       return;
                     }
@@ -189,7 +203,12 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
               ),
             ),
           ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+        Text(
+          l10n.scanAnyHint,
+          style: const TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
@@ -222,6 +241,41 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
               style: const TextStyle(color: CrowdHopsColors.red),
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _groupResultView(GroupJoinResult r) {
+    return Column(
+      children: [
+        const Icon(Icons.groups, size: 40, color: CrowdHopsColors.mint),
+        const SizedBox(height: 8),
+        Text(
+          r.alreadyMember ? l10n.alreadyInGroup(r.name) : l10n.joinedGroup(r.name),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            OutlinedButton(
+              onPressed: () => setState(() {
+                _groupResult = null;
+                _pasteController.clear();
+              }),
+              child: Text(l10n.scanAgain),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                widget.onOpenChat(r.conversationId);
+              },
+              child: Text(l10n.openChat),
+            ),
+          ],
+        ),
       ],
     );
   }

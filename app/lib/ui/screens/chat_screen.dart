@@ -4,6 +4,7 @@ import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
+import '../widgets/group_invite_sheet.dart';
 import '../widgets/smart_meeting_sheet.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -176,6 +177,22 @@ class _ChatScreenState extends State<ChatScreen> {
                       ],
                     ),
                   ),
+                  if (activeConv.kind == ConversationKind.group)
+                    IconButton(
+                      tooltip: l10n.inviteToGroup,
+                      onPressed: () => showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: CrowdHopsColors.surface,
+                        builder: (_) => GroupInviteSheet(
+                          service: widget.service,
+                          conversationId: activeConv.id,
+                          groupName: activeConv.title,
+                          l10n: l10n,
+                        ),
+                      ),
+                      icon: const Icon(Icons.qr_code, size: 20),
+                    ),
                   if (!activeConv.readOnly)
                     OutlinedButton.icon(
                       onPressed: () => showModalBottomSheet(

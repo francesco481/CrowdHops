@@ -132,6 +132,22 @@ class L10n {
   String get ownCode => t('Acesta e codul tău', 'This is your own code');
   String get scanAgain => t('Scanează alt cod', 'Scan another code');
   String get openChat => t('Deschide chat', 'Open chat');
+  String get inviteToGroup => t('Invită în grup', 'Invite to group');
+  String get groupInviteHint => t(
+        'Prietenul scanează codul din tab-ul Scanează și intră în grup.',
+        'Your friend scans this from the Scan tab to join the group.',
+      );
+  String get groupInviteWarning => t(
+        'Codul conține cheia grupului: oricine îl scanează sau îl fotografiază poate citi mesajele. Arată-l doar celor care intră în grup.',
+        'This code holds the group key: anyone who scans or photographs it can read the messages. Show it only to the people joining.',
+      );
+  String joinedGroup(String name) => t('Ai intrat în $name', 'You joined $name');
+  String alreadyInGroup(String name) =>
+      t('Ești deja în $name', 'You are already in $name');
+  String get scanAnyHint => t(
+        'Scanează codul unui prieten sau al unui grup',
+        'Scan a friend\'s or a group\'s code',
+      );
   String get cameraUnavailable => t(
         'Camera nu e disponibilă. Lipește codul mai jos.',
         'Camera unavailable. Paste the code below.',

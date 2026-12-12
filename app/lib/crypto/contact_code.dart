@@ -65,29 +65,41 @@ class ContactCode {
     return Contact(name: _cleanName(q['n'] ?? ''), identity: identity);
   }
 
-  static String _cleanName(String name) {
-    final trimmed = name.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (trimmed.isEmpty) return 'Prieten';
-    final runes = trimmed.runes.toList();
-    return runes.length <= maxNameLength
-        ? trimmed
-        : String.fromCharCodes(runes.take(maxNameLength));
+  static String _cleanName(String name) =>
+      cleanDisplayName(name, fallback: 'Prieten');
+
+  static String _b64(List<int> bytes) => encodeKey32(bytes);
+
+  static Uint8List _unb64(String? value, String field) =>
+      decodeKey32(value, field);
+}
+
+/// Collapses whitespace, trims and caps at [maxLength] characters.
+String cleanDisplayName(String name,
+    {required String fallback, int maxLength = 40}) {
+  final trimmed = name.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (trimmed.isEmpty) return fallback;
+  final runes = trimmed.runes.toList();
+  return runes.length <= maxLength
+      ? trimmed
+      : String.fromCharCodes(runes.take(maxLength));
+}
+
+/// base64url without padding, as used in CrowdHops QR codes.
+String encodeKey32(List<int> bytes) =>
+    base64Url.encode(bytes).replaceAll('=', '');
+
+/// Decodes a 32-byte base64url key; throws [FormatException] otherwise.
+Uint8List decodeKey32(String? value, String field) {
+  if (value == null || value.isEmpty) {
+    throw FormatException('Missing key "$field"');
   }
-
-  static String _b64(List<int> bytes) =>
-      base64Url.encode(bytes).replaceAll('=', '');
-
-  static Uint8List _unb64(String? value, String field) {
-    if (value == null || value.isEmpty) {
-      throw FormatException('Missing key "$field"');
-    }
-    try {
-      final bytes = base64Url.decode(base64Url.normalize(value));
-      if (bytes.length != 32) throw const FormatException('length');
-      return bytes;
-    } on FormatException {
-      throw FormatException('Invalid key "$field"');
-    }
+  try {
+    final bytes = base64Url.decode(base64Url.normalize(value));
+    if (bytes.length != 32) throw const FormatException('length');
+    return bytes;
+  } on FormatException {
+    throw FormatException('Invalid key "$field"');
   }
 }
 

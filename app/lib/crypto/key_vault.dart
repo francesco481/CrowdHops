@@ -86,22 +86,17 @@ class KeyVault {
     return identity;
   }
 
+  // Each squad entry is {"k": base64 root key, "n": group name}. Entries
+  // saved as a bare base64 string (first version) are still read.
+
   /// Squad keys by conversation id. Unreadable entries are skipped.
   Future<Map<String, SquadKey>> loadSquads() async {
-    final raw = await _store.read(squadsKey);
-    if (raw == null) return {};
-    final Map<String, dynamic> decoded;
-    try {
-      decoded = jsonDecode(raw) as Map<String, dynamic>;
-    } on Object catch (e) {
-      debugPrint('CrowdHops: saved squad keys unreadable ($e)');
-      return {};
-    }
     final squads = <String, SquadKey>{};
-    for (final entry in decoded.entries) {
+    for (final entry in (await _readJsonMap(squadsKey)).entries) {
       try {
-        squads[entry.key] =
-            await SquadKey.fromRootKey(base64Decode(entry.value as String));
+        final v = entry.value;
+        final root = v is String ? v : (v as Map<String, dynamic>)['k'] as String;
+        squads[entry.key] = await SquadKey.fromRootKey(base64Decode(root));
       } on Object catch (e) {
         debugPrint('CrowdHops: skipping squad key ${entry.key} ($e)');
       }
@@ -109,14 +104,30 @@ class KeyVault {
     return squads;
   }
 
-  Future<void> saveSquad(String conversationId, SquadKey squad) async {
-    final current = await _readSquadMap();
-    current[conversationId] = base64Encode(squad.rootKey);
+  /// Group names by conversation id, for groups saved with a name.
+  Future<Map<String, String>> loadSquadNames() async {
+    final names = <String, String>{};
+    for (final entry in (await _readJsonMap(squadsKey)).entries) {
+      final v = entry.value;
+      if (v is Map<String, dynamic> && v['n'] is String) {
+        names[entry.key] = v['n'] as String;
+      }
+    }
+    return names;
+  }
+
+  Future<void> saveSquad(String conversationId, SquadKey squad,
+      {String? name}) async {
+    final current = await _readJsonMap(squadsKey);
+    current[conversationId] = {
+      'k': base64Encode(squad.rootKey),
+      if (name != null) 'n': name,
+    };
     await _store.write(squadsKey, jsonEncode(current));
   }
 
   Future<void> removeSquad(String conversationId) async {
-    final current = await _readSquadMap();
+    final current = await _readJsonMap(squadsKey);
     if (current.remove(conversationId) == null) return;
     await _store.write(squadsKey, jsonEncode(current));
   }
@@ -172,17 +183,6 @@ class KeyVault {
       return jsonDecode(raw) as Map<String, dynamic>;
     } on Object catch (e) {
       debugPrint('CrowdHops: saved $key unreadable ($e)');
-      return {};
-    }
-  }
-
-  Future<Map<String, String>> _readSquadMap() async {
-    final raw = await _store.read(squadsKey);
-    if (raw == null) return {};
-    try {
-      return (jsonDecode(raw) as Map<String, dynamic>)
-          .map((k, v) => MapEntry(k, v as String));
-    } on Object {
       return {};
     }
   }
