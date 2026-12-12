@@ -32,15 +32,11 @@ class TopStatusBar extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(10),
-                  gradient: const LinearGradient(
-                    colors: [CrowdHopsColors.bpCoral, Color(0xFFF59E0B)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  gradient: CrowdHopsColors.igGradient,
                 ),
                 alignment: Alignment.center,
                 child: const Text(
@@ -80,7 +76,7 @@ class TopStatusBar extends StatelessWidget {
                                 ? 'Offline Mesh · ${telemetry.activeBlePeers} aproape'
                                 : 'Online',
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           color: CrowdHopsColors.muted,
                         ),
                       ),
@@ -94,7 +90,7 @@ class TopStatusBar extends StatelessWidget {
             children: [
               _IconBtn(
                 icon: me.ghostMode ? Icons.visibility_off : Icons.visibility,
-                highlight: me.ghostMode ? CrowdHopsColors.bpGold : null,
+                highlight: me.ghostMode ? CrowdHopsColors.gold : null,
                 onTap: service.toggleGhostMode,
               ),
               const SizedBox(width: 8),
@@ -120,16 +116,13 @@ class _IconBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         width: 36,
         height: 36,
-        decoration: BoxDecoration(
-          color: CrowdHopsColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: highlight?.withValues(alpha: 0.5) ?? CrowdHopsColors.border,
-          ),
+        decoration: const BoxDecoration(
+          color: CrowdHopsColors.surface2,
+          shape: BoxShape.circle,
         ),
         child: Icon(icon, size: 17, color: highlight ?? CrowdHopsColors.text),
       ),

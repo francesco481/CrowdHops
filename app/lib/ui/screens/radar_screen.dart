@@ -24,9 +24,9 @@ class RadarScreen extends StatefulWidget {
 
 class _RadarScreenState extends State<RadarScreen> {
   static const _flashColors = [
-    Color(0xFFFF5A36),
-    Color(0xFFFFFBEB),
-    Color(0xFF34D399),
+    Color(0xFFFF0069),
+    Color(0xFFFF7A00),
+    Color(0xFF00E5A3),
   ];
 
   Timer? _flashTimer;
@@ -193,7 +193,7 @@ class _RadarScreenState extends State<RadarScreen> {
                           targetAngleRad: relAngle * math.pi / 180.0,
                           arrowColor: target.isLostPhone
                               ? CrowdHopsColors.red
-                              : CrowdHopsColors.bpCoral,
+                              : CrowdHopsColors.instaRose,
                         ),
                         child: Center(
                           child: Column(
@@ -240,7 +240,7 @@ class _RadarScreenState extends State<RadarScreen> {
                           min: 0,
                           max: 359,
                           value: me.headingDeg,
-                          activeColor: CrowdHopsColors.bpCoral,
+                          activeColor: CrowdHopsColors.instaRose,
                           onChanged: service.setHeadingDeg,
                         ),
                         Row(
@@ -248,7 +248,7 @@ class _RadarScreenState extends State<RadarScreen> {
                             Expanded(
                               child: ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: CrowdHopsColors.bpCoral,
+                                  backgroundColor: CrowdHopsColors.instaRose,
                                   foregroundColor: Colors.white,
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 13),

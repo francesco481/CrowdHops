@@ -1,17 +1,31 @@
 import 'package:flutter/material.dart';
 
 class CrowdHopsColors {
-  static const bg = Color(0xFF09090B);
-  static const surface = Color(0xFF131317);
-  static const surface2 = Color(0xFF1C1C22);
+  static const bg = Color(0xFF000000);
+  static const surface = Color(0xFF121216);
+  static const surface2 = Color(0xFF1C1C24);
   static const border = Color(0x14FFFFFF);
-  static const text = Color(0xFFFAFAFA);
-  static const muted = Color(0xFF9CA3AF);
-  static const bpCoral = Color(0xFFFF5A36);
-  static const bpGold = Color(0xFFFBBF24);
-  static const mint = Color(0xFF34D399);
-  static const red = Color(0xFFEF4444);
+  static const text = Color(0xFFFFFFFF);
+  static const muted = Color(0xFF9898A6);
+  static const sunsetOrange = Color(0xFFFF7A00);
+  static const instaRose = Color(0xFFFF0069);
+  static const electricViolet = Color(0xFF7638FA);
+  static const mint = Color(0xFF00E5A3);
+  static const red = Color(0xFFFF2B4E);
   static const verified = Color(0xFF38BDF8);
+  static const gold = Color(0xFFFBBF24);
+
+  static const igGradient = LinearGradient(
+    colors: [sunsetOrange, instaRose, electricViolet],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const dmGradient = LinearGradient(
+    colors: [electricViolet, instaRose],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
 }
 
 ThemeData buildCrowdHopsTheme() {
@@ -21,8 +35,8 @@ ThemeData buildCrowdHopsTheme() {
     scaffoldBackgroundColor: CrowdHopsColors.bg,
     colorScheme: const ColorScheme.dark(
       surface: CrowdHopsColors.surface,
-      primary: CrowdHopsColors.bpCoral,
-      secondary: CrowdHopsColors.verified,
+      primary: CrowdHopsColors.instaRose,
+      secondary: CrowdHopsColors.electricViolet,
       error: CrowdHopsColors.red,
       onPrimary: Colors.white,
       onSurface: CrowdHopsColors.text,
@@ -32,13 +46,12 @@ ThemeData buildCrowdHopsTheme() {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: CrowdHopsColors.border),
+        borderRadius: BorderRadius.circular(22),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: CrowdHopsColors.surface,
-      indicatorColor: const Color(0x0FFFFFFF),
+      backgroundColor: CrowdHopsColors.bg,
+      indicatorColor: Colors.transparent,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(

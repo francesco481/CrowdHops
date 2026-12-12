@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../../domain/geo.dart';
 import '../../domain/models.dart';
@@ -27,28 +28,22 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   String? _selectedId;
+  bool _showHeatmap = true;
 
   static const double _minX = -310;
   static const double _maxX = 310;
-  static const double _minY = -300;
-  static const double _maxY = 270;
+  static const double _minY = -340;
+  static const double _maxY = 310;
 
-  static Color _avatarColor(String id) {
+  static Gradient _avatarGradient(String id) {
     return switch (id) {
-      'f-alex' => CrowdHopsColors.bpCoral,
-      'f-mara' => const Color(0xFFA855F7),
-      'f-vlad' => const Color(0xFF38BDF8),
-      _ => CrowdHopsColors.bpCoral,
-    };
-  }
-
-  static Color _zoneColor(FestivalZone z) {
-    return switch (z.kind) {
-      ZoneKind.stage => CrowdHopsColors.bpCoral,
-      ZoneKind.bar =>
-        z.estimatedWaitMin >= 15 ? CrowdHopsColors.bpGold : CrowdHopsColors.mint,
-      ZoneKind.medical => CrowdHopsColors.red,
-      ZoneKind.lostFound || ZoneKind.gate => CrowdHopsColors.muted,
+      'f-alex' => const LinearGradient(
+          colors: [CrowdHopsColors.sunsetOrange, CrowdHopsColors.instaRose]),
+      'f-mara' => const LinearGradient(
+          colors: [Color(0xFFEC4899), CrowdHopsColors.electricViolet]),
+      'f-vlad' =>
+        const LinearGradient(colors: [CrowdHopsColors.mint, Color(0xFF0EA5E9)]),
+      _ => CrowdHopsColors.igGradient,
     };
   }
 
@@ -70,242 +65,261 @@ class _MapScreenState extends State<MapScreen> {
     final freeBar = bars.isNotEmpty ? bars.first : null;
     final now = DateTime.now();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+    return Stack(
       children: [
-        SizedBox(
-          height: 92,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
+        // Full-bleed Snap Map thermal heatmap canvas
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return GestureDetector(
+                onTapDown: (details) {
+                  final relX = details.localPosition.dx / constraints.maxWidth;
+                  final relY = details.localPosition.dy / constraints.maxHeight;
+                  final dx = (_minX + relX * (_maxX - _minX)).round();
+                  final dy = (_maxY - relY * (_maxY - _minY)).round();
+                  widget.service.setMyDelta(GeoDelta4(dx: dx, dy: dy));
+                },
+                child: CustomPaint(
+                  painter: _HeatmapPainter(
+                    snapshot: snapshot,
+                    selectedFriendId: selected?.id,
+                    showHeatmap: _showHeatmap,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+
+        // Top floating Instagram-style Squad Strip + Heatmap pills
+        Positioned(
+          top: 8,
+          left: 10,
+          right: 10,
+          child: Column(
             children: [
-              _StoryItem(
-                label: 'Adaugă',
-                sub: 'QR',
-                color: CrowdHopsColors.surface2,
-                selected: false,
-                onTap: widget.onOpenQr,
-                child: const Icon(Icons.add, color: Colors.white),
-              ),
-              for (final f in friends)
-                _StoryItem(
-                  label: f.name,
-                  sub: f.isLostPhone
-                      ? 'Pierdut'
-                      : '${distanceMeters(me.delta, f.delta)} m',
-                  color: _avatarColor(f.id),
-                  selected: selected?.id == f.id,
-                  subAlert: f.batteryPct <= 15,
-                  onTap: () => setState(() => _selectedId = f.id),
-                  child: Text(
-                    f.name.substring(0, 2).toUpperCase(),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Container(
+                    height: 82,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    color: Colors.black.withValues(alpha: 0.56),
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        _StoryItem(
+                          label: 'Invită',
+                          gradient: const LinearGradient(
+                              colors: [Color(0xFF1C1C24), Color(0xFF1C1C24)]),
+                          selected: false,
+                          onTap: widget.onOpenQr,
+                          child: const Icon(Icons.add, color: Colors.white),
+                        ),
+                        for (final f in friends)
+                          _StoryItem(
+                            label: '${f.name} · ${distanceMeters(me.delta, f.delta)}m',
+                            gradient: _avatarGradient(f.id),
+                            selected: selected?.id == f.id,
+                            onTap: () => setState(() => _selectedId = f.id),
+                            child: Text(
+                              f.name.substring(0, 2).toUpperCase(),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const mapHeight = 260.0;
-                final mapWidth = constraints.maxWidth;
-                return GestureDetector(
-                  onTapDown: (details) {
-                    final relX = details.localPosition.dx / mapWidth;
-                    final relY = details.localPosition.dy / mapHeight;
-                    final dx = (_minX + relX * (_maxX - _minX)).round();
-                    final dy = (_maxY - relY * (_maxY - _minY)).round();
-                    widget.service.setMyDelta(GeoDelta4(dx: dx, dy: dy));
-                  },
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      width: mapWidth,
-                      height: mapHeight,
-                      child: CustomPaint(
-                        painter: _SocialMapPainter(
-                          snapshot: snapshot,
-                          selectedFriendId: selected?.id,
-                        ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  GestureDetector(
+                    onTap: () => setState(() => _showHeatmap = !_showHeatmap),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: CrowdHopsColors.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.local_fire_department,
+                            size: 14,
+                            color: _showHeatmap
+                                ? CrowdHopsColors.sunsetOrange
+                                : CrowdHopsColors.muted,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            _showHeatmap ? 'Heatmap: Live' : 'Heatmap: OFF',
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                );
-              },
-            ),
-          ),
-        ),
-        if (selected != null) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(15),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 19,
-                            backgroundColor: _avatarColor(selected.id),
-                            child: Text(
-                              selected.name.substring(0, 2).toUpperCase(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 11),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    selected.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                  if (selected.batteryPct <= 15) ...[
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '${selected.batteryPct}%',
-                                      style: const TextStyle(
-                                        color: CrowdHopsColors.red,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              Text(
-                                '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now)}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: CrowdHopsColors.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                  if (freeBar != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                            color: CrowdHopsColors.mint.withValues(alpha: 0.35)),
                       ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${distanceMeters(me.delta, selected.delta)} m',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                            ),
-                          ),
-                          const Text(
-                            'distanță',
-                            style: TextStyle(
-                                fontSize: 11, color: CrowdHopsColors.muted),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: CrowdHopsColors.bpCoral,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: () => widget.onOpenRadarFor(selected.id),
-                          icon: const Icon(Icons.explore, size: 16),
-                          label: const Text('Găsește-l'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: widget.onOpenChat,
-                          icon: const Icon(Icons.chat_bubble_outline, size: 15),
-                          label: const Text('Mesaj'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: selected.isLostPhone
-                              ? CrowdHopsColors.red
-                              : Colors.transparent,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          minimumSize: const Size(42, 40),
-                        ),
-                        onPressed: () =>
-                            widget.service.toggleLostPhone(selected.id),
-                        child: const Icon(Icons.smartphone, size: 16),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (freeBar != null) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Bar fără coadă în apropiere',
-                        style: TextStyle(
-                          fontSize: 12,
+                      child: Text(
+                        '${freeBar.name} · ~${freeBar.estimatedWaitMin} min',
+                        style: const TextStyle(
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                           color: CrowdHopsColors.mint,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${freeBar.name} · ~${freeBar.estimatedWaitMin} min',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // Bottom floating glass friend card
+        if (selected != null)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xD1121216),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: CrowdHopsColors.border),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: _avatarGradient(selected.id),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  selected.name.substring(0, 2).toUpperCase(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 11),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    selected.name,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15),
+                                  ),
+                                  Text(
+                                    '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now)}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: CrowdHopsColors.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          Text(
+                            '${distanceMeters(me.delta, selected.delta)} m',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, fontSize: 18),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 11),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: CrowdHopsColors.igGradient,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: () =>
+                                    widget.onOpenRadarFor(selected.id),
+                                icon: const Icon(Icons.explore, size: 16),
+                                label: const Text('Găsește-l'),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: CrowdHopsColors.surface2,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: widget.onOpenChat,
+                              icon: const Icon(Icons.chat_bubble_outline,
+                                  size: 15),
+                              label: const Text('Mesaj'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            style: IconButton.styleFrom(
+                              backgroundColor: selected.isLostPhone
+                                  ? CrowdHopsColors.red
+                                  : CrowdHopsColors.surface2,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () =>
+                                widget.service.toggleLostPhone(selected.id),
+                            icon: const Icon(Icons.smartphone, size: 17),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  Text(
-                    '${distanceMeters(me.delta, freeBar.delta)} m',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: CrowdHopsColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-        ],
       ],
     );
   }
@@ -313,19 +327,15 @@ class _MapScreenState extends State<MapScreen> {
 
 class _StoryItem extends StatelessWidget {
   final String label;
-  final String sub;
-  final Color color;
+  final Gradient gradient;
   final bool selected;
-  final bool subAlert;
   final VoidCallback onTap;
   final Widget child;
 
   const _StoryItem({
     required this.label,
-    required this.sub,
-    required this.color,
+    required this.gradient,
     required this.selected,
-    this.subAlert = false,
     required this.onTap,
     required this.child,
   });
@@ -335,32 +345,32 @@ class _StoryItem extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.only(right: 14),
+        padding: const EdgeInsets.only(right: 12),
         child: Column(
           children: [
             Container(
               padding: const EdgeInsets.all(2.5),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color:
-                      selected ? CrowdHopsColors.bpCoral : Colors.transparent,
-                  width: 2,
-                ),
+                gradient: selected ? CrowdHopsColors.igGradient : null,
+                color: selected ? null : const Color(0x28FFFFFF),
               ),
-              child: CircleAvatar(radius: 23, backgroundColor: color, child: child),
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: gradient,
+                  border: Border.all(color: Colors.black, width: 2.2),
+                ),
+                alignment: Alignment.center,
+                child: child,
+              ),
             ),
             const SizedBox(height: 4),
-            Text(label,
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             Text(
-              sub,
-              style: TextStyle(
-                fontSize: 11,
-                color: subAlert ? CrowdHopsColors.red : CrowdHopsColors.muted,
-                fontWeight: subAlert ? FontWeight.w700 : FontWeight.w500,
-              ),
+              label,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -369,11 +379,16 @@ class _StoryItem extends StatelessWidget {
   }
 }
 
-class _SocialMapPainter extends CustomPainter {
+class _HeatmapPainter extends CustomPainter {
   final MeshSnapshot snapshot;
   final String? selectedFriendId;
+  final bool showHeatmap;
 
-  _SocialMapPainter({required this.snapshot, this.selectedFriendId});
+  _HeatmapPainter({
+    required this.snapshot,
+    this.selectedFriendId,
+    required this.showHeatmap,
+  });
 
   Offset _toCanvas(GeoDelta4 delta, Size size) {
     final x = ((delta.dx - _MapScreenState._minX) /
@@ -387,63 +402,113 @@ class _SocialMapPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = const Color(0xFF101116),
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF09090F));
+
+    // Walkways
+    final pathPaint = Paint()
+      ..color = const Color(0xFF191A24)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 12
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      _toCanvas(const GeoDelta4(dx: -260, dy: -260), size),
+      _toCanvas(const GeoDelta4(dx: 0, dy: 210), size),
+      pathPaint,
+    );
+    canvas.drawLine(
+      _toCanvas(const GeoDelta4(dx: -240, dy: 80), size),
+      _toCanvas(const GeoDelta4(dx: 230, dy: -130), size),
+      pathPaint,
     );
 
+    // Black Sea shoreline
     final seaPath = Path()
-      ..moveTo(size.width * 0.86, 0)
+      ..moveTo(size.width * 0.84, 0)
       ..quadraticBezierTo(
-        size.width * 0.81,
-        size.height * 0.5,
-        size.width * 0.89,
+        size.width * 0.78,
+        size.height * 0.45,
+        size.width * 0.88,
         size.height,
       )
       ..lineTo(size.width, size.height)
       ..lineTo(size.width, 0)
       ..close();
-    canvas.drawPath(seaPath, Paint()..color = const Color(0x2238BDF8));
+    canvas.drawPath(seaPath, Paint()..color = const Color(0xE0071120));
 
-    for (final z in snapshot.zones) {
-      final p = _toCanvas(z.delta, size);
-      final color = _MapScreenState._zoneColor(z);
-      canvas.drawCircle(
-        p,
-        z.kind == ZoneKind.stage ? 30 : 18,
-        Paint()..color = color.withValues(alpha: 0.12),
-      );
-      canvas.drawCircle(p, 4.5, Paint()..color = color);
-      _drawText(canvas, z.name, p.translate(0, -12),
-          const Color(0xD9FAFAFA), 10);
+    // Thermal Heatmap Blobs
+    if (showHeatmap) {
+      for (final z in snapshot.zones) {
+        final p = _toCanvas(z.delta, size);
+        final r = math.max(48.0, math.min(115.0, z.neighborDensity * 0.48));
+        final colors = z.neighborDensity >= 160
+            ? [
+                const Color(0xEAFFE600),
+                const Color(0xCCFF4D00),
+                const Color(0x88FF0069),
+                const Color(0x007638FA),
+              ]
+            : z.neighborDensity >= 90
+                ? [
+                    const Color(0xB8FF0069),
+                    const Color(0x778B5CF6),
+                    const Color(0x000EA5E9),
+                  ]
+                : [
+                    const Color(0x8800E5A3),
+                    const Color(0x440EA5E9),
+                    const Color(0x000EA5E9),
+                  ];
+        final stops = colors.length == 4
+            ? const [0.0, 0.3, 0.62, 1.0]
+            : const [0.0, 0.5, 1.0];
+
+        canvas.drawCircle(
+          p,
+          r,
+          Paint()
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
+            ..shader = ui.Gradient.radial(p, r, colors, stops),
+        );
+      }
     }
 
+    // Venues
+    for (final z in snapshot.zones) {
+      final p = _toCanvas(z.delta, size);
+      canvas.drawCircle(
+        p,
+        4,
+        Paint()
+          ..color = z.kind == ZoneKind.medical ? CrowdHopsColors.red : Colors.white,
+      );
+      _drawText(canvas, z.name, p.translate(0, -14), Colors.white, 9.5);
+    }
+
+    // Friends
     for (final f in snapshot.friends) {
       final fp = _toCanvas(f.delta, size);
       if (f.id == selectedFriendId) {
         canvas.drawCircle(
           fp,
-          16,
-          Paint()..color = CrowdHopsColors.bpCoral.withValues(alpha: 0.25),
+          20,
+          Paint()..color = CrowdHopsColors.instaRose.withValues(alpha: 0.25),
         );
       }
       canvas.drawCircle(
         fp,
-        10.5,
+        13,
         Paint()
-          ..color = f.isLostPhone
-              ? CrowdHopsColors.red
-              : const Color(0xFF27272A),
+          ..color = f.isLostPhone ? CrowdHopsColors.red : const Color(0xFF18181F),
       );
       canvas.drawCircle(
         fp,
-        10.5,
+        13,
         Paint()
           ..color = Colors.white
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8,
+          ..strokeWidth = 2.2,
       );
-      _drawText(canvas, f.name.substring(0, 2).toUpperCase(), fp, Colors.white, 8.5);
+      _drawText(canvas, f.name.substring(0, 2).toUpperCase(), fp, Colors.white, 9.5);
     }
 
     final mePos = _toCanvas(snapshot.me.delta, size);
@@ -451,20 +516,20 @@ class _SocialMapPainter extends CustomPainter {
     canvas.translate(mePos.dx, mePos.dy);
     canvas.rotate(snapshot.me.headingDeg * math.pi / 180.0);
     final cone = Path()
-      ..moveTo(0, -20)
-      ..lineTo(9, 0)
-      ..lineTo(-9, 0)
+      ..moveTo(0, -24)
+      ..lineTo(10, 0)
+      ..lineTo(-10, 0)
       ..close();
-    canvas.drawPath(cone, Paint()..color = const Color(0x2EFFFFFF));
+    canvas.drawPath(cone, Paint()..color = const Color(0x38FFFFFF));
     canvas.restore();
-    canvas.drawCircle(mePos, 7, Paint()..color = Colors.white);
+    canvas.drawCircle(mePos, 8.5, Paint()..color = Colors.white);
     canvas.drawCircle(
       mePos,
-      7,
+      8.5,
       Paint()
-        ..color = CrowdHopsColors.bpCoral
+        ..color = CrowdHopsColors.instaRose
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
+        ..strokeWidth = 3,
     );
   }
 
@@ -481,5 +546,5 @@ class _SocialMapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SocialMapPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _HeatmapPainter oldDelegate) => true;
 }

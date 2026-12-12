@@ -148,8 +148,11 @@ class _ChatScreenState extends State<ChatScreen> {
                       color: isSos
                           ? CrowdHopsColors.red.withValues(alpha: 0.16)
                           : isMine
-                              ? CrowdHopsColors.bpCoral
+                              ? null
                               : CrowdHopsColors.surface2,
+                      gradient: isMine && !isSos
+                          ? CrowdHopsColors.dmGradient
+                          : null,
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: Column(
@@ -221,7 +224,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 const SizedBox(width: 8),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: CrowdHopsColors.bpCoral,
+                    backgroundColor: CrowdHopsColors.instaRose,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.all(13),
                     minimumSize: Size.zero,
@@ -266,7 +269,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: isBusy
-                                        ? CrowdHopsColors.bpGold
+                                        ? CrowdHopsColors.gold
                                         : CrowdHopsColors.muted,
                                   ),
                                 ),

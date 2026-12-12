@@ -39,7 +39,7 @@ void main() {
     final service = MockMeshService(autoTick: false);
     await tester.pumpWidget(CrowdHopsRoot(service: service));
 
-    expect(find.text('Adaugă'), findsOneWidget);
+    expect(find.text('Invită'), findsOneWidget);
 
     await tester.tap(find.text('Radar'));
     await tester.pumpAndSettle();
