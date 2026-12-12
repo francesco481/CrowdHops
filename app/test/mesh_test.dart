@@ -47,7 +47,8 @@ void main() {
 
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.send), findsOneWidget);
+    expect(find.text('Squad #BP42'), findsOneWidget);
+    expect(find.text('Beach, Please! Official & SOS'), findsOneWidget);
 
     await tester.tap(find.text('SOS'));
     await tester.pumpAndSettle();

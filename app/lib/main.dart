@@ -28,6 +28,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
   late final bool _ownsService;
   int _tabIndex = 0;
   String? _radarFriendId;
+  String? _chatConvId;
 
   @override
   void initState() {
@@ -142,15 +143,21 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
                                 _radarFriendId = id;
                                 _tabIndex = 1;
                               }),
-                              onOpenChat: () => setState(() => _tabIndex = 2),
+                              onOpenChatFor: (id) => setState(() {
+                                _chatConvId = 'dm:$id';
+                                _tabIndex = 2;
+                              }),
                             ),
                           1 => RadarScreen(
                               snapshot: snapshot,
                               service: _service,
                               initialFriendId: _radarFriendId,
                             ),
-                          2 =>
-                            ChatScreen(snapshot: snapshot, service: _service),
+                          2 => ChatScreen(
+                              snapshot: snapshot,
+                              service: _service,
+                              initialConversationId: _chatConvId,
+                            ),
                           _ =>
                             SosScreen(snapshot: snapshot, service: _service),
                         },
@@ -162,21 +169,33 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
             ),
             bottomNavigationBar: NavigationBar(
               selectedIndex: _tabIndex,
-              onDestinationSelected: (i) => setState(() => _tabIndex = i),
-              destinations: const [
-                NavigationDestination(
+              onDestinationSelected: (i) => setState(() {
+                if (i == 2) _chatConvId = null;
+                _tabIndex = i;
+              }),
+              destinations: [
+                const NavigationDestination(
                   icon: Icon(Icons.map_outlined),
                   label: 'Prieteni',
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.explore_outlined),
                   label: 'Radar',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.chat_bubble_outline),
+                  icon: Badge(
+                    isLabelVisible: snapshot.conversations
+                            .fold<int>(0, (s, c) => s + c.unreadCount) >
+                        0,
+                    label: Text(
+                      '${snapshot.conversations.fold<int>(0, (s, c) => s + c.unreadCount)}',
+                    ),
+                    backgroundColor: CrowdHopsColors.instaRose,
+                    child: const Icon(Icons.chat_bubble_outline),
+                  ),
                   label: 'Chat',
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.warning_amber_rounded,
                       color: CrowdHopsColors.red),
                   label: 'SOS',

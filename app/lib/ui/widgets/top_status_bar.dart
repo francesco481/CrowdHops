@@ -29,63 +29,74 @@ class TopStatusBar extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  gradient: CrowdHopsColors.igGradient,
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'BP',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 12,
+          Expanded(
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    gradient: CrowdHopsColors.igGradient,
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'BP',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'CrowdHops',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                  ),
-                  Row(
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: sos.active
-                              ? CrowdHopsColors.red
-                              : CrowdHopsColors.mint,
-                        ),
+                      const Text(
+                        'CrowdHops',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 17),
                       ),
-                      const SizedBox(width: 5),
-                      Text(
-                        sos.active
-                            ? 'SOS trimis'
-                            : telemetry.networkMode == NetworkMode.meshOffline
-                                ? 'Offline Mesh · ${telemetry.activeBlePeers} aproape'
-                                : 'Online',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: CrowdHopsColors.muted,
-                        ),
+                      Row(
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: sos.active
+                                  ? CrowdHopsColors.red
+                                  : CrowdHopsColors.mint,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              sos.active
+                                  ? 'SOS trimis'
+                                  : telemetry.networkMode ==
+                                          NetworkMode.meshOffline
+                                      ? 'Offline Mesh · ${telemetry.activeBlePeers} aproape'
+                                      : 'Online',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: CrowdHopsColors.muted,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
           Row(
             children: [
               _IconBtn(

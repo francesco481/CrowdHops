@@ -11,7 +11,7 @@ class MapScreen extends StatefulWidget {
   final MeshService service;
   final VoidCallback onOpenQr;
   final ValueChanged<String> onOpenRadarFor;
-  final VoidCallback onOpenChat;
+  final ValueChanged<String> onOpenChatFor;
 
   const MapScreen({
     super.key,
@@ -19,7 +19,7 @@ class MapScreen extends StatefulWidget {
     required this.service,
     required this.onOpenQr,
     required this.onOpenRadarFor,
-    required this.onOpenChat,
+    required this.onOpenChatFor,
   });
 
   @override
@@ -137,8 +137,10 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
                   GestureDetector(
                     onTap: () => setState(() => _showHeatmap = !_showHeatmap),
@@ -218,46 +220,54 @@ class _MapScreenState extends State<MapScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: _avatarGradient(selected.id),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  selected.name.substring(0, 2).toUpperCase(),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 14,
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: _avatarGradient(selected.id),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 11),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    selected.name,
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    selected.name.substring(0, 2).toUpperCase(),
                                     style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 15),
-                                  ),
-                                  Text(
-                                    '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now)}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: CrowdHopsColors.muted,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
                                     ),
                                   ),
-                                ],
-                              ),
-                            ],
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        selected.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 15),
+                                      ),
+                                      Text(
+                                        '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now)}',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: CrowdHopsColors.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             '${distanceMeters(me.delta, selected.delta)} m',
                             style: const TextStyle(
@@ -294,7 +304,8 @@ class _MapScreenState extends State<MapScreen> {
                                 backgroundColor: CrowdHopsColors.surface2,
                                 foregroundColor: Colors.white,
                               ),
-                              onPressed: widget.onOpenChat,
+                              onPressed: () =>
+                                  widget.onOpenChatFor(selected.id),
                               icon: const Icon(Icons.chat_bubble_outline,
                                   size: 15),
                               label: const Text('Mesaj'),

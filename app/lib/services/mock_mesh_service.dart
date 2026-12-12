@@ -11,6 +11,7 @@ class MockMeshService extends MeshService {
     final initialMessages = <MeshMessage>[
       MeshMessage(
         msgId: 'official-01',
+        conversationId: 'channel:official',
         type: PacketType.officialAlert,
         priority: QoSPriority.highP1,
         ttl: 8,
@@ -26,6 +27,7 @@ class MockMeshService extends MeshService {
       ),
       MeshMessage(
         msgId: 'chat-01',
+        conversationId: 'group:squad-bp42',
         type: PacketType.squadChat,
         priority: QoSPriority.normalP2,
         ttl: 5,
@@ -40,6 +42,7 @@ class MockMeshService extends MeshService {
       ),
       MeshMessage(
         msgId: 'chat-02',
+        conversationId: 'group:squad-bp42',
         type: PacketType.squadChat,
         priority: QoSPriority.normalP2,
         ttl: 5,
@@ -51,6 +54,36 @@ class MockMeshService extends MeshService {
         verifiedEd25519: false,
         encryptedE2EE: true,
         hopTrace: const ['Mara', 'Relay-11aa', 'Relay-7f02', 'Tu'],
+      ),
+      MeshMessage(
+        msgId: 'dm-alex-1',
+        conversationId: 'dm:f-alex',
+        type: PacketType.squadChat,
+        priority: QoSPriority.normalP2,
+        ttl: 5,
+        hopCount: 1,
+        senderId: 'f-alex',
+        senderName: 'Alex',
+        text: 'Îți țin loc lângă gard, dă-mi ping când vii!',
+        timestamp: now.subtract(const Duration(seconds: 48)),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: const ['Alex', 'Tu'],
+      ),
+      MeshMessage(
+        msgId: 'dm-mara-1',
+        conversationId: 'dm:f-mara',
+        type: PacketType.squadChat,
+        priority: QoSPriority.normalP2,
+        ttl: 5,
+        hopCount: 2,
+        senderId: 'me-local',
+        senderName: 'Tu',
+        text: 'Ia-mi și mie o apă dacă e liber la Bar #4 🙏',
+        timestamp: now.subtract(const Duration(seconds: 95)),
+        verifiedEd25519: false,
+        encryptedE2EE: true,
+        hopTrace: const ['Tu', 'Mara'],
       ),
     ];
 
@@ -116,8 +149,8 @@ class MockMeshService extends MeshService {
           isLostPhone: false,
           flashSyncActive: false,
           flashHue: 155,
-          quickStatus: 'Last Breath (<15%)',
-          lastBreathNote: 'Baterie critică lângă turnul de sunet',
+          quickStatus: 'Baterie critică (12%)',
+          lastBreathNote: 'Lângă turnul de sunet',
         ),
       ],
       zones: const [
@@ -188,6 +221,53 @@ class MockMeshService extends MeshService {
           hasAnchorBeacon: true,
         ),
       ],
+      conversations: const [
+        Conversation(
+          id: 'channel:official',
+          kind: ConversationKind.channel,
+          title: 'Beach, Please! Official & SOS',
+          subtitle: 'Canal oficial · doar citire',
+          avatarText: 'BP',
+          verified: true,
+          readOnly: true,
+          unreadCount: 1,
+        ),
+        Conversation(
+          id: 'group:squad-bp42',
+          kind: ConversationKind.group,
+          title: 'Squad #BP42',
+          subtitle: 'Grup privat · Tu, Alex, Mara, Vlad',
+          avatarText: 'SQ',
+          unreadCount: 2,
+        ),
+        Conversation(
+          id: 'dm:f-alex',
+          kind: ConversationKind.dm,
+          title: 'Alex',
+          subtitle: 'Privat · E2EE',
+          avatarText: 'AL',
+          unreadCount: 1,
+          friendId: 'f-alex',
+        ),
+        Conversation(
+          id: 'dm:f-mara',
+          kind: ConversationKind.dm,
+          title: 'Mara',
+          subtitle: 'Privat · E2EE',
+          avatarText: 'MA',
+          unreadCount: 0,
+          friendId: 'f-mara',
+        ),
+        Conversation(
+          id: 'dm:f-vlad',
+          kind: ConversationKind.dm,
+          title: 'Vlad',
+          subtitle: 'Baterie scăzută (12%)',
+          avatarText: 'VL',
+          unreadCount: 0,
+          friendId: 'f-vlad',
+        ),
+      ],
       messages: initialMessages,
       sos: const SosState(active: false),
       telemetry: MeshTelemetry(
@@ -238,6 +318,7 @@ class MockMeshService extends MeshService {
         me: _snapshot.me,
         friends: _snapshot.friends,
         zones: _snapshot.zones,
+        conversations: _snapshot.conversations,
         messages: _snapshot.messages,
         sos: _snapshot.sos,
         telemetry: _snapshot.telemetry.copyWith(
@@ -258,10 +339,18 @@ class MockMeshService extends MeshService {
         return a.timestamp.compareTo(b.timestamp);
       });
 
+    final fromOther = msg.senderId != _snapshot.me.id;
+    final updatedConvs = _snapshot.conversations
+        .map((c) => c.id == msg.conversationId && fromOther
+            ? c.copyWith(unreadCount: c.unreadCount + 1)
+            : c)
+        .toList();
+
     _snapshot = MeshSnapshot(
       me: _snapshot.me,
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: updatedConvs,
       messages: updated,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(
@@ -275,24 +364,31 @@ class MockMeshService extends MeshService {
   }
 
   @override
-  void sendSquadMessage(String text) {
+  void sendMessage(String conversationId, String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    final convIdx =
+        _snapshot.conversations.indexWhere((c) => c.id == conversationId);
+    if (convIdx != -1 && _snapshot.conversations[convIdx].readOnly) return;
+    final isChannel =
+        convIdx != -1 && _snapshot.conversations[convIdx].kind == ConversationKind.channel;
+
     _enqueueMessage(
       MeshMessage(
-        msgId: 'sq-${_randomHex(4)}',
-        type: PacketType.squadChat,
-        priority: QoSPriority.normalP2,
-        ttl: 6,
+        msgId: 'msg-${_randomHex(4)}',
+        conversationId: conversationId,
+        type: isChannel ? PacketType.zonePulse : PacketType.squadChat,
+        priority: isChannel ? QoSPriority.backgroundP3 : QoSPriority.normalP2,
+        ttl: isChannel ? 4 : 6,
         hopCount: 0,
         senderId: _snapshot.me.id,
         senderName: 'Tu',
         text: trimmed,
         timestamp: DateTime.now(),
         verifiedEd25519: false,
-        encryptedE2EE: true,
+        encryptedE2EE: !isChannel,
         hopTrace: [
-          'Tu (AES-GCM)',
+          isChannel ? 'Tu (Public)' : 'Tu (AES-GCM)',
           '${_snapshot.telemetry.activeBlePeers} peers BLE',
         ],
       ),
@@ -300,8 +396,59 @@ class MockMeshService extends MeshService {
   }
 
   @override
-  void sendQuickStatus(String status) {
-    sendSquadMessage('[Status] $status');
+  void sendSquadMessage(String text) {
+    sendMessage('group:squad-bp42', text);
+  }
+
+  @override
+  void sendQuickStatus(String conversationId, String status) {
+    sendMessage(conversationId, status);
+  }
+
+  @override
+  void markConversationRead(String conversationId) {
+    final idx =
+        _snapshot.conversations.indexWhere((c) => c.id == conversationId);
+    if (idx == -1 || _snapshot.conversations[idx].unreadCount == 0) return;
+    _snapshot = MeshSnapshot(
+      me: _snapshot.me,
+      friends: _snapshot.friends,
+      zones: _snapshot.zones,
+      conversations: _snapshot.conversations
+          .map((c) => c.id == conversationId ? c.copyWith(unreadCount: 0) : c)
+          .toList(),
+      messages: _snapshot.messages,
+      sos: _snapshot.sos,
+      telemetry: _snapshot.telemetry,
+    );
+    notifyListeners();
+  }
+
+  @override
+  String createGroup(String title) {
+    final clean = title.trim().isEmpty ? 'Grup Nou' : title.trim();
+    final id = 'group:${_randomHex(3)}';
+    final newConv = Conversation(
+      id: id,
+      kind: ConversationKind.group,
+      title: clean,
+      subtitle: 'Grup privat · E2EE',
+      avatarText: clean.length >= 2
+          ? clean.substring(0, 2).toUpperCase()
+          : clean.toUpperCase(),
+      unreadCount: 0,
+    );
+    _snapshot = MeshSnapshot(
+      me: _snapshot.me,
+      friends: _snapshot.friends,
+      zones: _snapshot.zones,
+      conversations: [newConv, ..._snapshot.conversations],
+      messages: _snapshot.messages,
+      sos: _snapshot.sos,
+      telemetry: _snapshot.telemetry,
+    );
+    notifyListeners();
+    return id;
   }
 
   @override
@@ -329,6 +476,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me,
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: SosState(
         active: true,
@@ -344,6 +492,7 @@ class MockMeshService extends MeshService {
     _enqueueMessage(
       MeshMessage(
         msgId: sosId,
+        conversationId: 'group:squad-bp42',
         type: PacketType.sos,
         priority: QoSPriority.criticalP0,
         ttl: 12,
@@ -366,6 +515,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me,
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: const SosState(active: false),
       telemetry: _snapshot.telemetry,
@@ -384,6 +534,7 @@ class MockMeshService extends MeshService {
               : f)
           .toList(),
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry,
@@ -397,6 +548,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me.copyWith(ghostMode: !_snapshot.me.ghostMode),
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry,
@@ -417,6 +569,7 @@ class MockMeshService extends MeshService {
           .map((f) => f.id == friendId ? f.copyWith(isLostPhone: nextLost) : f)
           .toList(),
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry,
@@ -426,6 +579,7 @@ class MockMeshService extends MeshService {
       _enqueueMessage(
         MeshMessage(
           msgId: 'lost-${_randomHex(4)}',
+          conversationId: 'group:squad-bp42',
           type: PacketType.lostPhone,
           priority: QoSPriority.backgroundP3,
           ttl: 10,
@@ -433,7 +587,7 @@ class MockMeshService extends MeshService {
           senderId: _snapshot.me.id,
           senderName: 'AirTag Mesh',
           text:
-              'Telefonul lui ${target.name} marcat PIERDUT. Nodurile BLE din apropiere raportează locația discret.',
+              'Telefonul lui ${target.name} marcat PIERDUT. Nodurile BLE din apropiere raportează locația discret către Squad & Lost & Found.',
           timestamp: DateTime.now(),
           verifiedEd25519: true,
           encryptedE2EE: false,
@@ -465,27 +619,14 @@ class MockMeshService extends MeshService {
                 : z,
           )
           .toList(),
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
-      telemetry: _snapshot.telemetry,
-    );
-
-    _enqueueMessage(
-      MeshMessage(
-        msgId: 'vp-${_randomHex(4)}',
-        type: PacketType.zonePulse,
-        priority: QoSPriority.backgroundP3,
-        ttl: 4,
-        hopCount: 0,
-        senderId: _snapshot.me.id,
-        senderName: 'Vibe Pulse',
-        text: '${zone.name}: ${isHype ? '🔥 Hype mare' : '🚧 Foarte aglomerat'}',
-        timestamp: DateTime.now(),
-        verifiedEd25519: false,
-        encryptedE2EE: false,
-        hopTrace: const ['Tu (P3 Background)', 'Mesh Local'],
+      telemetry: _snapshot.telemetry.copyWith(
+        packetsForwarded: _snapshot.telemetry.packetsForwarded + 1,
       ),
     );
+    notifyListeners();
   }
 
   @override
@@ -494,6 +635,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me.copyWith(medicalCard: card),
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry,
@@ -513,6 +655,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me,
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(
@@ -534,6 +677,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me,
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(
@@ -550,6 +694,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me.copyWith(headingDeg: ((deg % 360) + 360) % 360),
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry,
@@ -575,6 +720,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me.copyWith(delta: clamped),
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(
@@ -592,6 +738,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me,
       friends: _snapshot.friends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(networkMode: mode),
@@ -606,6 +753,7 @@ class MockMeshService extends MeshService {
         me: _snapshot.me,
         friends: _snapshot.friends,
         zones: _snapshot.zones,
+        conversations: _snapshot.conversations,
         messages: _snapshot.messages,
         sos: _snapshot.sos,
         telemetry: _snapshot.telemetry.copyWith(
@@ -619,6 +767,7 @@ class MockMeshService extends MeshService {
     _enqueueMessage(
       MeshMessage(
         msgId: 'org-${_randomHex(4)}',
+        conversationId: 'channel:official',
         type: PacketType.officialAlert,
         priority: QoSPriority.highP1,
         ttl: 10,
@@ -666,6 +815,7 @@ class MockMeshService extends MeshService {
       me: _snapshot.me,
       friends: movedFriends,
       zones: _snapshot.zones,
+      conversations: _snapshot.conversations,
       messages: _snapshot.messages,
       sos: _snapshot.sos,
       telemetry: _snapshot.telemetry.copyWith(

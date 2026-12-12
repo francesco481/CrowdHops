@@ -15,6 +15,46 @@ enum NetworkMode { meshOffline, onlineFailover }
 
 enum ZoneKind { stage, bar, medical, gate, lostFound }
 
+enum ConversationKind { dm, group, channel }
+
+class Conversation {
+  final String id;
+  final ConversationKind kind;
+  final String title;
+  final String subtitle;
+  final String avatarText;
+  final bool verified;
+  final bool readOnly;
+  final int unreadCount;
+  final String? friendId;
+
+  const Conversation({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    required this.avatarText,
+    this.verified = false,
+    this.readOnly = false,
+    required this.unreadCount,
+    this.friendId,
+  });
+
+  Conversation copyWith({int? unreadCount}) {
+    return Conversation(
+      id: id,
+      kind: kind,
+      title: title,
+      subtitle: subtitle,
+      avatarText: avatarText,
+      verified: verified,
+      readOnly: readOnly,
+      unreadCount: unreadCount ?? this.unreadCount,
+      friendId: friendId,
+    );
+  }
+}
+
 /// 4-byte festival-relative coordinates in meters from Beach, Please! anchor.
 class GeoDelta4 {
   final int dx;
@@ -126,6 +166,7 @@ class FestivalZone {
 
 class MeshMessage {
   final String msgId;
+  final String conversationId;
   final PacketType type;
   final QoSPriority priority;
   final int ttl;
@@ -140,6 +181,7 @@ class MeshMessage {
 
   const MeshMessage({
     required this.msgId,
+    required this.conversationId,
     required this.type,
     required this.priority,
     required this.ttl,
@@ -299,6 +341,7 @@ class MeshSnapshot {
   final LocalUserState me;
   final List<FriendNode> friends;
   final List<FestivalZone> zones;
+  final List<Conversation> conversations;
   final List<MeshMessage> messages;
   final SosState sos;
   final MeshTelemetry telemetry;
@@ -307,6 +350,7 @@ class MeshSnapshot {
     required this.me,
     required this.friends,
     required this.zones,
+    required this.conversations,
     required this.messages,
     required this.sos,
     required this.telemetry,

@@ -163,8 +163,8 @@ class _RadarScreenState extends State<RadarScreen> {
           const SizedBox(height: 12),
           Expanded(
             child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -185,9 +185,10 @@ class _RadarScreenState extends State<RadarScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
                     SizedBox(
-                      width: 220,
-                      height: 220,
+                      width: 196,
+                      height: 196,
                       child: CustomPaint(
                         painter: _DialPainter(
                           targetAngleRad: relAngle * math.pi / 180.0,
@@ -202,14 +203,15 @@ class _RadarScreenState extends State<RadarScreen> {
                               Text(
                                 '$dist m',
                                 style: const TextStyle(
-                                  fontSize: 46,
+                                  fontSize: 42,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
                               Text(
                                 'spre ${cardinalDirection(absBearing)} · ${formatAgeSeconds(target.lastSeenAt, now)}',
+                                textAlign: TextAlign.center,
                                 style: const TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   color: CrowdHopsColors.muted,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -219,15 +221,19 @@ class _RadarScreenState extends State<RadarScreen> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 12),
                     Column(
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Direcția ta: ${me.headingDeg.round()}°',
-                              style: const TextStyle(
-                                  fontSize: 12, color: CrowdHopsColors.muted),
+                            Expanded(
+                              child: Text(
+                                'Direcția ta: ${me.headingDeg.round()}°',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 12, color: CrowdHopsColors.muted),
+                              ),
                             ),
                             const Text(
                               'Rotește telefonul',

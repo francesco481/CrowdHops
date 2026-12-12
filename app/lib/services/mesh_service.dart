@@ -6,8 +6,11 @@ import '../domain/models.dart';
 abstract class MeshService extends ChangeNotifier {
   MeshSnapshot get snapshot;
 
+  void sendMessage(String conversationId, String text);
   void sendSquadMessage(String text);
-  void sendQuickStatus(String status);
+  void sendQuickStatus(String conversationId, String status);
+  void markConversationRead(String conversationId);
+  String createGroup(String title);
   void triggerSos();
   void cancelSos();
   void toggleFindMeFlash([String? targetFriendId]);

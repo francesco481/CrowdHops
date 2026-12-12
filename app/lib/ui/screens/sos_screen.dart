@@ -212,7 +212,7 @@ class _SosScreenState extends State<SosScreen>
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: CrowdHopsColors.green,
+                          color: CrowdHopsColors.mint,
                         ),
                       ),
                   ],
@@ -253,7 +253,7 @@ class _SosScreenState extends State<SosScreen>
                   width: double.infinity,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: CrowdHopsColors.neon,
+                      backgroundColor: Colors.white,
                       foregroundColor: Colors.black,
                     ),
                     onPressed: () {

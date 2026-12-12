@@ -110,7 +110,7 @@ class DiagnosticsSheet extends StatelessWidget {
                           min: 5,
                           max: 100,
                           value: telemetry.batteryPct.toDouble(),
-                          activeColor: CrowdHopsColors.neon,
+                          activeColor: CrowdHopsColors.instaRose,
                           onChanged: (v) => service.setBatteryPct(v.round()),
                         ),
                         Row(
@@ -168,8 +168,8 @@ class DiagnosticsSheet extends StatelessWidget {
                             Expanded(
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: CrowdHopsColors.neon,
-                                  foregroundColor: Colors.black,
+                                  backgroundColor: CrowdHopsColors.instaRose,
+                                  foregroundColor: Colors.white,
                                 ),
                                 onPressed: () {
                                   service.injectOfficialAlert(
