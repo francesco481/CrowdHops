@@ -6,6 +6,7 @@ import 'domain/models.dart';
 import 'services/mesh_service.dart';
 import 'ui/screens/chat_screen.dart';
 import 'ui/screens/map_screen.dart';
+import 'ui/screens/onboarding_screen.dart';
 import 'ui/screens/radar_screen.dart';
 import 'ui/screens/sos_screen.dart';
 import 'ui/theme/crowdhops_theme.dart';
@@ -40,7 +41,10 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
     super.initState();
     _ownsService = widget.service == null;
     _service = widget.service ??
-        LocalMeshService(keyVault: KeyVault(SecureSecretStore()));
+        LocalMeshService(
+          keyVault: KeyVault(SecureSecretStore()),
+          requireOnboarding: true,
+        );
   }
 
   @override
@@ -77,6 +81,9 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot> {
         animation: _service,
         builder: (context, _) {
           final snapshot = _service.snapshot;
+          if (snapshot.me.needsOnboarding) {
+            return OnboardingScreen(service: _service);
+          }
           final banner = snapshot.activeBanner;
           final l10n = L10n(snapshot.me.language);
           return Scaffold(

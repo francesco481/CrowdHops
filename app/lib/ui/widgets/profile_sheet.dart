@@ -180,11 +180,144 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           ),
                         ),
                         const SizedBox(height: 12),
+                        if (snapshot.friends.isNotEmpty) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(11),
+                            decoration: BoxDecoration(
+                              color: CrowdHopsColors.red.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: CrowdHopsColors.red.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.lock_outline,
+                                      size: 15,
+                                      color: Color(0xFFFCA5A5),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        l10n.renameLockedNotice(
+                                            snapshot.friends.length),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFFFCA5A5),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final f in snapshot.friends)
+                                      InputChip(
+                                        label: Text(
+                                          f.name,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        deleteIcon: const Icon(
+                                          Icons.person_remove_outlined,
+                                          size: 15,
+                                          color: Color(0xFFFCA5A5),
+                                        ),
+                                        deleteButtonTooltipMessage:
+                                            l10n.disconnectFriendBtn,
+                                        backgroundColor:
+                                            CrowdHopsColors.surface2,
+                                        side: const BorderSide(
+                                          color: CrowdHopsColors.border,
+                                        ),
+                                        onDeleted: () =>
+                                            widget.service.removeFriend(f.id),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: CrowdHopsColors.red,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    icon: const Icon(
+                                        Icons.link_off_rounded,
+                                        size: 16),
+                                    label: Text(
+                                      l10n.disconnectAllBtn(
+                                          snapshot.friends.length),
+                                    ),
+                                    onPressed: () async {
+                                      final names = snapshot.friends
+                                          .map((f) => f.name)
+                                          .join(', ');
+                                      final confirmed = await showDialog<bool>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          backgroundColor:
+                                              CrowdHopsColors.surface,
+                                          title: Text(
+                                              l10n.disconnectAllConfirmTitle),
+                                          content: Text(
+                                            l10n.disconnectAllConfirmBody(
+                                                names),
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              color: CrowdHopsColors.muted,
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.of(ctx).pop(false),
+                                              child: Text(
+                                                  l10n.t('Anulează', 'Cancel')),
+                                            ),
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    CrowdHopsColors.red,
+                                                foregroundColor: Colors.white,
+                                              ),
+                                              onPressed: () =>
+                                                  Navigator.of(ctx).pop(true),
+                                              child: Text(
+                                                  l10n.disconnectFriendBtn),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirmed != true || !mounted) return;
+                                      widget.service.disconnectAllFriends();
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         Row(
                           children: [
                             Expanded(
                               child: TextField(
                                 controller: _firstCtrl,
+                                enabled: snapshot.friends.isEmpty,
                                 decoration: InputDecoration(
                                   labelText: l10n.firstName,
                                   filled: true,
@@ -200,6 +333,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                             Expanded(
                               child: TextField(
                                 controller: _lastCtrl,
+                                enabled: snapshot.friends.isEmpty,
                                 decoration: InputDecoration(
                                   labelText: l10n.lastName,
                                   filled: true,
@@ -221,67 +355,20 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               backgroundColor: Colors.white,
                               foregroundColor: Colors.black,
                             ),
-                            onPressed: () async {
-                              final nextFirst = _firstCtrl.text.trim();
-                              final nextLast = _lastCtrl.text.trim();
-                              final nameChanged = (nextFirst.isNotEmpty &&
-                                      nextFirst != me.firstName) ||
-                                  (nextLast.isNotEmpty &&
-                                      nextLast != me.lastName);
-                              if (!nameChanged) {
-                                setState(() => _saved = true);
-                                return;
-                              }
-                              final confirmed = await showDialog<bool>(
-                                context: context,
-                                builder: (ctx) => AlertDialog(
-                                  backgroundColor: CrowdHopsColors.surface,
-                                  title: Text(
-                                    l10n.t(
-                                      'Resetezi identitatea?',
-                                      'Reset your identity?',
-                                    ),
-                                  ),
-                                  content: Text(
-                                    l10n.t(
-                                      'Schimbarea numelui sau prenumelui după prima conectare șterge definitiv tot istoricul de mesaje, prietenii și cheile, iar vechii prieteni nu te vor mai putea contacta.',
-                                      'Changing your first or last name after initial connection permanently deletes all message history, friends, and keys, making your previous identity unreachable.',
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: CrowdHopsColors.muted,
-                                    ),
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.of(ctx).pop(false),
-                                      child: Text(l10n.t('Anulează', 'Cancel')),
-                                    ),
-                                    ElevatedButton(
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: CrowdHopsColors.red,
-                                        foregroundColor: Colors.white,
-                                      ),
-                                      onPressed: () =>
-                                          Navigator.of(ctx).pop(true),
-                                      child: Text(
-                                        l10n.t(
-                                          'Șterge și salvează',
-                                          'Wipe & Save',
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                              if (confirmed != true || !mounted) return;
-                              widget.service.updateProfile(
-                                firstName: nextFirst,
-                                lastName: nextLast,
-                              );
-                              setState(() => _saved = true);
-                            },
+                            onPressed: snapshot.friends.isNotEmpty
+                                ? null
+                                : () {
+                                    final nextFirst = _firstCtrl.text.trim();
+                                    final nextLast = _lastCtrl.text.trim();
+                                    if (nextFirst.isEmpty || nextLast.isEmpty) {
+                                      return;
+                                    }
+                                    widget.service.updateProfile(
+                                      firstName: nextFirst,
+                                      lastName: nextLast,
+                                    );
+                                    setState(() => _saved = true);
+                                  },
                             child: Text(l10n.saveName),
                           ),
                         ),

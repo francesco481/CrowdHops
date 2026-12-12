@@ -43,6 +43,7 @@ class LocalMeshService extends MeshService {
   final Future<LocalMeshStore> Function()? _storeFactory;
   final MeshTransport? _injectedTransport;
   final bool _autoTick;
+  final bool _requireOnboarding;
 
   late LocalMeshStore _store;
   late MeshTransport _transport;
@@ -76,12 +77,14 @@ class LocalMeshService extends MeshService {
     Future<LocalMeshStore> Function()? storeFactory,
     MeshTransport? transport,
     bool autoTick = true,
+    bool requireOnboarding = false,
   })  : _crypto = crypto ?? MeshCrypto(),
         _router = router ?? MeshRouter(),
         _keyVault = keyVault ?? KeyVault(MemorySecretStore()),
         _storeFactory = storeFactory,
         _injectedTransport = transport,
-        _autoTick = autoTick {
+        _autoTick = autoTick,
+        _requireOnboarding = requireOnboarding {
     _snapshot = _buildInitialSeedSnapshot();
     unawaited(initialize());
   }
@@ -172,11 +175,20 @@ class LocalMeshService extends MeshService {
     final unixSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final ephem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, unixSec);
 
+    final resolvedFirst = identity.firstName.trim().isNotEmpty
+        ? identity.firstName
+        : _snapshot.me.firstName;
+    final resolvedLast = identity.lastName.trim().isNotEmpty
+        ? identity.lastName
+        : _snapshot.me.lastName;
+    final stillNeedsOnboarding =
+        _requireOnboarding && (resolvedFirst.trim().isEmpty || resolvedLast.trim().isEmpty);
+
     _snapshot = _copySnapshot(
       me: LocalUserState(
         id: identity.userId,
-        firstName: identity.firstName,
-        lastName: identity.lastName,
+        firstName: resolvedFirst,
+        lastName: resolvedLast,
         delta: _snapshot.me.delta,
         headingDeg: _snapshot.me.headingDeg,
         ghostMode: identity.ghostMode,
@@ -187,16 +199,20 @@ class LocalMeshService extends MeshService {
         flashHue: _snapshot.me.flashHue,
         squadCode: identity.squadId,
         medicalCard: identity.medicalCard,
+        needsOnboarding: stillNeedsOnboarding,
       ),
-      friends: storedFriends.isNotEmpty ? storedFriends : _snapshot.friends,
+      friends: storedFriends,
       conversations: storedConvs.isNotEmpty ? storedConvs : _snapshot.conversations,
-      messages: storedMsgs.isNotEmpty ? storedMsgs : _snapshot.messages,
+      messages: storedMsgs,
       notifications: storedNotifs,
       telemetry: _snapshot.telemetry.copyWith(
         ephemeralIdHex: WireCodec.bytesToHex(ephem),
         seenCacheSize: _router.seenCacheSize,
       ),
     );
+    if (resolvedFirst != identity.firstName || resolvedLast != identity.lastName) {
+      await _persistIdentity();
+    }
 
     _transport = _injectedTransport ??
         (!kIsWeb &&
@@ -1380,17 +1396,115 @@ class LocalMeshService extends MeshService {
   }
 
   @override
+  void completeOnboarding({required String firstName, required String lastName}) {
+    final cleanFirst = firstName.trim();
+    final cleanLast = lastName.trim();
+    if (cleanFirst.isEmpty || cleanLast.isEmpty) return;
+
+    _snapshot = _copySnapshot(
+      me: _snapshot.me.copyWith(
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        needsOnboarding: false,
+      ),
+    );
+    notifyListeners();
+    if (_initialized) {
+      unawaited(_persistIdentity());
+      unawaited(_publishLocalBeacon());
+    }
+  }
+
+  @override
+  void removeFriend(String friendId) {
+    final target =
+        _snapshot.friends.where((f) => f.id == friendId).firstOrNull;
+    if (target == null) return;
+
+    _qrContacts.remove(friendId);
+    _friendPubKeys.remove(target.ephemeralIdHex);
+    final dmId = 'dm:$friendId';
+
+    _snapshot = _copySnapshot(
+      friends: _snapshot.friends.where((f) => f.id != friendId).toList(),
+      conversations:
+          _snapshot.conversations.where((c) => c.id != dmId).toList(),
+      messages:
+          _snapshot.messages.where((m) => m.conversationId != dmId).toList(),
+    );
+    notifyListeners();
+
+    unawaited(_removeFriendPersistenceAsync(friendId, dmId));
+  }
+
+  Future<void> _removeFriendPersistenceAsync(String friendId, String dmId) async {
+    try {
+      await _keyVault.removeContact(friendId);
+    } on Object catch (_) {}
+    if (_initialized) {
+      await _store.deleteFriend(friendId);
+      await _store.deleteConversation(dmId);
+    }
+  }
+
+  @override
+  void disconnectAllFriends() {
+    if (_snapshot.friends.isEmpty) return;
+    final contactIds = _qrContacts.keys.toList();
+    final officialOnly = _snapshot.conversations
+        .where((c) => c.id == 'channel:official')
+        .toList();
+    _qrContacts.clear();
+    _friendPubKeys.clear();
+    _groupSquadKeys.clear();
+    _router.resetAllState();
+
+    _snapshot = _copySnapshot(
+      friends: const [],
+      conversations: officialOnly,
+      messages: _snapshot.messages
+          .where((m) => m.conversationId == 'channel:official')
+          .toList(),
+      notifications: const [],
+      clearBanner: true,
+      clearMeeting: true,
+      telemetry: _snapshot.telemetry.copyWith(seenCacheSize: 0),
+    );
+    notifyListeners();
+    unawaited(_disconnectAllPersistenceAsync(contactIds));
+  }
+
+  Future<void> _disconnectAllPersistenceAsync(List<String> contactIds) async {
+    for (final id in contactIds) {
+      try {
+        await _keyVault.removeContact(id);
+      } on Object catch (_) {}
+    }
+    if (_initialized) {
+      await _store.wipeAllHistoryAndKeys();
+      for (final c in _snapshot.conversations) {
+        await _store.upsertConversation(c);
+      }
+    }
+  }
+
+  @override
   void updateProfile({required String firstName, required String lastName}) {
+    // Must disconnect from all friends before changing first/last name.
+    if (_snapshot.friends.isNotEmpty) return;
+
     final cleanFirst =
         firstName.trim().isEmpty ? _snapshot.me.firstName : firstName.trim();
     final cleanLast =
         lastName.trim().isEmpty ? _snapshot.me.lastName : lastName.trim();
+    if (cleanFirst.isEmpty || cleanLast.isEmpty) return;
     if (cleanFirst == _snapshot.me.firstName &&
-        cleanLast == _snapshot.me.lastName) {
+        cleanLast == _snapshot.me.lastName &&
+        !_snapshot.me.needsOnboarding) {
       return;
     }
 
-    // Changing first/last name after first connection burns all chat/friend history
+    // Changing first/last name after disconnecting burns any remaining history
     // and rotates cryptographic keys so the old identity becomes unreachable.
     final officialOnly = _snapshot.conversations
         .where((c) => c.id == 'channel:official')
@@ -1402,6 +1516,7 @@ class LocalMeshService extends MeshService {
       me: _snapshot.me.copyWith(
         firstName: cleanFirst,
         lastName: cleanLast,
+        needsOnboarding: false,
       ),
       friends: const [],
       conversations: officialOnly,
@@ -1832,11 +1947,11 @@ class LocalMeshService extends MeshService {
     ];
 
     return MeshSnapshot(
-      me: const LocalUserState(
+      me: LocalUserState(
         id: 'me-local',
-        firstName: 'Andrei',
-        lastName: 'Popescu',
-        delta: GeoDelta4(dx: -35, dy: -15),
+        firstName: _requireOnboarding ? '' : 'Andrei',
+        lastName: _requireOnboarding ? '' : 'Popescu',
+        delta: const GeoDelta4(dx: -35, dy: -15),
         headingDeg: 18,
         ghostMode: false,
         autoBatterySaver: true,
@@ -1845,12 +1960,13 @@ class LocalMeshService extends MeshService {
         flashSyncActive: false,
         flashHue: 155,
         squadCode: 'BP26-NEON-7C4D',
-        medicalCard: MedicalCard(
+        medicalCard: const MedicalCard(
           bloodType: 'A+',
           allergies: 'Penicilină',
           conditions: 'Astm ușor (inhalator în rucsac)',
           emergencyContact: 'Alex (+40 722 000 112)',
         ),
+        needsOnboarding: _requireOnboarding,
       ),
       friends: [
         FriendNode(

@@ -407,6 +407,7 @@ class LocalUserState {
   final int flashHue;
   final String squadCode;
   final MedicalCard medicalCard;
+  final bool needsOnboarding;
 
   const LocalUserState({
     required this.id,
@@ -422,6 +423,7 @@ class LocalUserState {
     required this.flashHue,
     required this.squadCode,
     required this.medicalCard,
+    this.needsOnboarding = false,
   });
 
   String get fullName => '$firstName $lastName'.trim();
@@ -444,6 +446,7 @@ class LocalUserState {
     AppLanguage? language,
     bool? flashSyncActive,
     MedicalCard? medicalCard,
+    bool? needsOnboarding,
   }) {
     return LocalUserState(
       id: id,
@@ -459,6 +462,7 @@ class LocalUserState {
       flashHue: flashHue,
       squadCode: squadCode,
       medicalCard: medicalCard ?? this.medicalCard,
+      needsOnboarding: needsOnboarding ?? this.needsOnboarding,
     );
   }
 }

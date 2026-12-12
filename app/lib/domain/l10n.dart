@@ -167,6 +167,41 @@ class L10n {
   String get firstName => t('Prenume', 'First name');
   String get lastName => t('Nume', 'Last name');
   String get saveName => t('Salvează numele', 'Save name');
+
+  // First-run Onboarding
+  String get onboardingTitle => t('Bun venit la CrowdHops', 'Welcome to CrowdHops');
+  String get onboardingSub => t(
+        'Introdu numele și prenumele tău pentru a te conecta cu prietenii prin Bluetooth (fără internet), pentru SOS și pentru Lost & Found.',
+        'Enter your first and last name to connect with friends over Bluetooth (offline), SOS, and Lost & Found.',
+      );
+  String get onboardingNameRequired => t(
+        'Te rugăm să completezi atât prenumele, cât și numele.',
+        'Please enter both your first name and last name.',
+      );
+  String get continueBtn => t('Continuă', 'Continue');
+
+  // Disconnect friends before rename
+  String connectedFriendsTitle(int count) => t(
+        'Prieteni conectați ($count)',
+        'Connected friends ($count)',
+      );
+  String renameLockedNotice(int count) => t(
+        'Pentru a schimba numele sau prenumele, trebuie mai întâi să te deconectezi de la prietenie cu toți cei $count prieteni conectați.',
+        'Before changing your first or last name, you must first disconnect from all $count connected friends.',
+      );
+  String get disconnectFriendBtn => t('Deconectează', 'Disconnect');
+  String disconnectAllBtn(int count) => t(
+        'Deconectează-te de la toți prietenii ($count)',
+        'Disconnect from all friends ($count)',
+      );
+  String get disconnectAllConfirmTitle => t(
+        'Te deconectezi de la toți prietenii?',
+        'Disconnect from all friends?',
+      );
+  String disconnectAllConfirmBody(String names) => t(
+        'Vei întrerupe prietenia și conversațiile cu: $names. După deconectare vei putea schimba numele și prenumele.',
+        'You will disconnect and remove chats with: $names. After disconnecting you can change your first and last name.',
+      );
   String get pushInAppTitle => t('Notificări Push & In-App', 'Push & In-App Notifications');
   String get pushInAppSub => t(
         'Alerte instant pentru mesaje, SOS și Lost & Found',

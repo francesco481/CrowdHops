@@ -85,9 +85,11 @@ abstract class LocalMeshStore {
 
   Future<List<FriendNode>> loadFriends();
   Future<void> upsertFriend(FriendNode friend);
+  Future<void> deleteFriend(String friendId);
 
   Future<List<Conversation>> loadConversations();
   Future<void> upsertConversation(Conversation conv);
+  Future<void> deleteConversation(String conversationId);
 
   Future<List<MeshMessage>> loadMessages({int limit = 300});
   Future<void> saveMessage(MeshMessage msg);
@@ -145,12 +147,23 @@ class InMemoryMeshStore implements LocalMeshStore {
   }
 
   @override
+  Future<void> deleteFriend(String friendId) async {
+    _friends.remove(friendId);
+  }
+
+  @override
   Future<List<Conversation>> loadConversations() async =>
       _conversations.values.toList();
 
   @override
   Future<void> upsertConversation(Conversation conv) async {
     _conversations[conv.id] = conv;
+  }
+
+  @override
+  Future<void> deleteConversation(String conversationId) async {
+    _conversations.remove(conversationId);
+    _messages.removeWhere((m) => m.conversationId == conversationId);
   }
 
   @override
@@ -485,6 +498,11 @@ class SqliteMeshStore implements LocalMeshStore {
   }
 
   @override
+  Future<void> deleteFriend(String friendId) async {
+    await _database.delete('friends', where: 'id = ?', whereArgs: [friendId]);
+  }
+
+  @override
   Future<List<Conversation>> loadConversations() async {
     final rows = await _database.query('conversations');
     return rows
@@ -521,6 +539,12 @@ class SqliteMeshStore implements LocalMeshStore {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  @override
+  Future<void> deleteConversation(String conversationId) async {
+    await _database.delete('conversations', where: 'id = ?', whereArgs: [conversationId]);
+    await _database.delete('messages', where: 'conversation_id = ?', whereArgs: [conversationId]);
   }
 
   @override
