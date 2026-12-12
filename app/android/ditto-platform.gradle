@@ -1,0 +1,6 @@
+// Ditto 5.2.0 pins compileSdk 34. Match the API 35 platform used by other plugins.
+pluginManager.withPlugin('com.android.library') {
+    project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+        dsl.compileSdk = 35
+    }
+}

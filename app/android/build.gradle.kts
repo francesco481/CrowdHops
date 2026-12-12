@@ -15,6 +15,10 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+project(":ditto_live") {
+    apply(from = rootProject.file("ditto-platform.gradle"))
+}
+
 subprojects {
     project.evaluationDependsOn(":app")
 }
