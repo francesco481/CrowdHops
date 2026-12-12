@@ -278,13 +278,10 @@ footer p{font-size:15px;color:#5c5666}
   <h2>Ce poate și ce nu poate încă</h2>
   <div>
     <details open><summary>Merge complet fără internet?</summary><p>La fața locului, da. Înainte, instalezi aplicația și o deschizi o dată cu internet. Tot atunci se descarcă și programul.</p></details>
-    <details><summary>Pe ce telefoane?</summary><p>Deocamdată pe iPhone. Găsirea precisă cere un model cu cip UWB.</p></details>
-    <details><summary>Merge cu telefonul în buzunar?</summary><p>Nu ne bazăm pe asta. iOS poate opri sincronizarea în fundal, așa că demo-ul ține aplicația deschisă.</p></details>
     <details><summary>Cine îmi vede poziția?</summary><p>Doar cine are cheia grupului. Pozițiile sunt criptate, iar telefoanele care le duc mai departe nu le pot citi. Codul QR conține cheia, deci nu lăsa un străin să îl fotografieze.</p></details>
     <details><summary>Ce se întâmplă când nu mai există drum?</summary><p>Ultima poziție rămâne pe ecran, împreună cu vechimea ei. După 30 de minute, prietenul apare ca pierdut.</p></details>
-    <details><summary>Ce ați construit voi?</summary><p>Ditto mută datele între telefoane. Grupurile, criptarea, radarul și partea de AI sunt făcute de noi.</p></details>
+    <details><summary>Ce am construit?</summary><p>Ditto mută datele între telefoane. Grupurile, criptarea, radarul și partea de AI sunt făcute de noi.</p></details>
     <details><summary>E un serviciu de urgență?</summary><p>Nu. Într-o urgență, suni la 112 sau mergi la echipa medicală de la fața locului.</p></details>
-    <details id="oficial"><summary>E un produs oficial <span class="loc">NIBIRU</span>?</summary><p>Nu. E un proiect independent, făcut la hackathonul HackStage, pentru un loc ca acesta.</p></details>
   </div>
 </div></section>
 </main>
@@ -323,7 +320,7 @@ const vio = new IntersectionObserver(es=>es.forEach(e=>visible[e.isIntersecting?
 const hc=$('hc'), camp=$('camp'), tu=$('tu');
 const SH=['#d9574a','#3f9aa0','#e0b04a','#4f6fc0','#f2efe6','#e08a62','#2f5d73','#9a78b8'], HAIR=['#22160f','#3a2417','#5b3b1f','#171717','#8a6a3a'];
 pal();
-if(!NUME_REALE){document.querySelectorAll('.loc').forEach(e=>e.textContent=e.closest('h1')?'festival':'festivalului');$('oficial').remove();$('viz').remove();document.title='CrowdHops la festival'}
+if(!NUME_REALE){document.querySelectorAll('.loc').forEach(e=>e.textContent=e.closest('h1')?'festival':'festivalului');$('oficial')?.remove();$('viz')?.remove();document.title='CrowdHops la festival'}
 let W=0,H=0,g,base,people=[],nodes=[],me,ana,R=130,avoid=[],stage,route=null,pk=null,wait=0,last=0,rings=[],heroT=0,bad=false;
 
 function person(c,p,o={}){
