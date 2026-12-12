@@ -1,4 +1,4 @@
-name: CrowdHops Build & Test
+name: CrowdHops Build & Release
 
 on:
   push:
@@ -7,9 +7,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
 jobs:
-  test-and-android-apk:
-    name: Test & Build Android APK
+  test-and-build:
+    name: Test, Android APK & Web Jury Portal
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,18 +40,57 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Analyze Dart code
-        run: flutter analyze --no-fatal-infos
-
-      - name: Run unit & integration tests
-        run: flutter test
+      - name: Analyze & test
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test
 
       - name: Build Android Release APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/CrowdHops.apk
 
-      - name: Upload CrowdHops APK Artifact
+      - name: Build Web PWA + Jury Portal
+        run: flutter build web --release --base-href /CrowdHops/
+
+      - name: Upload CrowdHops.apk artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: crowdhops-android-release
-          path: app/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
+          name: CrowdHops-APK
+          path: app/build/app/outputs/flutter-apk/CrowdHops.apk
+          retention-days: 30
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/build/web
+
+      - name: Publish Direct APK to GitHub Releases (latest)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/app/outputs/flutter-apk/CrowdHops.apk --clobber
+          else
+            gh release create "$TAG" build/app/outputs/flutter-apk/CrowdHops.apk \
+              --title "CrowdHops Latest Preview" \
+              --notes "1-click Android APK (Bluetooth BLE + Nearby Connections offline mesh)." \
+              --prerelease
+          fi
+
+  deploy-pages:
+    name: Deploy Jury Web Portal (GitHub Pages)
+    if: github.event_name != 'pull_request'
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
