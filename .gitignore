@@ -1,9 +1,35 @@
-.DS_Store
+# Chei și date de acces: nu ajung niciodată în git
+.env
+.env.*
+!.env.template
+Env.swift
+*.pem
+*.key
+*.p8
+secrets/
+
+# Swift / Xcode
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Flutter / Dart
 .dart_tool/
 .packages
 build/
-app/.dart_tool/
-app/build/
 app/.flutter-plugins
 app/.flutter-plugins-dependencies
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Bazele de date locale Ditto create de simulare
+sim/data/
+
+# Sistem
+.DS_Store
+Thumbs.db
 *.log
