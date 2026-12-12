@@ -252,7 +252,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Text(
-                  'Doar organizatorul Beach, Please! poate trimite anunțuri și alerte de urgență aici.',
+                  'Doar alerte SOS / urgențe și notificări pentru obiecte pierdute și găsite de la Beach, Please!.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12.5, color: CrowdHopsColors.muted),
                 ),
