@@ -67,6 +67,7 @@ class LocalMeshService extends MeshService {
   final Map<String, Contact> _qrContacts = {};
   final Map<String, SquadKey> _groupSquadKeys = {};
   Future<Identity>? _e2eeInitFuture;
+  int _rekeyEpoch = 0;
 
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _flushTimer;
@@ -717,6 +718,7 @@ class LocalMeshService extends MeshService {
 
   Future<void> _onInboundPacket(InboundPacketEvent event) async {
     if (_disposed) return;
+    final epoch = _rekeyEpoch;
     WireMeshPacket packet;
     try {
       packet = WireMeshPacket.decode(event.rawPacket);
@@ -739,7 +741,7 @@ class LocalMeshService extends MeshService {
         signatureVerified = await _crypto.verifyPacketSignature(packet, pub);
       }
     }
-    if (_disposed) return;
+    if (_disposed || epoch != _rekeyEpoch) return;
 
     final decision = _router.evaluateInbound(
       packet: packet,
@@ -768,14 +770,14 @@ class LocalMeshService extends MeshService {
       DateTime.now().millisecondsSinceEpoch,
     );
 
-    if (_disposed) return;
+    if (_disposed || epoch != _rekeyEpoch) return;
     await _applyDecodedPacketToState(
       packet: packet,
       signatureVerified: signatureVerified,
       peerId: event.peerId,
     );
 
-    if (_disposed) return;
+    if (_disposed || epoch != _rekeyEpoch) return;
     if (decision == IngressDecision.acceptLocalAndForward) {
       await _flushOutboundQueue();
     }
@@ -992,6 +994,45 @@ class LocalMeshService extends MeshService {
           return;
         }
         break;
+
+      case PacketType.unfriend:
+        if (!signatureVerified) return;
+        try {
+          final payload = WireCodec.decodeUnfriendPayload(packet.payload);
+          if (!payload.isAllFriends &&
+              !constantTimeEquals(payload.targetKeyId, _mySenderKeyId)) {
+            return;
+          }
+          final keyIdHex = packet.senderKeyIdHex;
+          final friendId = 'f-$keyIdHex';
+          _qrContacts.remove(keyIdHex);
+          _qrContacts.remove(friendId);
+          _friendPubKeys.remove(keyIdHex);
+          final dmId = 'dm:$friendId';
+          _snapshot = _copySnapshot(
+            friends: _snapshot.friends.where((f) => f.id != friendId).toList(),
+            conversations:
+                _snapshot.conversations.where((c) => c.id != dmId).toList(),
+            messages:
+                _snapshot.messages.where((m) => m.conversationId != dmId).toList(),
+          );
+          if (!_disposed) {
+            notifyListeners();
+          }
+          unawaited(_removeFriendPersistenceAsync(friendId, dmId));
+        } catch (_) {
+          return;
+        }
+        break;
+
+      case PacketType.groupLeave:
+        if (!signatureVerified) return;
+        try {
+          WireCodec.decodeGroupLeavePayload(packet.payload);
+        } catch (_) {
+          return;
+        }
+        break;
     }
   }
 
@@ -1003,6 +1044,7 @@ class LocalMeshService extends MeshService {
   Future<void> publishEncryptedPosition() async {
     if (_disposed || !_initialized || _snapshot.me.ghostMode) return;
     if (_transport.connectedPeerCount == 0) return;
+    final epoch = _rekeyEpoch;
 
     final plain = WireCodec.encodePositionPlaintext(
       delta: _snapshot.me.delta,
@@ -1036,7 +1078,7 @@ class LocalMeshService extends MeshService {
       geoHint: stub.geoHint,
       payload: enc,
     );
-    if (_disposed) return;
+    if (_disposed || epoch != _rekeyEpoch) return;
     _router.enqueueOutbound(packet);
     await _store.recordSeenMsgId(
       packet.msgIdHex,
@@ -1050,7 +1092,7 @@ class LocalMeshService extends MeshService {
     final cipher = _dmCipher;
     if (cipher != null && _qrContacts.isNotEmpty) {
       for (final contact in _qrContacts.values) {
-        if (_disposed) return;
+        if (_disposed || epoch != _rekeyEpoch) return;
         final sealed = await cipher.seal(
           recipient: contact.identity,
           plaintext: plain,
@@ -1482,12 +1524,17 @@ class LocalMeshService extends MeshService {
   }
 
   Future<void> _initGroupKeyAsync(String conversationId, String title) async {
+    final epoch = _rekeyEpoch;
     await _ensureE2eeReady();
-    if (_disposed || !_snapshot.conversations.any((c) => c.id == conversationId)) {
+    if (_disposed ||
+        epoch != _rekeyEpoch ||
+        !_snapshot.conversations.any((c) => c.id == conversationId)) {
       return;
     }
     final key = await SquadKey.fromRootKey(_squadRootKey);
-    if (_disposed || !_snapshot.conversations.any((c) => c.id == conversationId)) {
+    if (_disposed ||
+        epoch != _rekeyEpoch ||
+        !_snapshot.conversations.any((c) => c.id == conversationId)) {
       return;
     }
     _groupSquadKeys[conversationId] = key;
@@ -1842,6 +1889,7 @@ class LocalMeshService extends MeshService {
     _qrContacts.clear();
     _friendPubKeys.clear();
     _groupSquadKeys.clear();
+    _rekeyEpoch++;
     _router.resetAllState();
 
     _snapshot = _copySnapshot(
@@ -1902,6 +1950,9 @@ class LocalMeshService extends MeshService {
     _qrContacts.clear();
     _friendPubKeys.clear();
     _groupSquadKeys.clear();
+    _squadRootKey = _crypto.randomBytes(32);
+    _rekeyEpoch++;
+    final rekeyEpoch = _rekeyEpoch;
     _router.resetAllState();
 
     _snapshot = _copySnapshot(
@@ -1921,16 +1972,21 @@ class LocalMeshService extends MeshService {
     );
     notifyListeners();
     if (_initialized) {
-      unawaited(_burnAndRekeyAsync(cleanFirst, cleanLast));
+      unawaited(_burnAndRekeyAsync(cleanFirst, cleanLast, epoch: rekeyEpoch));
     }
   }
 
-  Future<void> _burnAndRekeyAsync(String firstName, String lastName) async {
+  Future<void> _burnAndRekeyAsync(
+    String firstName,
+    String lastName, {
+    required int epoch,
+  }) async {
     final newSeed = _crypto.randomBytes(32);
     final newKp = await _crypto.keyPairFromSeed(newSeed);
     final newPub = await _crypto.publicKeyBytes(newKp);
     final newKeyId = await _crypto.computeSenderKeyId(newPub);
     final newSquadKey = _crypto.randomBytes(32);
+    if (_disposed || epoch != _rekeyEpoch) return;
     final keyHex = WireCodec.bytesToHex(newKeyId);
     final newUserId = 'me-$keyHex';
     final newSquadCode =

@@ -176,7 +176,9 @@ class WireMeshPacket {
   static bool requiresSignature(PacketType type) =>
       type == PacketType.sos ||
       type == PacketType.officialAlert ||
-      type == PacketType.lostPhone;
+      type == PacketType.lostPhone ||
+      type == PacketType.unfriend ||
+      type == PacketType.groupLeave;
 
   static bool usesSquadAead(PacketType type) =>
       type == PacketType.squadChat || type == PacketType.squadLocation;
@@ -611,5 +613,61 @@ class WireCodec {
       senderSignPub: Uint8List.fromList(bytes.sublist(36, 68)),
       senderName: name.isEmpty ? 'Prieten' : name,
     );
+  }
+
+  /// Signed Unfriend payload (4 bytes):
+  /// `targetKeyId (4B)` — `0x00000000` means unfriend ALL peers (account reset/burn).
+  static Uint8List encodeUnfriendPayload({Uint8List? targetKeyId}) {
+    if (targetKeyId == null) return Uint8List(4);
+    if (targetKeyId.length != 4) {
+      throw ArgumentError('targetKeyId must be 4 bytes');
+    }
+    return Uint8List.fromList(targetKeyId);
+  }
+
+  static ({Uint8List targetKeyId, bool isAllFriends}) decodeUnfriendPayload(
+    Uint8List bytes,
+  ) {
+    if (bytes.length < 4) {
+      throw const FormatException('Unfriend payload requires 4 bytes');
+    }
+    final keyId = Uint8List.fromList(bytes.sublist(0, 4));
+    final isAll =
+        keyId[0] == 0 && keyId[1] == 0 && keyId[2] == 0 && keyId[3] == 0;
+    return (targetKeyId: keyId, isAllFriends: isAll);
+  }
+
+  /// Signed GroupLeave payload (`32 + 1 + convIdLen` bytes, <= 73 bytes):
+  /// `senderPublicKey (32B) || convIdLen (1B) || convIdUtf8 (<=40B)`
+  static Uint8List encodeGroupLeavePayload({
+    required Uint8List senderPublicKey,
+    required String conversationId,
+  }) {
+    if (senderPublicKey.length != 32) {
+      throw ArgumentError('senderPublicKey must be 32 bytes');
+    }
+    final idBytes = encodeUtf8Bounded(conversationId.trim(), 40);
+    final out = Uint8List(32 + 1 + idBytes.length);
+    out.setRange(0, 32, senderPublicKey);
+    out[32] = idBytes.length;
+    out.setRange(33, 33 + idBytes.length, idBytes);
+    return out;
+  }
+
+  static ({Uint8List senderPublicKey, String conversationId})
+      decodeGroupLeavePayload(Uint8List bytes) {
+    if (bytes.length < 33) {
+      throw const FormatException('GroupLeave payload requires >= 33 bytes');
+    }
+    final pub = Uint8List.fromList(bytes.sublist(0, 32));
+    final len = bytes[32];
+    if (33 + len > bytes.length) {
+      throw const FormatException('GroupLeave conversationId truncated');
+    }
+    final convId = utf8.decode(
+      bytes.sublist(33, 33 + len),
+      allowMalformed: true,
+    );
+    return (senderPublicKey: pub, conversationId: convId);
   }
 }

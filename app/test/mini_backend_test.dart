@@ -13,7 +13,9 @@ import 'package:crowdhops/domain/models.dart';
 
 class _InMemoryRadioBus {
   final List<_RadioEndpointTransport> nodes = [];
+  final List<Uint8List> capturedPackets = [];
   void broadcast(String fromId, Uint8List bytes) {
+    capturedPackets.add(Uint8List.fromList(bytes));
     for (final n in nodes) {
       if (n.nodeId != fromId) {
         n.deliverPacket(fromId, bytes);
@@ -414,7 +416,9 @@ void main() {
 
     // Renaming disconnects remaining friends & leaves remaining groups before rotating keys
     service.updateProfile(firstName: 'Mihai', lastName: 'Stan');
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    for (var i = 0; i < 40 && service.snapshot.me.id == oldUserId; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
 
     expect(service.snapshot.me.firstName, 'Mihai');
     expect(service.snapshot.me.lastName, 'Stan');
@@ -671,5 +675,91 @@ void main() {
 
     alice.dispose();
     bob.dispose();
+  });
+
+  test('1-to-1 personal X25519 keys encrypt offline live Map/Radar location and Smart Meeting', () async {
+    final bus = _InMemoryRadioBus();
+    final alice = LocalMeshService(
+      transport: _RadioEndpointTransport('alice-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final bob = LocalMeshService(
+      transport: _RadioEndpointTransport('bob-ble', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    final charlie = LocalMeshService(
+      transport: _RadioEndpointTransport('charlie-stranger', bus),
+      storeFactory: () async => InMemoryMeshStore(),
+      autoTick: false,
+      requireOnboarding: true,
+    );
+    await Future.wait([alice.initialize(), bob.initialize(), charlie.initialize()]);
+    alice.completeOnboarding(firstName: 'Alice', lastName: 'Pop');
+    bob.completeOnboarding(firstName: 'Bob', lastName: 'Ionescu');
+    charlie.completeOnboarding(firstName: 'Charlie', lastName: 'Strainer');
+
+    // 1-scan QR pairing + offline accept: zero shared group keys needed.
+    final aliceQr = await alice.myContactCode();
+    final bobAdd = await bob.addFriendFromCode(aliceQr);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await alice.acceptFriendRequest(alice.snapshot.pendingFriendRequests.first.contactId);
+
+    // 1. Live Map/Radar position encrypted via Alice's personal X25519 key to Bob.
+    bus.capturedPackets.clear();
+    alice.setMyDelta(const GeoDelta4(dx: 145, dy: -92));
+    await alice.publishEncryptedPosition();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    final bobViewOfAlice =
+        bob.snapshot.friends.firstWhere((f) => f.id == bobAdd.friendId);
+    expect(bobViewOfAlice.delta.dx, 145);
+    expect(bobViewOfAlice.delta.dy, -92);
+    // Position pings update Map/Radar silently without spamming DM chat history.
+    expect(bob.snapshot.messages.where((m) => m.conversationId == 'dm:${bobAdd.friendId}'), isEmpty);
+
+    // Every wire packet in transit hides clear coordinates from strangers / relays.
+    for (final raw in bus.capturedPackets) {
+      final wire = WireMeshPacket.decode(raw);
+      expect(wire.geoHint.dx, kGhostCoordSentinel);
+      expect(wire.geoHint.dy, kGhostCoordSentinel);
+    }
+    expect(charlie.snapshot.friends, isEmpty);
+
+    // 2. 1-to-1 Smart Meeting proposal in DM sealed with personal X25519 key.
+    final bobMessagesBefore = bob.snapshot.messages.length;
+    final aliceFriendBob = alice.snapshot.friends.firstWhere((f) => f.name == 'Bob Ionescu');
+    alice.proposeSmartMeeting(
+      'dm:${aliceFriendBob.id}',
+      const MeetingRecommendation(
+        zoneId: 1,
+        zoneName: 'Main Stage',
+        delta: GeoDelta4(dx: 80, dy: 40),
+        avgDistM: 95,
+        maxDistM: 120,
+        neighborDensity: 25,
+        memberDistances: {'Bob': 95},
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    final bobDmMsgs = bob.snapshot.messages
+        .where((m) => m.conversationId == 'dm:${bobAdd.friendId}')
+        .toList();
+    expect(bobDmMsgs.length, 1);
+    expect(bobDmMsgs.first.type, PacketType.squadLocation);
+    expect(bobDmMsgs.first.encryptedE2EE, true);
+    expect(bobDmMsgs.first.text, contains('Main Stage'));
+    // Stranger cannot decrypt Alice's 1-to-1 Smart Meeting proposal.
+    expect(charlie.snapshot.messages.any((m) => m.text.contains('Main Stage')), false);
+    expect(charlie.snapshot.messages.where((m) => m.type != PacketType.officialAlert), isEmpty);
+    expect(bob.snapshot.messages.length, bobMessagesBefore + 1);
+
+    alice.dispose();
+    bob.dispose();
+    charlie.dispose();
   });
 }

@@ -9,6 +9,8 @@ enum PacketType {
   lostPhone,
   directMessage,
   friendHandshake,
+  unfriend,
+  groupLeave,
 }
 
 enum RelayRole { relay, leaf, lastBreath }
@@ -31,6 +33,7 @@ class Conversation {
   final bool readOnly;
   final int unreadCount;
   final String? friendId;
+  final List<String> memberIds;
 
   const Conversation({
     required this.id,
@@ -42,19 +45,25 @@ class Conversation {
     this.readOnly = false,
     required this.unreadCount,
     this.friendId,
+    this.memberIds = const [],
   });
 
-  Conversation copyWith({int? unreadCount}) {
+  Conversation copyWith({
+    int? unreadCount,
+    String? subtitle,
+    List<String>? memberIds,
+  }) {
     return Conversation(
       id: id,
       kind: kind,
       title: title,
-      subtitle: subtitle,
+      subtitle: subtitle ?? this.subtitle,
       avatarText: avatarText,
       verified: verified,
       readOnly: readOnly,
       unreadCount: unreadCount ?? this.unreadCount,
       friendId: friendId,
+      memberIds: memberIds ?? this.memberIds,
     );
   }
 }
