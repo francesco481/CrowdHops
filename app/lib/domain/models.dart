@@ -71,7 +71,7 @@ class Conversation {
   }
 }
 
-/// 4-byte festival-relative coordinates in meters from Beach, Please! anchor.
+/// 4-byte coordinates in metres east and north of the map anchor (see `geo.dart`).
 class GeoDelta4 {
   final int dx;
   final int dy;
@@ -271,17 +271,11 @@ class SosState {
   final bool active;
   final DateTime? sentAt;
   final String? lastPacketId;
-  final String? nearestSecurityZone;
-  final int? nearestSecurityDistM;
-  final int? hopsToGateway;
 
   const SosState({
     required this.active,
     this.sentAt,
     this.lastPacketId,
-    this.nearestSecurityZone,
-    this.nearestSecurityDistM,
-    this.hopsToGateway,
   });
 }
 

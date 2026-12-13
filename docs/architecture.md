@@ -290,7 +290,7 @@ Identificatorii deja văzuți sunt curățați periodic: se păstrează ultimele
 
 - Pozițiile sunt exprimate ca metri la est și la nord de un punct de referință (`GeoDelta4`, patru octeți). Acoperirea este de ±32,7 km, cu rezoluție de un metru.
 - Harta folosește plăci raster incluse în aplicație (zoom 13–17), desenate din date OpenStreetMap cu `app/tool/render_map_tiles.py`.
-- Regiunea se alege la compilare cu `MAP_REGION`: `bucuresti` (implicit, zona Romexpo, pentru teste) sau `costinesti` (zona festivalului).
+- Aplicația include o singură hartă: zona Romexpo din București, circa 3,3 km, cu punctul de referință la Romexpo (44,4770 N, 26,0658 E). Pentru alt loc se desenează alte plăci și se schimbă punctul de referință din `app/lib/domain/geo.dart`.
 - Direcția de pe ecranul Radar vine din busola telefonului, printr-un canal nativ separat (`crowdhops/heading`).
 
 ## 9. Platforme

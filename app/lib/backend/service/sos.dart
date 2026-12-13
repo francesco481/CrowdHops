@@ -14,19 +14,6 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
   @override
   void triggerSos({String description = ''}) {
     final note = description.trim();
-    final medZones = _snapshot.zones
-        .where((z) => z.kind == ZoneKind.medical || z.kind == ZoneKind.lostFound)
-        .toList();
-    var nearest = medZones.first;
-    var bestDist = 1 << 30;
-    for (final z in medZones) {
-      final d = distanceMeters(_snapshot.me.delta, z.delta);
-      if (d < bestDist) {
-        bestDist = d;
-        nearest = z;
-      }
-    }
-
     final delta = _snapshot.me.delta;
     final card = _snapshot.me.medicalCard;
     final msgIdBytes = _crypto.randomBytes(8);
@@ -36,11 +23,8 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
 
     final sosNotif = AppNotification(
       id: 'notif-$sosId',
-      // The zones exist only on the Costinești map.
-      title: isCostinestiMap ? 'SOS trimis către ${nearest.name}' : 'SOS trimis',
-      body: isCostinestiMap
-          ? 'Echipajul de prim ajutor (${bestDist}m) și prietenii tăi au primit poziția.'
-          : 'Telefoanele din jur și prietenii tăi au primit poziția ta.',
+      title: 'SOS trimis',
+      body: 'Telefoanele din jur și prietenii tăi au primit poziția ta.',
       conversationId: 'group:squad-bp42',
       isOfficial: false,
       isSos: true,
@@ -55,9 +39,6 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
         active: true,
         sentAt: DateTime.now(),
         lastPacketId: sosId,
-        nearestSecurityZone: nearest.name,
-        nearestSecurityDistM: bestDist,
-        hopsToGateway: 2,
       ),
     );
     if (_snapshot.me.notificationsEnabled) {
@@ -84,7 +65,7 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
           timestamp: DateTime.now(),
           verifiedEd25519: true,
           encryptedE2EE: false,
-          hopTrace: ['Tu (P0 Critical)', 'Ed25519 Signed', nearest.name],
+          hopTrace: const ['Tu (P0 Critical)', 'Ed25519 Signed'],
         ),
         triggerNotify: false,
       ),
@@ -96,7 +77,7 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
   }
 
   /// What the receiver of an SOS reads: who, where (distance and direction
-  /// from this phone, nearest zone, coordinates) and the medical card.
+  /// from this phone, coordinates) and the medical card.
   String _describeSos(
     ({
       String senderName,
@@ -117,19 +98,6 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
       final me = _snapshot.me.delta;
       parts.add(
           'la ${distanceMeters(me, at)} m spre ${cardinalDirection(bearingDegrees(me, at))}');
-      FestivalZone? nearest;
-      var best = 1 << 30;
-      for (final z in _snapshot.zones) {
-        final d = distanceMeters(at, z.delta);
-        if (d < best) {
-          best = d;
-          nearest = z;
-        }
-      }
-      // The zones exist only on the Costinești map.
-      if (isCostinestiMap && nearest != null && best <= 150) {
-        parts.add('lângă ${nearest.name} ($best m)');
-      }
       final gps = deltaToLatLng(at);
       parts.add(
           'GPS ${gps.latitude.toStringAsFixed(5)}, ${gps.longitude.toStringAsFixed(5)}');

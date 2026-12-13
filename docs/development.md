@@ -46,14 +46,13 @@ Toate se dau cu `--dart-define=NUME=valoare`. Toate telefoanele dintr-un test tr
 
 | Opțiune | Valori | Implicit | Efect |
 |---|---|---|---|
-| `MAP_REGION` | `bucuresti`, `costinesti` | `bucuresti` | Harta inclusă și punctul de referință al coordonatelor. |
 | `TAP_TO_MOVE` | `true`, `false` | `true` | Atingerea hărții mută poziția proprie. Util la teste în interior; pune `false` pentru poziții doar din GPS. |
 | `SHOW_HEATMAP` | `true`, `false` | `false` | Afișează harta de aglomerație. |
 
 Exemplu:
 
 ```bash
-flutter run --release -d <ID> --dart-define=MAP_REGION=costinesti --dart-define=TAP_TO_MOVE=false
+flutter run --release -d <ID> --dart-define=TAP_TO_MOVE=false
 ```
 
 ## 4. Structura repository-ului

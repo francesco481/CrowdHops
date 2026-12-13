@@ -97,8 +97,6 @@ class L10n {
         'E.g. I fell near the entrance, I cannot walk',
       );
   String get helpAlerted => t('Ajutorul a fost alertat', 'Help has been alerted');
-  String nearestPoint(String zone, int dist) =>
-      t('Cel mai apropiat punct: $zone ($dist m)', 'Nearest medical post: $zone ($dist m)');
   String get cancelSos => t('Anulează Alerta (Sunt bine)', 'Cancel Alert (I am safe)');
   String get emergency112 => t(
         'Nu înlocuiește apelul de urgență 112 când ai semnal.',

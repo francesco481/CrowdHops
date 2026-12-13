@@ -35,7 +35,6 @@ flutter:
   assets:
     - assets/images/nibiru_logo.png
     - assets/map_tiles/
-    - assets/map_tiles_bucuresti/
   fonts:
     - family: InterTight
       fonts:

@@ -77,7 +77,7 @@ class _MapScreenState extends State<MapScreen> {
 
     return Stack(
       children: [
-        // 100% Offline bundled OpenStreetMap tiles (Costinești) + Dark Mode + KDE Heatmap
+        // 100% offline bundled OpenStreetMap tiles + dark mode + KDE heatmap
         Positioned.fill(
           child: FlutterMap(
             mapController: _mapController,
@@ -113,57 +113,6 @@ class _MapScreenState extends State<MapScreen> {
                 _GaussianHeatmapLayer(zones: snapshot.zones),
               MarkerLayer(
                 markers: [
-                  // The zones (Main Stage, bars, medical point) are placed for
-                  // the festival in Costinești. On the București map they would
-                  // sit on random streets around Romexpo, so they are not drawn.
-                  if (isCostinestiMap)
-                    for (final z in snapshot.zones)
-                      Marker(
-                        point: deltaToLatLng(z.delta),
-                        width: 124,
-                        height: 44,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.78),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: z.kind == ZoneKind.medical
-                                      ? CrowdHopsColors.red
-                                      : Colors.white24,
-                                ),
-                              ),
-                              child: Text(
-                                z.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: z.kind == ZoneKind.medical
-                                    ? CrowdHopsColors.red
-                                    : z.kind == ZoneKind.bar
-                                        ? CrowdHopsColors.mint
-                                        : CrowdHopsColors.amber,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                   for (final f in friends)
                     Marker(
                       point: deltaToLatLng(f.delta),

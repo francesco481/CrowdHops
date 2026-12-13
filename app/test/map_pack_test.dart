@@ -9,8 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
 void main() {
-  test('the default map is Romexpo, București, and its tiles are bundled', () {
-    expect(mapRegion, 'bucuresti');
+  test('the map is Romexpo, București, and its tiles are bundled', () {
     expect(OfflineMapPack.regionName, 'București');
     expect(OfflineMapPack.bounds.contains(const LatLng(44.4774, 26.0658)), isTrue,
         reason: 'Romexpo must be on the map');

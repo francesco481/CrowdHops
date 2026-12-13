@@ -165,7 +165,7 @@ void main() {
     expect(atBob.single.text, contains('„am căzut lângă intrare, nu pot merge”'),
         reason: 'what the person wrote reaches the friend');
     expect(atBob.single.text, isNot(contains(RegExp(r'lângă [^•]*\(\d+ m\)'))),
-        reason: 'no Costinești zone names on the București map');
+        reason: 'festival zone names are not part of an SOS');
     final atCarol =
         carol.snapshot.messages.where((m) => m.type == PacketType.sos).toList();
     expect(atCarol.length, 1);

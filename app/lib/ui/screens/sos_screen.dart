@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../backend/protocol/wire_codec.dart';
-import '../../domain/geo.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
@@ -176,18 +175,6 @@ class _SosScreenState extends State<SosScreen>
                     const SizedBox(height: 6),
                     Text(
                       '„$_sentNote”',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ],
-                  // The zones exist only on the Costinești map.
-                  if (isCostinestiMap) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      l10n.nearestPoint(
-                        sos.nearestSecurityZone ?? 'Medical',
-                        sos.nearestSecurityDistM ?? 0,
-                      ),
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 13),
                     ),
