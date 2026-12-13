@@ -3,6 +3,7 @@ import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
+import 'micro_interactions.dart';
 
 class TopStatusBar extends StatelessWidget {
   final MeshSnapshot snapshot;
@@ -164,8 +165,9 @@ class _BluetoothBadge extends StatelessWidget {
             color: CrowdHopsColors.surface2,
             shape: BoxShape.circle,
           ),
-          child: Icon(
-            connected ? Icons.bluetooth_connected : Icons.bluetooth_disabled,
+          child: SwapIcon(
+            icon:
+                connected ? Icons.bluetooth_connected : Icons.bluetooth_disabled,
             size: 18,
             color: connected ? CrowdHopsColors.mint : CrowdHopsColors.muted,
           ),

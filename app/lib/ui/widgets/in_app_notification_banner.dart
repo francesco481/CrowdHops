@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../../domain/models.dart';
 import '../theme/crowdhops_theme.dart';
+import 'micro_interactions.dart';
 
 class InAppNotificationBanner extends StatelessWidget {
   final AppNotification notification;
@@ -27,8 +28,10 @@ class InAppNotificationBanner extends StatelessWidget {
       top: 8,
       left: 12,
       right: 12,
-      child: Dismissible(
-        key: ValueKey(notification.id),
+      child: SpringToastEntrance(
+        toastKey: notification.id,
+        child: Dismissible(
+          key: ValueKey(notification.id),
         direction: DismissDirection.up,
         onDismissed: (_) => onDismiss(),
         child: GestureDetector(
@@ -109,6 +112,7 @@ class InAppNotificationBanner extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

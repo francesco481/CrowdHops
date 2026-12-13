@@ -8,6 +8,7 @@ import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
+import '../widgets/micro_interactions.dart';
 
 class RadarScreen extends StatefulWidget {
   final MeshSnapshot snapshot;
@@ -36,6 +37,7 @@ class _RadarScreenState extends State<RadarScreen> {
 
   static const _headingChannel = EventChannel('crowdhops/heading');
 
+  final TextEditingController _searchCtrl = TextEditingController();
   Timer? _flashTimer;
   StreamSubscription<dynamic>? _headingSubscription;
   double? _heading;
@@ -95,6 +97,7 @@ class _RadarScreenState extends State<RadarScreen> {
   void dispose() {
     _headingSubscription?.cancel();
     _flashTimer?.cancel();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -192,7 +195,7 @@ class _RadarScreenState extends State<RadarScreen> {
             ),
             Column(
               children: [
-                Text(
+                PopNumberText(
                   dist == null ? waitingForLocation : '$dist m',
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -235,10 +238,18 @@ class _RadarScreenState extends State<RadarScreen> {
       child: Column(
         children: [
           TextField(
+            controller: _searchCtrl,
             onChanged: (v) => setState(() => _searchQuery = v),
             decoration: InputDecoration(
               hintText: l10n.searchFriendHint,
               prefixIcon: const Icon(Icons.search, size: 18),
+              suffixIcon: DissolveClearButton(
+                visible: _searchQuery.isNotEmpty,
+                onClear: () => setState(() {
+                  _searchCtrl.clear();
+                  _searchQuery = '';
+                }),
+              ),
               isDense: true,
               filled: true,
               fillColor: CrowdHopsColors.surface2,
@@ -346,7 +357,7 @@ class _RadarScreenState extends State<RadarScreen> {
                                   if (dist != null)
                                     FittedBox(
                                       fit: BoxFit.scaleDown,
-                                      child: Text(
+                                      child: PopNumberText(
                                         '$dist m',
                                         style: const TextStyle(
                                           fontSize: 40,

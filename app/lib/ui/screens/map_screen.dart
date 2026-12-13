@@ -10,6 +10,7 @@ import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../../services/offline_tile_provider.dart';
 import '../theme/crowdhops_theme.dart';
+import '../widgets/micro_interactions.dart';
 
 class MapScreen extends StatefulWidget {
   final MeshSnapshot snapshot;
@@ -249,46 +250,6 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
 
-        // Subtle Offline Map badge & OSM attribution
-        Positioned(
-          left: 12,
-          bottom: selected != null ? 148 : 18,
-          child: IgnorePointer(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xBF0B0C12),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: CrowdHopsColors.mint.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.offline_pin_rounded,
-                    size: 13,
-                    color: CrowdHopsColors.mint,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    l10n.t(
-                      'Hartă Offline · ${OfflineMapPack.regionName} (© OpenStreetMap)',
-                      'Offline Map · ${OfflineMapPack.regionName} (© OpenStreetMap)',
-                    ),
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: CrowdHopsColors.mint,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-
         // Zoom In / Zoom Out / Recenter controls (works on phone, trackpad, & mouse)
         Positioned(
           right: 12,
@@ -364,7 +325,7 @@ class _MapScreenState extends State<MapScreen> {
                                             fontSize: 15),
                                       ),
                                       Text(
-                                        '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now, isEn: l10n.isEn)}',
+                                        '${selected.lastBreathNote == null ? '' : '${selected.lastBreathNote} · '}${formatAgeSeconds(selected.lastSeenAt, now, isEn: l10n.isEn)}',
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 12,
@@ -378,7 +339,7 @@ class _MapScreenState extends State<MapScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text(
+                          PopNumberText(
                             '${distanceMeters(me.delta, selected.delta)} m',
                             style: const TextStyle(
                                 fontWeight: FontWeight.w900, fontSize: 18),
@@ -389,6 +350,7 @@ class _MapScreenState extends State<MapScreen> {
                       Row(
                         children: [
                           Expanded(
+                            flex: 5,
                             child: Container(
                               decoration: BoxDecoration(
                                 gradient: CrowdHopsColors.igGradient,
@@ -403,12 +365,16 @@ class _MapScreenState extends State<MapScreen> {
                                 onPressed: () =>
                                     widget.onOpenRadarFor(selected.id),
                                 icon: const Icon(Icons.explore, size: 16),
-                                label: Text(l10n.findFriend),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(l10n.findFriend, maxLines: 1),
+                                ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
+                            flex: 4,
                             child: ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: CrowdHopsColors.surface2,
@@ -418,7 +384,10 @@ class _MapScreenState extends State<MapScreen> {
                                   widget.onOpenChatFor(selected.id),
                               icon: const Icon(Icons.chat_bubble_outline,
                                   size: 15),
-                              label: Text(l10n.message),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(l10n.message, maxLines: 1),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -434,8 +403,14 @@ class _MapScreenState extends State<MapScreen> {
                             ),
                             onPressed: () =>
                                 widget.service.toggleLostPhone(selected.id),
-                            icon: const Icon(Icons.smartphone, size: 15),
-                            label: Text(
+                            icon: SwapIcon(
+                              icon: selected.isLostPhone
+                                  ? Icons.phonelink_ring_rounded
+                                  : Icons.smartphone,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            label: PopNumberText(
                               selected.isLostPhone
                                   ? l10n.t('Găsit', 'Found')
                                   : l10n.lost,

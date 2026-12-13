@@ -17,6 +17,7 @@ import 'ui/screens/sos_screen.dart';
 import 'ui/theme/crowdhops_theme.dart';
 import 'ui/widgets/friend_qr_sheet.dart';
 import 'ui/widgets/in_app_notification_banner.dart';
+import 'ui/widgets/micro_interactions.dart';
 import 'ui/widgets/notifications_sheet.dart';
 import 'ui/widgets/profile_sheet.dart';
 import 'ui/widgets/screen_fit.dart';
@@ -159,6 +160,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const ConfettiSuccessCheck(size: 46),
+              const SizedBox(height: 6),
               Text(
                 l10n.friendRequestBody(req.name),
                 style: const TextStyle(
@@ -168,37 +171,40 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                 ),
               ),
               const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: CrowdHopsColors.surface2,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: CrowdHopsColors.mint.withValues(alpha: 0.35),
+              TouchTilt3D(
+                glareRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: CrowdHopsColors.surface2,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: CrowdHopsColors.mint.withValues(alpha: 0.35),
+                    ),
                   ),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      l10n.safetyCodeLabel,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: CrowdHopsColors.muted,
-                        fontWeight: FontWeight.w600,
+                  child: Column(
+                    children: [
+                      Text(
+                        l10n.safetyCodeLabel,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: CrowdHopsColors.muted,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      req.safetyCode,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2,
-                        color: CrowdHopsColors.mint,
+                      const SizedBox(height: 4),
+                      PopNumberText(
+                        req.safetyCode,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2,
+                          color: CrowdHopsColors.mint,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -416,7 +422,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                     isLabelVisible: snapshot.conversations
                             .fold<int>(0, (s, c) => s + c.unreadCount) >
                         0,
-                    label: Text(
+                    label: PopNumberText(
                       '${snapshot.conversations.fold<int>(0, (s, c) => s + c.unreadCount)}',
                     ),
                     backgroundColor: CrowdHopsColors.accent,
@@ -427,7 +433,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                     isLabelVisible: snapshot.conversations
                             .fold<int>(0, (s, c) => s + c.unreadCount) >
                         0,
-                    label: Text(
+                    label: PopNumberText(
                       '${snapshot.conversations.fold<int>(0, (s, c) => s + c.unreadCount)}',
                     ),
                     backgroundColor: CrowdHopsColors.accent,

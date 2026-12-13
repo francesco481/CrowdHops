@@ -233,12 +233,21 @@ mixin _Messages on _ServiceState, _Zones, _Identity, _Outbound {
 
   @override
   void markAllNotificationsRead() {
+    final cleared = _snapshot.conversations
+        .map((c) => c.unreadCount == 0 ? c : c.copyWith(unreadCount: 0))
+        .toList();
     _snapshot = _copySnapshot(
+      conversations: cleared,
       notifications:
           _snapshot.notifications.map((n) => n.copyWith(read: true)).toList(),
     );
     notifyListeners();
-    if (_initialized) unawaited(_store.markAllNotificationsRead());
+    if (_initialized) {
+      unawaited(_store.markAllNotificationsRead());
+      for (final c in cleared) {
+        unawaited(_store.upsertConversation(c));
+      }
+    }
   }
 
   @override
