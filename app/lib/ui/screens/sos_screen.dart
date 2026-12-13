@@ -4,6 +4,7 @@ import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
+import '../widgets/micro_interactions.dart';
 
 class SosScreen extends StatefulWidget {
   final MeshSnapshot snapshot;
@@ -133,7 +134,7 @@ class _SosScreenState extends State<SosScreen>
                                   const Icon(Icons.warning_amber_rounded,
                                       size: 36, color: Colors.white),
                                   const SizedBox(height: 4),
-                                  Text(
+                                  PopNumberText(
                                     holding ? '${left}s...' : 'SOS',
                                     style: const TextStyle(
                                       fontSize: 22,
@@ -164,7 +165,8 @@ class _SosScreenState extends State<SosScreen>
                         fontSize: 12.5, color: CrowdHopsColors.muted),
                   ),
                 ] else ...[
-                  const Icon(Icons.shield, size: 42, color: CrowdHopsColors.red),
+                  const SwapIcon(
+                      icon: Icons.shield, size: 42, color: CrowdHopsColors.red),
                   const SizedBox(height: 8),
                   Text(
                     l10n.helpAlerted,
@@ -220,13 +222,24 @@ class _SosScreenState extends State<SosScreen>
                       ),
                     ),
                     if (_saved)
-                      Text(
-                        l10n.saved,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: CrowdHopsColors.mint,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SwapIcon(
+                            icon: Icons.check_circle_rounded,
+                            size: 14,
+                            color: CrowdHopsColors.mint,
+                          ),
+                          const SizedBox(width: 4),
+                          PopNumberText(
+                            l10n.saved,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: CrowdHopsColors.mint,
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                 ),

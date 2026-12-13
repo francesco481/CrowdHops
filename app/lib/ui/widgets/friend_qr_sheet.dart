@@ -6,6 +6,7 @@ import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
+import 'micro_interactions.dart';
 
 /// Face-to-face key exchange: show my QR code, or scan a friend's.
 class FriendQrSheet extends StatefulWidget {
@@ -34,6 +35,7 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
   bool _scanning = false;
   bool _busy = false;
   String? _error;
+  int _shakeTrigger = 0;
   FriendAddResult? _result;
   GroupJoinResult? _groupResult;
 
@@ -67,8 +69,11 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
       }
     } on FormatException catch (e) {
       if (!mounted) return;
-      setState(() => _error =
-          e.message.contains('own code') ? l10n.ownCode : l10n.invalidCode);
+      setState(() {
+        _shakeTrigger++;
+        _error =
+            e.message.contains('own code') ? l10n.ownCode : l10n.invalidCode;
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -136,22 +141,25 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
         final code = snap.data;
         return Column(
           children: [
-            Container(
-              width: 232,
-              height: 232,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
+            TouchTilt3D(
+              glareRadius: BorderRadius.circular(14),
+              child: Container(
+                width: 232,
+                height: 232,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.center,
+                child: code == null
+                    ? const CircularProgressIndicator()
+                    : QrImageView(
+                        data: code,
+                        backgroundColor: Colors.white,
+                        errorCorrectionLevel: QrErrorCorrectLevel.M,
+                      ),
               ),
-              alignment: Alignment.center,
-              child: code == null
-                  ? const CircularProgressIndicator()
-                  : QrImageView(
-                      data: code,
-                      backgroundColor: Colors.white,
-                      errorCorrectionLevel: QrErrorCorrectLevel.M,
-                    ),
             ),
             const SizedBox(height: 10),
             Text(
@@ -203,38 +211,55 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
           style: const TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _pasteController,
-                decoration: InputDecoration(
-                  hintText: l10n.pasteCodeHint,
-                  isDense: true,
-                ),
-                onSubmitted: _submit,
+        ErrorShake(
+          errorText: _error,
+          shakeTrigger: _shakeTrigger,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _pasteController,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText: l10n.pasteCodeHint,
+                        isDense: true,
+                        suffixIcon: DissolveClearButton(
+                          visible: _pasteController.text.isNotEmpty,
+                          onClear: () => setState(() {
+                            _pasteController.clear();
+                            _error = null;
+                          }),
+                        ),
+                      ),
+                      onSubmitted: _submit,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed:
+                        _busy ? null : () => _submit(_pasteController.text),
+                    child: Text(l10n.addFriendBtn),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _busy ? null : () => _submit(_pasteController.text),
-              child: Text(l10n.addFriendBtn),
-            ),
-          ],
+              if (_busy)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: LinearProgressIndicator(),
+                ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: CrowdHopsColors.red),
+                  ),
+                ),
+            ],
+          ),
         ),
-        if (_busy)
-          const Padding(
-            padding: EdgeInsets.only(top: 10),
-            child: LinearProgressIndicator(),
-          ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text(
-              _error!,
-              style: const TextStyle(color: CrowdHopsColors.red),
-            ),
-          ),
       ],
     );
   }
@@ -242,8 +267,8 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
   Widget _groupResultView(GroupJoinResult r) {
     return Column(
       children: [
-        const Icon(Icons.groups, size: 40, color: CrowdHopsColors.mint),
-        const SizedBox(height: 8),
+        const ConfettiSuccessCheck(),
+        const SizedBox(height: 6),
         Text(
           r.alreadyMember ? l10n.alreadyInGroup(r.name) : l10n.joinedGroup(r.name),
           textAlign: TextAlign.center,
@@ -277,8 +302,8 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
   Widget _resultView(FriendAddResult r) {
     return Column(
       children: [
-        const Icon(Icons.verified_user, size: 40, color: CrowdHopsColors.mint),
-        const SizedBox(height: 8),
+        const ConfettiSuccessCheck(),
+        const SizedBox(height: 6),
         Text(
           r.alreadyKnown ? l10n.alreadyFriend(r.name) : l10n.friendAdded(r.name),
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
@@ -288,13 +313,15 @@ class _FriendQrSheetState extends State<FriendQrSheet> {
           l10n.safetyCodeLabel,
           style: const TextStyle(fontSize: 12, color: CrowdHopsColors.muted),
         ),
-        Text(
-          r.safetyCode,
-          style: const TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 3,
-            fontFamily: 'monospace',
+        TouchTilt3D(
+          child: PopNumberText(
+            r.safetyCode,
+            style: const TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 3,
+              fontFamily: 'monospace',
+            ),
           ),
         ),
         const SizedBox(height: 6),

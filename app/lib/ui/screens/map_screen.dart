@@ -10,6 +10,7 @@ import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../../services/offline_tile_provider.dart';
 import '../theme/crowdhops_theme.dart';
+import '../widgets/micro_interactions.dart';
 
 class MapScreen extends StatefulWidget {
   final MeshSnapshot snapshot;
@@ -338,7 +339,7 @@ class _MapScreenState extends State<MapScreen> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text(
+                          PopNumberText(
                             '${distanceMeters(me.delta, selected.delta)} m',
                             style: const TextStyle(
                                 fontWeight: FontWeight.w900, fontSize: 18),
@@ -402,8 +403,14 @@ class _MapScreenState extends State<MapScreen> {
                             ),
                             onPressed: () =>
                                 widget.service.toggleLostPhone(selected.id),
-                            icon: const Icon(Icons.smartphone, size: 15),
-                            label: Text(
+                            icon: SwapIcon(
+                              icon: selected.isLostPhone
+                                  ? Icons.phonelink_ring_rounded
+                                  : Icons.smartphone,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            label: PopNumberText(
                               selected.isLostPhone
                                   ? l10n.t('Găsit', 'Found')
                                   : l10n.lost,
