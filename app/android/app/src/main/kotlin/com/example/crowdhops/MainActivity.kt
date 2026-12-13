@@ -36,6 +36,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        meshV1Ble?.keepAlive()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         // The app is closing. Its process may live on, so everything it opened is
         // closed here: Bluetooth links, GPS, compass and the background service.

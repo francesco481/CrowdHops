@@ -86,7 +86,11 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
     if (!ad.isEnabled) { emit(mapOf("e" to "state", "v" to "off")); return }
     emit(mapOf("e" to "state", "v" to "on"))
     // Keeps the process, and so the links, alive when the app leaves the screen.
+    // Android refuses the service while it still counts the app as in the
+    // background, which can be the case in the first moments after launch:
+    // asked again shortly after, and each time the app comes to the screen.
     MeshKeepAliveService.start(ctx)
+    main.postDelayed({ keepAlive() }, 1500)
     if (server == null) {
       server = mgr.openGattServer(ctx, serverCb)
       val s = BluetoothGattService(SVC, BluetoothGattService.SERVICE_TYPE_PRIMARY)
@@ -112,6 +116,9 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
     for (i in ins.values) if (i.subscribed) emit(mapOf("e" to "down", "link" to i.link, "reason" to "stop"))
     ins.clear(); server?.close(); server = null; txChar = null
   }
+  /** Starts the background service if the links are running. Safe to repeat. */
+  fun keepAlive() { if (running) MeshKeepAliveService.start(ctx) }
+
   /** Closes every link, the scan, the advertising and the GATT server. Called when
    *  the Flutter engine goes away: the other phones then see the links end at once
    *  and connect again when the app is opened, with the usual HELLO and SUMMARY. */
