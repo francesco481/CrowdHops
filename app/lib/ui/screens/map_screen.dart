@@ -249,46 +249,6 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
 
-        // Subtle Offline Map badge & OSM attribution
-        Positioned(
-          left: 12,
-          bottom: selected != null ? 148 : 18,
-          child: IgnorePointer(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xBF0B0C12),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: CrowdHopsColors.mint.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.offline_pin_rounded,
-                    size: 13,
-                    color: CrowdHopsColors.mint,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    l10n.t(
-                      'Hartă Offline · ${OfflineMapPack.regionName} (© OpenStreetMap)',
-                      'Offline Map · ${OfflineMapPack.regionName} (© OpenStreetMap)',
-                    ),
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: CrowdHopsColors.mint,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-
         // Zoom In / Zoom Out / Recenter controls (works on phone, trackpad, & mouse)
         Positioned(
           right: 12,
