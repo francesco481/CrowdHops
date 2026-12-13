@@ -302,6 +302,13 @@ class MeshRouter {
     lane.add(packet);
   }
 
+  /// Removes packets that must no longer leave this phone.
+  void removeOutboundIds(Set<String> msgIds) {
+    for (final lane in _qosQueues) {
+      lane.removeWhere((packet) => msgIds.contains(packet.msgIdHex));
+    }
+  }
+
   /// Drains up to [maxCount] packets strictly ordered P0 -> P1 -> P2 -> P3.
   List<WireMeshPacket> drainOutbound({int maxCount = 8}) {
     final result = <WireMeshPacket>[];

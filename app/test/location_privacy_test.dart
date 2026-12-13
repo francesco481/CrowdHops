@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,12 +7,49 @@ import 'package:crowdhops/backend/local_mesh_service.dart';
 import 'package:crowdhops/backend/position_share.dart';
 import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/backend/storage/local_store.dart';
+import 'package:crowdhops/backend/transport/mesh_transport.dart';
 import 'package:crowdhops/crypto/contact_code.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fake_mesh.dart';
+
+class _PausedPositionCrypto extends MeshCrypto {
+  final started = Completer<void>();
+  final resume = Completer<void>();
+  bool pause = false;
+
+  @override
+  Future<Uint8List> encryptSquadPayload({
+    required Uint8List squadRootKey,
+    required Uint8List plaintext,
+    required Uint8List aad,
+    Uint8List? nonce,
+  }) async {
+    if (pause) {
+      if (!started.isCompleted) started.complete();
+      await resume.future;
+    }
+    return super.encryptSquadPayload(
+      squadRootKey: squadRootKey,
+      plaintext: plaintext,
+      aad: aad,
+      nonce: nonce,
+    );
+  }
+}
+
+class _FailingPositionTransport extends RecordingTransport {
+  bool fail = true;
+
+  @override
+  Future<void> broadcastPacket(Uint8List bytes, {String? slot}) async {
+    if (fail) throw const MeshPublishFailed();
+    await super.broadcastPacket(bytes, slot: slot);
+  }
+}
+
 void main() {
   sqfliteFfiInit();
   late Directory dir;
@@ -102,11 +140,95 @@ void main() {
       ana.service.toggleGhostMode();
       await settle();
       await ana.service.publishEncryptedPosition();
+      expect(BeaconFrame.decode(ana.transport.beacons.last).zoneId, 0);
       expect(
         ana.transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
         isEmpty,
       );
       ana.service.dispose();
+    });
+
+    test('ghost mode still sends group and direct chat messages', () async {
+      final ana = await phone(dir, 'ana_chat');
+      final bob = await phone(dir, 'bob_chat');
+      final friend = await ana.service.addFriendFromCode(
+        await bob.service.myContactCode(),
+      );
+      ana.service.toggleGhostMode();
+      await settle();
+      ana.transport.sent.clear();
+
+      ana.service.setMyDelta(here);
+      ana.service.sendMessage('group:squad-bp42', 'salut grup');
+      ana.service.sendMessage('dm:${friend.friendId}', 'salut Bob');
+      await settle();
+
+      final sent = ana.transport.sentPackets;
+      expect(sent.any((p) => p.type == PacketType.squadChat), isTrue);
+      expect(sent.any((p) => p.type == PacketType.directMessage), isTrue);
+      expect(sent.where((p) => p.type == PacketType.squadLocation), isEmpty);
+      ana.service.dispose();
+      bob.service.dispose();
+    });
+
+    test('turning ghost mode on during encryption cancels the position', () async {
+      final crypto = _PausedPositionCrypto();
+      final transport = RecordingTransport();
+      final service = LocalMeshService(
+        crypto: crypto,
+        transport: transport,
+        storeFactory: () async => InMemoryMeshStore(),
+        autoTick: false,
+      );
+      await service.initialize();
+      service.setMyDelta(here);
+      await settle();
+      transport.sent.clear();
+      crypto.pause = true;
+      final pending = service.publishEncryptedPosition();
+      await crypto.started.future;
+      service.toggleGhostMode();
+      crypto.resume.complete();
+      await pending;
+      expect(
+        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
+        isEmpty,
+      );
+      crypto.pause = false;
+      service.toggleGhostMode();
+      await settle();
+      expect(
+        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
+        isNotEmpty,
+      );
+      service.dispose();
+    });
+
+    test('ghost mode discards a position queued after a failed send', () async {
+      final transport = _FailingPositionTransport();
+      final service = LocalMeshService(
+        transport: transport,
+        storeFactory: () async => InMemoryMeshStore(),
+        autoTick: false,
+        requireOnboarding: true,
+      );
+      await service.initialize();
+      service.setMyDelta(here);
+      await settle();
+      expect(
+        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
+        isEmpty,
+      );
+
+      service.toggleGhostMode();
+      transport.fail = false;
+      service.toggleGhostMode();
+      await settle();
+      expect(
+        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
+        hasLength(1),
+      );
+      service.dispose();
     });
   });
 

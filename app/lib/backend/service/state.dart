@@ -61,6 +61,8 @@ abstract class _ServiceState extends MeshService {
   /// one replaces on the transport. Without it every move would add an
   /// event on every phone that carries it.
   final Map<String, String> _positionSlots = {};
+  final Set<String> _blockedPositionIds = {};
+  int _positionGeneration = 0;
 
   /// Newest position timestamp applied per sender key id (drops replays).
   final Map<String, int> _lastPositionSec = {};

@@ -252,8 +252,8 @@ class L10n {
       );
   String get ghostModeTitle => t('Mod Invizibil (Ghost Mode)', 'Ghost Mode');
   String get ghostModeSub => t(
-        'Prietenii nu îți mai văd poziția pe hartă',
-        'Friends can no longer see your location on the map',
+        'Nu mai trimiți poziția; ultima poziție primită poate rămâne vizibilă',
+        'Stops sharing your location; your last shared position may remain visible',
       );
   String get batterySaverTitle => t(
         'Economisire automată sub 15%',
