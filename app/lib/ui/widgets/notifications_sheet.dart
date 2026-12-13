@@ -46,7 +46,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
       builder: (context, _) {
         final snapshot = widget.service.snapshot;
         final l10n = L10n(snapshot.me.language);
-        final items = snapshot.notifications;
+        final items = snapshot.notifications.where((n) => !n.read).toList();
         final now = DateTime.now();
 
         return SafeArea(
