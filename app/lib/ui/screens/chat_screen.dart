@@ -26,6 +26,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _controller = TextEditingController();
   final _groupController = TextEditingController();
+  final _messageScrollController = ScrollController();
   bool _showVibe = false;
   bool _showNewGroup = false;
   String? _activeConvId;
@@ -46,6 +47,20 @@ class _ChatScreenState extends State<ChatScreen> {
       _showVibe = false;
       _activeConvId = widget.initialConversationId;
       widget.service.markConversationRead(widget.initialConversationId!);
+      _scrollToLatest(animated: false);
+    }
+    final conversationId = _activeConvId;
+    if (conversationId != null) {
+      final oldMessages = oldWidget.snapshot.messages
+          .where((m) => m.conversationId == conversationId);
+      final newMessages = widget.snapshot.messages
+          .where((m) => m.conversationId == conversationId);
+      final latest = newMessages.lastOrNull;
+      if (latest != null &&
+          latest.msgId != oldMessages.lastOrNull?.msgId &&
+          latest.senderId == widget.snapshot.me.id) {
+        _scrollToLatest();
+      }
     }
   }
 
@@ -53,6 +68,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _controller.dispose();
     _groupController.dispose();
+    _messageScrollController.dispose();
     super.dispose();
   }
 
@@ -60,12 +76,12 @@ class _ChatScreenState extends State<ChatScreen> {
     return switch (id) {
       'group:squad-bp42' || 'dm:f-alex' => const LinearGradient(
           colors: [CrowdHopsColors.flare, CrowdHopsColors.flareDark]),
-      'dm:f-mara' => const LinearGradient(
-          colors: [CrowdHopsColors.sky, Color(0xFF7FC4F0)]),
-      'dm:f-vlad' =>
-        const LinearGradient(colors: [CrowdHopsColors.mint, CrowdHopsColors.sky]),
-      'channel:official' =>
-        const LinearGradient(colors: [CrowdHopsColors.sky, CrowdHopsColors.flare]),
+      'dm:f-mara' =>
+        const LinearGradient(colors: [CrowdHopsColors.sky, Color(0xFF7FC4F0)]),
+      'dm:f-vlad' => const LinearGradient(
+          colors: [CrowdHopsColors.mint, CrowdHopsColors.sky]),
+      'channel:official' => const LinearGradient(
+          colors: [CrowdHopsColors.sky, CrowdHopsColors.flare]),
       _ => CrowdHopsColors.dmGradient,
     };
   }
@@ -73,6 +89,22 @@ class _ChatScreenState extends State<ChatScreen> {
   void _openConversation(String id) {
     setState(() => _activeConvId = id);
     widget.service.markConversationRead(id);
+    _scrollToLatest(animated: false);
+  }
+
+  void _scrollToLatest({bool animated = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_messageScrollController.hasClients) return;
+      if (animated) {
+        _messageScrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _messageScrollController.jumpTo(0);
+      }
+    });
   }
 
   void _send() {
@@ -365,11 +397,14 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     )
                   : ListView.separated(
+                      key: ValueKey(activeConv.id),
+                      controller: _messageScrollController,
+                      reverse: true,
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                       itemCount: threadMsgs.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 8),
                       itemBuilder: (_, idx) {
-                        final m = threadMsgs[idx];
+                        final m = threadMsgs[threadMsgs.length - 1 - idx];
                         final isMine = m.senderId == snapshot.me.id;
                         final isSos = m.type == PacketType.sos;
                         final isMeeting = m.type == PacketType.squadLocation;
@@ -489,6 +524,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     Expanded(
                       child: TextField(
                         controller: _controller,
+                        onTapOutside: (_) => FocusScope.of(context).unfocus(),
                         onSubmitted: (_) => _send(),
                         decoration: InputDecoration(
                           hintText: l10n.writeIn(activeConv.title),
@@ -569,6 +605,7 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 Expanded(
                   child: TextField(
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
                     onChanged: (v) => setState(() => _query = v),
                     decoration: InputDecoration(
                       hintText: l10n.searchChatsHint,
@@ -605,6 +642,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   Expanded(
                     child: TextField(
                       controller: _groupController,
+                      onTapOutside: (_) => FocusScope.of(context).unfocus(),
                       decoration: InputDecoration(
                         hintText: l10n.newGroupHint,
                         isDense: true,
@@ -639,7 +677,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 _FilterChip(
                   label: l10n.filterDm,
                   selected: _filterKind == ConversationKind.dm,
-                  onTap: () => setState(() => _filterKind = ConversationKind.dm),
+                  onTap: () =>
+                      setState(() => _filterKind = ConversationKind.dm),
                 ),
                 _FilterChip(
                   label: l10n.filterGroups,

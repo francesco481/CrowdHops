@@ -204,6 +204,7 @@ void main() {
     await tester.ensureVisible(find.text('Salvează numele'));
     await tester.tap(find.text('Salvează numele'));
     await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
 
     expect(find.text('Schimbi numele și prenumele?'), findsOneWidget);
     await tester.tap(find.text('Deconectează și salvează'));
@@ -228,6 +229,7 @@ void main() {
 
     await tester.tap(find.text('Gata'));
     await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
     expect(find.text('Totul s-a terminat!'), findsNothing);
 
     service.dispose();

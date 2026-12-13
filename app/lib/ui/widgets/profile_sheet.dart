@@ -22,6 +22,13 @@ class _ProfileSheetState extends State<ProfileSheet> {
   late final TextEditingController _lastCtrl;
   bool _saved = false;
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FocusManager.instance.primaryFocus?.unfocus();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -193,6 +200,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                             Expanded(
                               child: TextField(
                                 controller: _firstCtrl,
+                                onTapOutside: (_) =>
+                                    FocusScope.of(context).unfocus(),
                                 decoration: InputDecoration(
                                   labelText: l10n.firstName,
                                   filled: true,
@@ -208,6 +217,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                             Expanded(
                               child: TextField(
                                 controller: _lastCtrl,
+                                onTapOutside: (_) =>
+                                    FocusScope.of(context).unfocus(),
                                 decoration: InputDecoration(
                                   labelText: l10n.lastName,
                                   filled: true,
@@ -259,6 +270,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               foregroundColor: Colors.black,
                             ),
                             onPressed: () async {
+                              _dismissKeyboard();
                               final nextFirst = _firstCtrl.text.trim();
                               final nextLast = _lastCtrl.text.trim();
                               if (nextFirst.isEmpty || nextLast.isEmpty) {
@@ -290,8 +302,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                                       TextButton(
                                         onPressed: () =>
                                             Navigator.of(ctx).pop(false),
-                                        child: Text(
-                                            l10n.t('Anulează', 'Cancel')),
+                                        child:
+                                            Text(l10n.t('Anulează', 'Cancel')),
                                       ),
                                       ElevatedButton(
                                         style: ElevatedButton.styleFrom(
@@ -305,7 +317,9 @@ class _ProfileSheetState extends State<ProfileSheet> {
                                     ],
                                   ),
                                 );
-                                if (confirmed != true || !context.mounted) return;
+                                if (!context.mounted) return;
+                                _dismissKeyboard();
+                                if (confirmed != true) return;
                                 await showDialog<void>(
                                   context: context,
                                   barrierDismissible: false,
@@ -322,6 +336,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                                   ),
                                 );
                                 if (!mounted) return;
+                                _dismissKeyboard();
                                 setState(() => _saved = true);
                                 return;
                               }
@@ -356,7 +371,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                         value: me.notificationsEnabled,
                         onChanged: (enabled) {
                           widget.service.toggleNotifications();
-                          if (enabled && !kIsWeb &&
+                          if (enabled &&
+                              !kIsWeb &&
                               defaultTargetPlatform == TargetPlatform.iOS) {
                             unawaited(LocalPushBridge.requestPermission());
                           }

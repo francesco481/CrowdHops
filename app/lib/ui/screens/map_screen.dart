@@ -204,7 +204,7 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
 
-        // Top floating Instagram-style Squad Strip
+        // Squad shortcuts; names and distances stay on the selected friend's card.
         Positioned(
           top: 8,
           left: 10,
@@ -214,6 +214,7 @@ class _MapScreenState extends State<MapScreen> {
             child: BackdropFilter(
               filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
               child: Container(
+                key: const Key('map-squad-strip'),
                 height: 82,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -223,6 +224,7 @@ class _MapScreenState extends State<MapScreen> {
                   children: [
                     _StoryItem(
                       label: l10n.invite,
+                      showLabel: true,
                       gradient: const LinearGradient(
                           colors: [Color(0xFF1C1C24), Color(0xFF1C1C24)]),
                       selected: false,
@@ -231,11 +233,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                     for (final f in friends)
                       _StoryItem(
-                        label: hasLocation(f)
-                            ? '${f.name} · ${distanceMeters(me.delta, f.delta)}m'
-                            : (f.isGhost
-                                ? '${f.name} · ${l10n.ghostShort}'
-                                : f.name),
+                        label: f.name,
                         gradient: _avatarGradient(f.id),
                         selected: selected?.id == f.id,
                         onTap: () {
@@ -750,6 +748,7 @@ class _GaussianHeatmapLayerState extends State<_GaussianHeatmapLayer> {
 
 class _StoryItem extends StatelessWidget {
   final String label;
+  final bool showLabel;
   final Gradient gradient;
   final bool selected;
   final VoidCallback onTap;
@@ -757,6 +756,7 @@ class _StoryItem extends StatelessWidget {
 
   const _StoryItem({
     required this.label,
+    this.showLabel = false,
     required this.gradient,
     required this.selected,
     required this.onTap,
@@ -765,37 +765,45 @@ class _StoryItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.only(right: 12),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(2.5),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: selected ? CrowdHopsColors.igGradient : null,
-                color: selected ? null : const Color(0x28FFFFFF),
-              ),
-              child: Container(
-                width: 44,
-                height: 44,
+    return Tooltip(
+      message: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(2.5),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: gradient,
-                  border: Border.all(color: Colors.black, width: 2.2),
+                  gradient: selected ? CrowdHopsColors.igGradient : null,
+                  color: selected ? null : const Color(0x28FFFFFF),
                 ),
-                alignment: Alignment.center,
-                child: child,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: gradient,
+                    border: Border.all(color: Colors.black, width: 2.2),
+                  ),
+                  alignment: Alignment.center,
+                  child: child,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-            ),
-          ],
+              if (showLabel) ...[
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
