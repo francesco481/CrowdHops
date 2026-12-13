@@ -39,8 +39,7 @@ class L10n {
       t('Se așteaptă poziția GPS', 'Waiting for your GPS location');
   String get waitingForFriendLocation =>
       t('Se așteaptă locația prietenului', 'Waiting for your friend’s location');
-  String get sameLocation =>
-      t('Sunteți în același loc', 'You’re at the same location');
+  String get arrived => t('Ai ajuns!', 'You’ve arrived!');
   String get holdPhoneFlat =>
       t('Ține telefonul orizontal', 'Hold your phone flat');
   String get compassUnavailable =>
