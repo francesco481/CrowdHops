@@ -44,6 +44,7 @@ abstract class _ServiceState extends MeshService {
   /// signatures), kept in [_keyVault]. Keyed by sender key id hex / contact id.
   final Map<String, Contact> _qrContacts = {};
   final Map<String, SquadKey> _groupSquadKeys = {};
+  final Map<String, String> _knownPeerNames = {};
   Future<Identity>? _e2eeInitFuture;
   int _rekeyEpoch = 0;
 

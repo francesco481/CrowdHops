@@ -162,6 +162,7 @@ mixin _Messages on _ServiceState, _Zones, _Identity, _Outbound {
       conversationId: conversationId,
       subtype: subtype,
       text: text,
+      senderName: _snapshot.me.fullName,
     );
     final stub = WireMeshPacket(
       type: packetType,

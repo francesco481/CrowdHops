@@ -70,10 +70,12 @@ void main() {
     bob.transport.deliver('ana-phone', packet.encode());
     await settle();
 
-    final got = bob.service.snapshot.messages
+    final groupMsgs = bob.service.snapshot.messages
         .where((m) => m.conversationId == groupId)
-        .map((m) => m.text);
-    expect(got, contains('Ne vedem la scena 2'));
+        .toList();
+    expect(groupMsgs.map((m) => m.text), contains('Ne vedem la scena 2'));
+    expect(groupMsgs.last.senderName, ana.service.snapshot.me.fullName);
+    expect(groupMsgs.last.senderName, isNot(startsWith('Node-')));
 
     final again =
         await bob.service.joinGroupFromCode(await ana.service.groupInviteCode(groupId));

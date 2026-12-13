@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import '../../domain/models.dart';
 
@@ -409,27 +410,49 @@ class WireCodec {
     );
   }
 
-  /// Encodes chat / meeting / status payload: `[convLen(1B), convId, kind(1B), text]`.
+  /// Encodes chat / meeting / status payload.
+  /// Legacy (no senderName): `[convLen(1B), convId, kind(1B), text]`.
+  /// With senderName: `[convLen(1B), convId, kind|0x80(1B), nameLen(1B), name, text]`.
   static Uint8List encodeSquadPlaintext({
     required String conversationId,
     required int subtype, // 0=chat, 1=meeting, 2=quickStatus
     required String text,
+    String? senderName,
     int maxPlaintextBytes = 127, // 127 + 28 (nonce+tag) = 155 max unsigned
   }) {
     final convBytes = encodeUtf8Bounded(conversationId, 32);
-    final headerLen = 2 + convBytes.length;
-    final textBytes = encodeUtf8Bounded(text, maxPlaintextBytes - headerLen);
+    final cleanName = senderName?.trim() ?? '';
+    if (cleanName.isEmpty) {
+      final headerLen = 2 + convBytes.length;
+      final textBytes = encodeUtf8Bounded(text, maxPlaintextBytes - headerLen);
+      final out = Uint8List(headerLen + textBytes.length);
+      out[0] = convBytes.length;
+      out.setRange(1, 1 + convBytes.length, convBytes);
+      out[1 + convBytes.length] = subtype & 0x7F;
+      out.setRange(headerLen, out.length, textBytes);
+      return out;
+    }
+
+    final maxNameBudget =
+        math.max(0, math.min(32, maxPlaintextBytes - (3 + convBytes.length)));
+    final nameBytes = encodeUtf8Bounded(cleanName, maxNameBudget);
+    final headerLen = 3 + convBytes.length + nameBytes.length;
+    final textBytes = encodeUtf8Bounded(
+      text,
+      math.max(0, maxPlaintextBytes - headerLen),
+    );
     final out = Uint8List(headerLen + textBytes.length);
     out[0] = convBytes.length;
     out.setRange(1, 1 + convBytes.length, convBytes);
-    out[1 + convBytes.length] = subtype & 0xFF;
+    out[1 + convBytes.length] = (subtype & 0x7F) | 0x80;
+    out[2 + convBytes.length] = nameBytes.length;
+    out.setRange(3 + convBytes.length, headerLen, nameBytes);
     out.setRange(headerLen, out.length, textBytes);
     return out;
   }
 
-  static ({String conversationId, int subtype, String text}) decodeSquadPlaintext(
-    Uint8List plain,
-  ) {
+  static ({String conversationId, int subtype, String text, String? senderName})
+      decodeSquadPlaintext(Uint8List plain) {
     if (plain.length < 2) {
       throw const FormatException('Squad plaintext too short');
     }
@@ -438,9 +461,31 @@ class WireCodec {
       throw const FormatException('Corrupt squad plaintext header');
     }
     final convId = utf8.decode(plain.sublist(1, 1 + convLen), allowMalformed: true);
-    final subtype = plain[1 + convLen];
-    final text = utf8.decode(plain.sublist(2 + convLen), allowMalformed: true);
-    return (conversationId: convId, subtype: subtype, text: text);
+    final rawSubtype = plain[1 + convLen];
+    final hasSenderName = (rawSubtype & 0x80) != 0;
+    final subtype = rawSubtype & 0x7F;
+    if (!hasSenderName) {
+      final text = utf8.decode(plain.sublist(2 + convLen), allowMalformed: true);
+      return (conversationId: convId, subtype: subtype, text: text, senderName: null);
+    }
+    if (3 + convLen > plain.length) {
+      throw const FormatException('Corrupt squad plaintext sender header');
+    }
+    final nameLen = plain[2 + convLen];
+    final textStart = 3 + convLen + nameLen;
+    if (textStart > plain.length) {
+      throw const FormatException('Corrupt squad plaintext sender name');
+    }
+    final decodedName = nameLen == 0
+        ? null
+        : utf8.decode(plain.sublist(3 + convLen, textStart), allowMalformed: true).trim();
+    final text = utf8.decode(plain.sublist(textStart), allowMalformed: true);
+    return (
+      conversationId: convId,
+      subtype: subtype,
+      text: text,
+      senderName: (decodedName == null || decodedName.isEmpty) ? null : decodedName,
+    );
   }
 
   /// Bytes of the sender's Ed25519 public key at the start of an SOS payload.

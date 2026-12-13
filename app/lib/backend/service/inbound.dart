@@ -174,7 +174,15 @@ mixin _Inbound on _ServiceState, _Zones, _Identity, _Outbound, _Positions, _Mess
           return;
         }
         final decoded = WireCodec.decodeSquadPlaintext(plain);
-        final senderName = _resolvePeerName(peerId, packet.senderKeyIdHex);
+        final payloadName = decoded.senderName;
+        if (payloadName != null && payloadName.isNotEmpty) {
+          _knownPeerNames[packet.senderKeyIdHex] = payloadName;
+        }
+        final senderName = _resolvePeerName(
+          peerId,
+          packet.senderKeyIdHex,
+          fallbackName: payloadName,
+        );
         _recordGroupMember(decoded.conversationId, 'f-${packet.senderKeyIdHex}');
         await _appendUiMessage(
           MeshMessage(
@@ -446,10 +454,20 @@ mixin _Inbound on _ServiceState, _Zones, _Identity, _Outbound, _Positions, _Mess
     }
   }
 
-  String _resolvePeerName(String peerId, String senderKeyIdHex) {
+  String _resolvePeerName(
+    String peerId,
+    String senderKeyIdHex, {
+    String? fallbackName,
+  }) {
     for (final f in _snapshot.friends) {
       if (f.id == peerId || f.ephemeralIdHex == senderKeyIdHex) return f.name;
     }
+    final qrName = _qrContacts[senderKeyIdHex]?.name;
+    if (qrName != null && qrName.trim().isNotEmpty) return qrName.trim();
+    final inline = fallbackName?.trim();
+    if (inline != null && inline.isNotEmpty) return inline;
+    final cached = _knownPeerNames[senderKeyIdHex];
+    if (cached != null && cached.isNotEmpty) return cached;
     return 'Node-$senderKeyIdHex';
   }
 }

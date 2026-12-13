@@ -73,6 +73,7 @@ mixin _Profile on _ServiceState, _Zones, _Identity, _Outbound, _Positions, _Mess
     _qrContacts.clear();
     _friendPubKeys.clear();
     _groupSquadKeys.clear();
+    _knownPeerNames.clear();
     _rekeyEpoch++;
     _router.resetAllState();
 
@@ -171,6 +172,7 @@ mixin _Profile on _ServiceState, _Zones, _Identity, _Outbound, _Positions, _Mess
     _qrContacts.clear();
     _friendPubKeys.clear();
     _groupSquadKeys.clear();
+    _knownPeerNames.clear();
     _squadRootKey = _crypto.randomBytes(32);
     _rekeyEpoch++;
     final rekeyEpoch = _rekeyEpoch;
