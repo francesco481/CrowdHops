@@ -22,6 +22,13 @@ class L10n {
         'Low battery (≤15%) — your last location stays visible to your group.',
       );
 
+  String lastBreathBannerFor({required bool ghostMode}) => ghostMode
+      ? t(
+          'Baterie scăzută (≤15%) — retransmisia mesh e oprită (rămâi invizibil).',
+          'Low battery (≤15%) — mesh relaying paused to save power (still invisible).',
+        )
+      : lastBreathBanner;
+
   // Map
   String get invite => t('Invită', 'Invite');
   String get distance => t('distanță', 'distance');
@@ -256,6 +263,13 @@ class L10n {
         'Păstrează ultimul tău loc vizibil grupului când bateria e critică',
         'Keeps your last spot visible to your group when battery is critical',
       );
+
+  String batterySaverSubFor({required bool ghostMode}) => ghostMode
+      ? t(
+          'Oprește retransmisia mesh pentru alții sub 15% (locația rămâne ascunsă)',
+          'Pauses mesh relaying for others under 15% (location stays hidden)',
+        )
+      : batterySaverSub;
   String get lostItemTestTitle => t(
         'Notificare Lost & Found pe numele meu',
         'Lost & Found alert in my name',
@@ -269,11 +283,7 @@ class L10n {
 
   // Notifications Sheet
   String get notificationsTitle => t('Notificări', 'Notifications');
-  String get notificationsSub => t(
-        'Push pe telefon + alerte în aplicație',
-        'Device Push + in-app alerts',
-      );
-  String get markAllRead => t('Citite toate', 'Mark all read');
+  String get markAllRead => t('Citire toate', 'Mark all read');
   String get pushCardTitle => t(
         'Notificări de sistem pentru mesajele primite',
         'System notifications for received messages',

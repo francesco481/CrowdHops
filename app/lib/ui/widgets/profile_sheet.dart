@@ -17,7 +17,6 @@ class _ProfileSheetState extends State<ProfileSheet> {
   late final TextEditingController _firstCtrl;
   late final TextEditingController _lastCtrl;
   bool _saved = false;
-  bool _lostSent = false;
 
   @override
   void initState() {
@@ -376,7 +375,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               fontWeight: FontWeight.w700, fontSize: 14),
                         ),
                         subtitle: Text(
-                          l10n.batterySaverSub,
+                          l10n.batterySaverSubFor(ghostMode: me.ghostMode),
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
@@ -385,30 +384,6 @@ class _ProfileSheetState extends State<ProfileSheet> {
                             widget.service.toggleAutoBatterySaver(),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.inventory_2_outlined,
-                        color: CrowdHopsColors.verified),
-                    title: Text(
-                      l10n.lostItemTestTitle,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 13.5),
-                    ),
-                    subtitle: Text(
-                      l10n.lostItemTestSub(me.fullName, _lostSent),
-                      style: const TextStyle(
-                          fontSize: 12, color: CrowdHopsColors.muted),
-                    ),
-                    trailing: TextButton(
-                      onPressed: () {
-                        widget.service.notifyLostItemFoundByName();
-                        setState(() => _lostSent = true);
-                      },
-                      child: Text(l10n.testBtn),
-                    ),
                   ),
                 ),
               ],

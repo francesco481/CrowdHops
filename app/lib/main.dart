@@ -303,7 +303,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
                                   horizontal: 16, vertical: 7),
                               color: CrowdHopsColors.red.withValues(alpha: 0.16),
                               child: Text(
-                                l10n.lastBreathBanner,
+                                l10n.lastBreathBannerFor(
+                                    ghostMode: snapshot.me.ghostMode),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 12,
