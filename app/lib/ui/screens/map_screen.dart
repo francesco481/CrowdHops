@@ -389,6 +389,7 @@ class _MapScreenState extends State<MapScreen> {
                       Row(
                         children: [
                           Expanded(
+                            flex: 5,
                             child: Container(
                               decoration: BoxDecoration(
                                 gradient: CrowdHopsColors.igGradient,
@@ -403,12 +404,16 @@ class _MapScreenState extends State<MapScreen> {
                                 onPressed: () =>
                                     widget.onOpenRadarFor(selected.id),
                                 icon: const Icon(Icons.explore, size: 16),
-                                label: Text(l10n.findFriend),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(l10n.findFriend, maxLines: 1),
+                                ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
+                            flex: 4,
                             child: ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: CrowdHopsColors.surface2,
@@ -418,7 +423,10 @@ class _MapScreenState extends State<MapScreen> {
                                   widget.onOpenChatFor(selected.id),
                               icon: const Icon(Icons.chat_bubble_outline,
                                   size: 15),
-                              label: Text(l10n.message),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(l10n.message, maxLines: 1),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
