@@ -71,20 +71,10 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.notificationsTitle,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 17),
-                        ),
-                        Text(
-                          l10n.notificationsSub,
-                          style: const TextStyle(
-                              fontSize: 12, color: CrowdHopsColors.muted),
-                        ),
-                      ],
+                    Text(
+                      l10n.notificationsTitle,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 17),
                     ),
                     Row(
                       children: [
@@ -104,73 +94,41 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    l10n.pushCardTitle,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13.5),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    l10n.pushStatus(_perm),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: _perm == 'granted'
-                                          ? CrowdHopsColors.mint
-                                          : CrowdHopsColors.muted,
-                                    ),
-                                  ),
-                                ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.pushCardTitle,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5),
                               ),
-                            ),
-                            if (_perm != 'granted')
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: CrowdHopsColors.accent,
-                                  foregroundColor: CrowdHopsColors.onAccent,
+                              const SizedBox(height: 2),
+                              Text(
+                                l10n.pushStatus(_perm),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: _perm == 'granted'
+                                      ? CrowdHopsColors.mint
+                                      : CrowdHopsColors.muted,
                                 ),
-                                onPressed: () => _requestPush(l10n),
-                                child: Text(l10n.enableBtn),
                               ),
-                          ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  widget.service.simulateIncomingMessage();
-                                },
-                                icon: const Icon(Icons.mark_chat_unread,
-                                    size: 15),
-                                label: Text(l10n.testNewMsgBtn),
-                              ),
+                        if (_perm != 'granted')
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: CrowdHopsColors.accent,
+                              foregroundColor: CrowdHopsColors.onAccent,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  widget.service.notifyLostItemFoundByName();
-                                },
-                                icon: const Icon(Icons.verified, size: 15),
-                                label: Text(l10n.testLostFoundBtn),
-                              ),
-                            ),
-                          ],
-                        ),
+                            onPressed: () => _requestPush(l10n),
+                            child: Text(l10n.enableBtn),
+                          ),
                       ],
                     ),
                   ),
