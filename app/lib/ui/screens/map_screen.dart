@@ -324,7 +324,7 @@ class _MapScreenState extends State<MapScreen> {
                                             fontSize: 15),
                                       ),
                                       Text(
-                                        '${selected.lastBreathNote ?? selected.quickStatus} · ${formatAgeSeconds(selected.lastSeenAt, now, isEn: l10n.isEn)}',
+                                        '${selected.lastBreathNote == null ? '' : '${selected.lastBreathNote} · '}${formatAgeSeconds(selected.lastSeenAt, now, isEn: l10n.isEn)}',
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 12,
