@@ -33,6 +33,40 @@ void main() {
     });
   }
 
+  test('a HELLO with a new temporary id restarts the session on a link that stayed up', () async {
+    final six = await core.buildSix(mode: 'sync');
+    final a = six.w.node('A');
+    final f = six.w.node('F');
+    Future<void> exchange() async {
+      for (var round = 0; round < 6; round++) {
+        for (final frame in a.pull('F', 8192)) {
+          await f.receive('A', frame);
+        }
+        for (final frame in f.pull('A', 8192)) {
+          await a.receive('F', frame);
+        }
+      }
+    }
+
+    a.linkUp('F');
+    f.linkUp('A');
+    await exchange();
+    final oldSession = f.sessions['A']!;
+    expect(oldSession.gotSummary, isTrue);
+
+    // A's app starts again; the radio link, and so F's session, stayed.
+    a.linkDown('F');
+    a.eph = Uint8List.fromList(List.filled(8, 0x5a));
+    a.linkUp('F');
+    await exchange();
+
+    expect(identical(f.sessions['A'], oldSession), isFalse, reason: 'F started over');
+    expect(f.sessions['A']!.hello!['eph'], a.eph);
+    expect(a.sessions['F']!.hello, isNotNull, reason: 'A was greeted again at once');
+    expect(a.sessions['F']!.gotSummary, isTrue, reason: 'and got F\'s inventory');
+    expect(f.sessions['A']!.gotSummary, isTrue);
+  });
+
   test('blocked link keeps only the newest HELLO before SUMMARY', () async {
     final six = await core.buildSix(mode: 'sync');
     final a = six.w.node('A');

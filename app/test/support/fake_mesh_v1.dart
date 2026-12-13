@@ -83,11 +83,34 @@ class MemoryPhone extends MeshV1Links {
 
   int get storedEvents => node?.store.events.length ?? 0;
 
+  // What a phone keeps on disk across a restart of the app.
+  core.Identity? _identity;
+  core.MemBackend? _journal;
+
+  bool _unnoticed = false;
+
+  /// The app was closed: its links end, as when a real radio goes quiet. Its
+  /// identity and journal stay for the next [open]. With [unnoticed] the
+  /// radio link itself stays up, so the other phones keep their old session
+  /// and are told nothing when the app comes back.
+  void powerOff({bool unnoticed = false}) {
+    _unnoticed = unnoticed;
+    if (!unnoticed) {
+      for (final other in air.phones) {
+        if (!identical(other, this) && air.linked(this, other)) {
+          other.node?.linkDown(name);
+        }
+      }
+    }
+    node = null;
+  }
+
   Future<core.MeshNode> open(core.Hooks hooks) async {
+    final journal = _journal;
     final opened = core.MeshNode(
       name: name,
-      me: await core.newIdentity(),
-      backend: core.MemBackend(),
+      me: _identity ??= await core.newIdentity(),
+      backend: journal == null ? (_journal = core.MemBackend()) : journal.reopen(),
       nowFn: () => DateTime.now().millisecondsSinceEpoch / 1000,
       opts: core.MeshOptions(mode: 'sync', maxNewPerMinPerPeer: 3000),
       hooks: hooks,
@@ -103,9 +126,10 @@ class MemoryPhone extends MeshV1Links {
     for (final other in air.phones) {
       if (!identical(other, this) && air.linked(this, other)) {
         node?.linkUp(other.name, mtu: 180);
-        other.node?.linkUp(name, mtu: 180);
+        if (!_unnoticed) other.node?.linkUp(name, mtu: 180);
       }
     }
+    _unnoticed = false;
     air._run();
   }
 

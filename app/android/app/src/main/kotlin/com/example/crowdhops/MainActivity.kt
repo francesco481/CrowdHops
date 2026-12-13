@@ -37,8 +37,12 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        meshPlugin?.headingStream?.onCancel(null)
-        // The app is closing: nothing is left for the background service to keep alive.
+        // The app is closing. Its process may live on, so everything it opened is
+        // closed here: Bluetooth links, GPS, compass and the background service.
+        meshV1Ble?.shutdown()
+        meshV1Ble = null
+        meshPlugin?.shutdown()
+        meshPlugin = null
         MeshKeepAliveService.stop(applicationContext)
         super.cleanUpFlutterEngine(flutterEngine)
     }

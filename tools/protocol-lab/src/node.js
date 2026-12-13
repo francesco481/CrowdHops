@@ -370,6 +370,12 @@ export class MeshNode {
       }
       case FrType.HELLO:
         if (f.verMax < VERSION || f.verMin > VERSION) { this.linkDown(s.peer); return; }
+        // Alt id efemer pe o sesiune deja salutată: aplicația vecinului a repornit în spatele unei legături
+        // radio rămase deschise. O luăm de la capăt, ca la o legătură nouă (HELLO + SUMMARY imediat).
+        if (s.hello && !Buffer.from(s.hello.eph).equals(Buffer.from(f.eph))) {
+          this.linkDown(s.peer);
+          s = this.linkUp(s.peer);
+        }
         s.hello = f; s.mtu = Math.min(this.o.mtu, f.mtu);
         this.#updateRole();
         return;

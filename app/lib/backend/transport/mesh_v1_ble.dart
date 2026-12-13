@@ -17,10 +17,24 @@ class _BleLink {
   bool busy = false;
   DateTime busySince = DateTime.now();
   final DateTime since = DateTime.now();
+
+  /// When this phone last received anything on the link.
+  DateTime lastRx = DateTime.now();
 }
 
 class MeshV1BleLinks extends MeshV1Links {
-  MeshV1BleLinks(this.node, {this.batchFrames = 8, this.maxLinks = 6});
+  MeshV1BleLinks(
+    this.node, {
+    this.batchFrames = 8,
+    this.maxLinks = 6,
+    this.quietLimit = const Duration(seconds: 25),
+  });
+
+  /// A link on which nothing arrived for this long is closed, so the two
+  /// phones can connect again. Every live link carries a HELLO at least each
+  /// `helloEveryS` (5 s on phones, 15 s on older builds), so silence this
+  /// long means the other end is gone even if the radio link looks up.
+  final Duration quietLimit;
 
   static const _method = MethodChannel('mesh/ble');
   static const _events = EventChannel('mesh/ble/events');
@@ -89,7 +103,10 @@ class MeshV1BleLinks extends MeshV1Links {
         _pump1(link);
       case 'rx':
         final link = _links[m['link']];
-        if (link != null) node.receive(link.id, m['data'] as Uint8List);
+        if (link != null) {
+          link.lastRx = DateTime.now();
+          node.receive(link.id, m['data'] as Uint8List);
+        }
       case 'drained':
         final link = _links[m['link']];
         if (link != null) {
@@ -131,6 +148,13 @@ class MeshV1BleLinks extends MeshV1Links {
   final _heldEph = <String>{};
 
   void _dedupe() {
+    final now = DateTime.now();
+    for (final link in _links.values.toList()) {
+      if (now.difference(link.lastRx) > quietLimit) {
+        _method.invokeMethod('disconnect', {'link': link.id});
+        _down(link.id);
+      }
+    }
     for (final link in _links.values.toList()) {
       if (link.role == 'central' &&
           node.sessions[link.id]?.hello == null &&

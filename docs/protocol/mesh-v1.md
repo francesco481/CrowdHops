@@ -162,6 +162,10 @@ sequenceDiagram
 
 **Recuperare la pierderea rezumatului inițial.** Fără `SUMMARY`-ul vecinului, un nod nu îi trimite nimic. De aceea, în modurile `sync` și `cluster`, un `REQ` cu `n = 0` (`01 03 00`) cere un `SUMMARY` obișnuit, cu inventarul curent. Prima cerere pleacă după 2 secunde fără rezumat, următoarele după 4, 8, 16 și apoi cel mult 30 de secunde. În coada unei sesiuni există cel mult o cerere goală, iar răspunsul este limitat la unul la 2 secunde. Versiunile mai vechi ignoră lista goală, deci recuperarea are loc doar când ambele capete o cunosc.
 
+**Repornirea vecinului pe o legătură rămasă deschisă.** Legătura radio poate supraviețui repornirii aplicației de la celălalt capăt. Vecinul repornit are atunci un identificator efemer nou și nicio amintire a sesiunii. Un `HELLO` cu alt identificator efemer decât cel deja primit pe sesiune o repornește: nodul o închide și o deschide din nou, deci trimite imediat `HELLO` și `SUMMARY`, ca pe o legătură nouă. Nu apare niciun cadru nou. Sesiunea nu poartă încredere (conținutul este criptat sau semnat de aplicație), așa că repornirea ei costă doar o resincronizare.
+
+**Legături mute.** Pe telefoane `HELLO` pleacă la 5 secunde (37 de octeți). Stratul de legături Bluetooth închide o legătură pe care nu a sosit nimic timp de 25 de secunde și eliberează adresa, astfel încât cele două telefoane se pot conecta din nou.
+
 **Cadre de control mari.** Un cadru de control mai mare decât MTU-ul legăturii este împărțit în segmente `SEG`, care pot pleca în loturi succesive; ordinea se păstrează, iar datele nu sunt blocate în spatele lui. Un `ACK` conține cel mult atâtea identificatoare câte încap în 64 de segmente, iar filtrul Bloom este limitat la fel. Dintre `HELLO`-urile încă netrimise rămâne doar cel mai nou. Anunțurile `INV` netrimise se țin câte unul pe slot de stare, deci pentru o poziție se anunță doar ultima versiune, și se scot cele expirate sau deja aflate la vecin.
 
 Filtrul Bloom poate ascunde un eveniment printr-un fals pozitiv (aproximativ 1% la 10 biți pe element). Verificarea exactă îl recuperează.

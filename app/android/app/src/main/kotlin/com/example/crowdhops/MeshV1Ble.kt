@@ -30,6 +30,10 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
     val RX: UUID = UUID.fromString("4d534811-759b-4b6c-a475-6a6f66666c31")
     val TX: UUID = UUID.fromString("4d534812-759b-4b6c-a475-6a6f66666c31")
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    // The instance whose links are open. Closing the app ends its Flutter
+    // engine but not always its process, so the next engine must not start
+    // next to links that nobody listens to any more.
+    private var active: MeshV1Ble? = null
   }
   private val main = Handler(Looper.getMainLooper())
   private var sink: EventChannel.EventSink? = null
@@ -75,6 +79,8 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
 
   // ---------- ciclu de viață ----------
   private fun start(max: Int) {
+    active?.takeIf { it !== this }?.shutdown()
+    active = this
     maxLinks = max; running = true
     val ad = mgr.adapter ?: run { emit(mapOf("e" to "state", "v" to "unsupported")); return }
     if (!ad.isEnabled) { emit(mapOf("e" to "state", "v" to "off")); return }
@@ -105,6 +111,15 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
     outs.clear()
     for (i in ins.values) if (i.subscribed) emit(mapOf("e" to "down", "link" to i.link, "reason" to "stop"))
     ins.clear(); server?.close(); server = null; txChar = null
+  }
+  /** Closes every link, the scan, the advertising and the GATT server. Called when
+   *  the Flutter engine goes away: the other phones then see the links end at once
+   *  and connect again when the app is opened, with the usual HELLO and SUMMARY. */
+  fun shutdown() {
+    try { stop() } catch (_: Throwable) {}
+    main.removeCallbacksAndMessages(null)
+    sink = null
+    if (active === this) active = null
   }
   private val advCb = object : AdvertiseCallback() {
     override fun onStartFailure(code: Int) { emit(mapOf("e" to "err", "msg" to "advertise $code")) }
@@ -139,7 +154,9 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
   private val holdUntil = HashMap<String, Long>()
   private fun disconnect(link: String, holdSec: Double = 0.0) {
     outs.entries.firstOrNull { it.value.link == link }?.let { if (holdSec > 0) holdUntil[it.key] = System.currentTimeMillis() + (holdSec * 1000).toLong(); it.value.gatt?.disconnect() }
-    ins.values.firstOrNull { it.link == link }?.let { server?.cancelConnection(it.dev) }
+    // Forgotten at once, not when the radio reports the disconnection: a stale entry
+    // would stop this phone from connecting to that one again.
+    ins.entries.firstOrNull { it.value.link == link }?.let { server?.cancelConnection(it.value.dev); ins.remove(it.key) }
   }
 
   // ---------- central ----------

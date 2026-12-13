@@ -316,3 +316,25 @@ test('a peer whose clock runs ahead cannot force a false equal that hides an eve
   assert.ok(f.store.known(id), 'evenimentul ajunge deși a fost creat cu ceasul înainte');
   assert.equal(w.m.dupDisplay, 0);
 });
+
+test('a HELLO with a new ephemeral id restarts the session on a link that stayed up', () => {
+  const { w } = buildSix({ mode: 'sync' });
+  const a = w.node('A'), f = w.node('F');
+  const exchange = () => {
+    for (let round = 0; round < 6; round++) {
+      for (const fr of a.pull('F', 8192)) f.receive('A', fr);
+      for (const fr of f.pull('A', 8192)) a.receive('F', fr);
+    }
+  };
+  a.linkUp('F'); f.linkUp('A'); exchange();
+  const oldSession = f.sessions.get('A');
+  assert.ok(oldSession.gotSummary);
+
+  // aplicația lui A repornește; legătura radio, deci și sesiunea lui F, rămâne
+  a.linkDown('F'); a.eph = Buffer.alloc(8, 0x5a); a.linkUp('F'); exchange();
+
+  assert.notEqual(f.sessions.get('A'), oldSession, 'F o ia de la capăt');
+  assert.ok(Buffer.from(f.sessions.get('A').hello.eph).equals(a.eph));
+  assert.ok(a.sessions.get('F').hello, 'A este salutat din nou imediat');
+  assert.ok(a.sessions.get('F').gotSummary, 'și primește inventarul lui F');
+});

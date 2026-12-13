@@ -61,7 +61,9 @@ Future<core.MeshNode> _openNode(core.Hooks hooks) async {
     // `sync`: every phone carries every packet.
     // The limit of new events per neighbour is raised from 240 a minute: a
     // neighbour relays every phone's position, about one a second each.
-    opts: core.MeshOptions(mode: 'sync', maxNewPerMinPerPeer: 3000),
+    // HELLO every 5 s (37 bytes): it is what tells a live link from one whose
+    // other end is gone (see MeshV1BleLinks.quietLimit).
+    opts: core.MeshOptions(mode: 'sync', maxNewPerMinPerPeer: 3000, helloEveryS: 5),
     hooks: hooks,
   );
 }

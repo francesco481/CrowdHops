@@ -33,6 +33,8 @@ class MeshTransportPlugin(
     companion object {
         const val METHOD_CHANNEL = "crowdhops/mesh_transport"
         const val EVENT_CHANNEL = "crowdhops/mesh_events"
+        // The instance that holds the GPS listener (see MeshV1Ble.active).
+        private var active: MeshTransportPlugin? = null
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -68,8 +70,22 @@ class MeshTransportPlugin(
         }
     }
 
+    /** Stops the GPS and the compass. Called when the Flutter engine goes away,
+     *  so a closed app does not keep the GPS on. */
+    fun shutdown() {
+        try {
+            locationManager?.removeUpdates(locationListener)
+        } catch (_: Throwable) {}
+        headingStream.onCancel(null)
+        mainHandler.removeCallbacksAndMessages(null)
+        eventSink = null
+        if (active === this) active = null
+    }
+
     @SuppressLint("MissingPermission")
     private fun startGnss() {
+        active?.takeIf { it !== this }?.shutdown()
+        active = this
         locationManager = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val lm = locationManager ?: return
         try {

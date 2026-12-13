@@ -395,6 +395,15 @@ class MeshNode {
         if (st['n'] == st['cnt']) { s.segIn.remove(f['seq']); await _receive(s.peer, cat(parts.cast<Uint8List>())); }
       case FrType.hello:
         if (f['verMax'] < kVersion || f['verMin'] > kVersion) { linkDown(s.peer); return; }
+        // Alt id efemer pe o sesiune deja salutată: aplicația vecinului a repornit în spatele unei legături
+        // radio rămase deschise și nu mai știe nimic din această sesiune. O luăm de la capăt, ca la o
+        // legătură nouă, astfel încât primește imediat HELLO și SUMMARY. Fără cadre noi pe fir.
+        final before = s.hello;
+        if (before != null && !beq(before['eph'] as Uint8List, f['eph'] as Uint8List)) {
+          final mtu = s.mtu; linkDown(s.peer);
+          s = linkUp(s.peer, mtu: mtu);
+          _tr('session_restart', {'peer': s.peer});
+        }
         s.hello = f; s.mtu = math.max(Limits.minMtu, math.min(s.mtu, f['mtu'] as int)); _updateRole();
         _tr('discover', {'peer': s.peer, 'peer_eph': hex(f['eph']).substring(0, 8)});
       case FrType.summary:

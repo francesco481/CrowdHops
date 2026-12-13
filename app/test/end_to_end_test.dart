@@ -11,6 +11,7 @@ import 'package:crowdhops/backend/position_share.dart';
 import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/backend/routing/mesh_router.dart';
 import 'package:crowdhops/backend/storage/local_store.dart';
+import 'package:crowdhops/crypto/key_vault.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -242,6 +243,58 @@ void main() {
     expect(alice.snapshot.sos.custodyCount, 1,
         reason: 'the same neighbour reconnecting is not a second holder');
   });
+
+  for (final unnoticed in [false, true]) {
+    test(
+        'a phone whose app is closed and opened again is back for its friend'
+        '${unnoticed ? ', even when the radio link never dropped' : ''}', () async {
+      final vault = KeyVault(MemorySecretStore());
+      LocalMeshService reopen() => LocalMeshService(
+            transport: pa.transport(),
+            storeFactory: () async => aliceStore,
+            keyVault: vault,
+            autoTick: false,
+            positionThrottle:
+                PositionShareThrottle(minInterval: Duration.zero, minMoveMeters: 0),
+            router: liveRouter(),
+          );
+      alice.dispose();
+      pa.powerOff();
+      alice = reopen();
+      await alice.initialize();
+      alice.updateProfile(firstName: 'Alice', lastName: 'Test');
+      air.link(pa, pb);
+      await settle();
+      final toBob = await alice.addFriendFromCode(await bob.myContactCode());
+      final toAlice = await bob.addFriendFromCode(await alice.myContactCode());
+      await settle();
+      alice.setMyDelta(const GeoDelta4(dx: 100, dy: 100));
+      alice.sendMessage('dm:${toBob.friendId}', 'inainte');
+      await settle(600);
+      expect(texts(bob, 'inainte'), hasLength(1));
+      expect(alice.snapshot.telemetry.activeBlePeers, 1);
+
+      // Alice closes the app and opens it again; Bob's stays open.
+      alice.dispose();
+      pa.powerOff(unnoticed: unnoticed);
+      await settle();
+      expect(bob.snapshot.telemetry.activeBlePeers, unnoticed ? 1 : 0);
+      alice = reopen();
+      await alice.initialize();
+      await settle(900);
+
+      expect(alice.snapshot.telemetry.activeBlePeers, 1, reason: 'Alice sees Bob again');
+      expect(bob.snapshot.telemetry.activeBlePeers, 1, reason: 'Bob sees Alice again');
+      alice.sendMessage('dm:${toBob.friendId}', 'dupa repornire');
+      bob.sendMessage('dm:${toAlice.friendId}', 'te vad din nou');
+      alice.setMyDelta(const GeoDelta4(dx: 250, dy: -40));
+      await settle(900);
+      expect(texts(bob, 'dupa repornire'), hasLength(1));
+      expect(texts(alice, 'te vad din nou'), hasLength(1));
+      final aliceAtBob = bob.snapshot.friends.firstWhere((f) => f.id == toAlice.friendId);
+      expect(aliceAtBob.delta.dx, 250, reason: 'her new position reaches Bob');
+    });
+  }
 
   test('a phone that keeps moving still gets its group messages through', () async {
     air.link(pa, pb);
