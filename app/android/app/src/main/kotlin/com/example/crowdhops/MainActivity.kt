@@ -38,6 +38,8 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         meshPlugin?.headingStream?.onCancel(null)
+        // The app is closing: nothing is left for the background service to keep alive.
+        MeshKeepAliveService.stop(applicationContext)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

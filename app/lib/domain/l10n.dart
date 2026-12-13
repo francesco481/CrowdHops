@@ -227,7 +227,7 @@ class L10n {
         'All previous friends, groups, and messages were wiped. Your new identity is active: $fullName.',
       );
   String get doneBtn => t('Gata', 'Done');
-  String get pushInAppTitle => t('Notificări Push & In-App', 'Push & In-App Notifications');
+  String get pushInAppTitle => t('Notificări în aplicație și pe telefon', 'In-app and phone notifications');
   String get pushInAppSub => t(
         'Alerte instant pentru mesaje, SOS și Lost & Found',
         'Instant alerts for messages, SOS, and Lost & Found',
@@ -264,20 +264,20 @@ class L10n {
       );
   String get markAllRead => t('Citite toate', 'Mark all read');
   String get pushCardTitle => t(
-        'Notificări Push (background / lock screen)',
-        'Push Notifications (background / lock screen)',
+        'Notificări de sistem pentru mesajele primite',
+        'System notifications for received messages',
       );
   String pushStatus(String perm) {
     if (perm == 'granted') {
-      return t('Permisiune acordată — primești Push instant',
-          'Permission granted — instant Push active');
+      return t('Permisiune acordată pentru notificări de sistem',
+          'System notification permission granted');
     }
     if (perm == 'denied') {
       return t('Blocate din setările browserului / telefonului',
           'Blocked in browser / phone settings');
     }
-    return t('Apasă Activează pentru notificări Push pe sistem',
-        'Tap Enable to allow system Push notifications');
+    return t('Apasă Activează pentru notificări de sistem',
+        'Tap Enable to allow system notifications');
   }
 
   String get enableBtn => t('Activează', 'Enable');

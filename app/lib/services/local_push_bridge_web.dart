@@ -39,6 +39,11 @@ class LocalPushBridge {
     }
   }
 
+  static Future<String> refreshPermissionStatus() async =>
+      getPermissionStatus();
+
+  static void setAppInForeground(bool foreground) {}
+
   static Future<bool> requestPermission() async {
     if (!_supported) return false;
     try {
@@ -53,6 +58,10 @@ class LocalPushBridge {
     required String title,
     required String body,
     String iconUrl = 'icons/Icon-192.png',
+    bool force = false,
+    String? threadId,
+    String? threadTitle,
+    bool isGroup = false,
   }) {
     if (!_supported) return;
     try {

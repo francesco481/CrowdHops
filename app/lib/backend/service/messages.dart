@@ -26,7 +26,17 @@ mixin _Messages on _ServiceState, _Zones, _Identity, _Outbound {
       await _store.saveNotification(notif);
       if (_disposed) return;
       _scheduleBannerDismiss();
-      LocalPushBridge.showPush(title: notif.title, body: notif.body);
+      final conv = _snapshot.conversations
+          .where((c) => c.id == msg.conversationId)
+          .firstOrNull;
+      LocalPushBridge.showPush(
+        title: notif.title,
+        body: notif.body,
+        // One notification per conversation: its messages stack in it.
+        threadId: msg.conversationId,
+        threadTitle: conv?.title,
+        isGroup: conv != null && conv.kind != ConversationKind.dm,
+      );
     }
 
     // Re-read the latest _snapshot synchronously AFTER all awaits so

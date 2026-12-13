@@ -7,6 +7,7 @@ import 'backend/transport/mesh_v1_factory.dart';
 import 'crypto/key_vault.dart';
 import 'domain/l10n.dart';
 import 'domain/models.dart';
+import 'services/local_push_bridge.dart';
 import 'services/mesh_service.dart';
 import 'ui/screens/chat_screen.dart';
 import 'ui/screens/map_screen.dart';
@@ -47,6 +48,7 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
   String? _radarFriendId;
   String? _chatConvId;
   String? _activeFriendReqId;
+  bool _notificationPermissionAsked = false;
 
   @override
   void initState() {
@@ -69,6 +71,8 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // On screen the in-app banner announces a message; off screen the system does.
+    LocalPushBridge.setAppInForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -242,6 +246,14 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
           final snapshot = _service.snapshot;
           if (snapshot.me.needsOnboarding) {
             return OnboardingScreen(service: _service);
+          }
+          if (_isPhone && _ownsService && !_notificationPermissionAsked) {
+            _notificationPermissionAsked = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _service.snapshot.me.notificationsEnabled) {
+                unawaited(LocalPushBridge.requestPermission());
+              }
+            });
           }
           final banner = snapshot.activeBanner;
           final l10n = L10n(snapshot.me.language);

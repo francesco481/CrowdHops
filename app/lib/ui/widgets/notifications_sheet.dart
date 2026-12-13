@@ -22,6 +22,17 @@ class NotificationsSheet extends StatefulWidget {
 class _NotificationsSheetState extends State<NotificationsSheet> {
   String _perm = LocalPushBridge.getPermissionStatus();
 
+  @override
+  void initState() {
+    super.initState();
+    _refreshPermission();
+  }
+
+  Future<void> _refreshPermission() async {
+    final status = await LocalPushBridge.refreshPermissionStatus();
+    if (mounted) setState(() => _perm = status);
+  }
+
   Future<void> _requestPush(L10n l10n) async {
     final granted = await LocalPushBridge.requestPermission();
     if (!mounted) return;
@@ -30,10 +41,11 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
     });
     if (granted) {
       LocalPushBridge.showPush(
+        force: true,
         title: l10n.t('CrowdHops • Notificări active', 'CrowdHops • Notifications active'),
         body: l10n.t(
-          'Vei primi alerte Beach, Please! și mesaje chiar și cu ecranul blocat.',
-          'You will receive Beach, Please! alerts and messages even on lock screen.',
+          'Vei primi notificări pentru mesajele și alertele care ajung în aplicație.',
+          'You will receive notifications for messages and alerts delivered to the app.',
         ),
       );
     }

@@ -79,6 +79,8 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
     val ad = mgr.adapter ?: run { emit(mapOf("e" to "state", "v" to "unsupported")); return }
     if (!ad.isEnabled) { emit(mapOf("e" to "state", "v" to "off")); return }
     emit(mapOf("e" to "state", "v" to "on"))
+    // Keeps the process, and so the links, alive when the app leaves the screen.
+    MeshKeepAliveService.start(ctx)
     if (server == null) {
       server = mgr.openGattServer(ctx, serverCb)
       val s = BluetoothGattService(SVC, BluetoothGattService.SERVICE_TYPE_PRIMARY)
@@ -96,6 +98,7 @@ class MeshV1Ble(private val ctx: Context) : EventChannel.StreamHandler {
   }
   private fun stop() {
     running = false
+    MeshKeepAliveService.stop(ctx)
     mgr.adapter?.bluetoothLeScanner?.stopScan(scanCb)
     mgr.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advCb)
     for (o in outs.values) { o.gatt?.disconnect(); o.gatt?.close(); if (o.up) emit(mapOf("e" to "down", "link" to o.link, "reason" to "stop")) }
