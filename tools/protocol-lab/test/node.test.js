@@ -1,3 +1,4 @@
+import { decideRole, Role } from '../src/cluster.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, T0, mulberry32 } from '../src/sim/sim.js';
@@ -74,6 +75,16 @@ test('SOS: anularea primită înaintea alertei câștigă; alerta veche nu react
   inject(w, 'F', a().store.get(sos).raw);
   assert.deepEqual(f().activeSos(), []);
   w.restart('F'); inject(w, 'F', a().store.get(sos).raw); assert.deepEqual(f().activeSos(), []);
+});
+
+test('custody counts a reconnecting neighbour once, even after its ephemeral id context', () => {
+  const { w, gid, a, f } = pair();
+  const id = a().sendMessage(gid, 'o copie');
+  w.link('A', 'F'); w.runUntil(15);
+  assert.equal(a().status(id).custody, 1, 'un vecin a confirmat custodia');
+  // vecinul se deconectează și revine (nouă sesiune, posibil altă cheie de conexiune)
+  w.unlink('A', 'F'); w.link('A', 'F'); w.runUntil(15);
+  assert.equal(a().status(id).custody, 1, 'același vecin reconectat nu e numărat de două ori');
 });
 
 test('verificarea exactă recuperează un eveniment ascuns de un fals pozitiv Bloom', () => {
@@ -157,4 +168,151 @@ test('ROSTER: membru asociat offline ulterior e acceptat de ceilalți abia după
   assert.ok(w.node('F').stats.rejected.UNKNOWN_SENDER >= 1);
   w.link('A', 'F'); w.runUntil(80);                               // rosterul ajunge; B e re-oferit la reverificare
   assert.equal(w.node('F').messages().filter((m) => m.id === early).length, 1);
+});
+
+for (const mtu of [64, 180]) {
+  test(`control queue progresses across BLE batches at MTU ${mtu}`, () => {
+    const { a, f } = pair({ mode: 'sync', mtu });
+    const session = a().linkUp('F');
+    f().linkUp('A');
+    for (let i = 0; i < 255; i++) session.acks.push(Buffer.alloc(16, i));
+    const budget = mtu * 8;
+    assert.deepEqual(a().pull('F', 0), []);
+    let total = 0;
+    for (let i = 0; i < 16; i++) {
+      const frames = a().pull('F', budget);
+      const sent = frames.reduce((n, frame) => n + frame.length, 0);
+      assert.ok(sent <= budget);
+      total += sent;
+      for (const frame of frames) {
+        assert.ok(frame.length <= mtu);
+        f().receive('A', frame);
+      }
+    }
+    assert.equal(f().custody.size, 255);
+    assert.equal(session.ctrl.length, 0);
+    assert.equal(a().stats.txBytes, total);
+  });
+}
+
+test('blocked link keeps only the newest HELLO without displacing SUMMARY', () => {
+  const { w, a } = pair({ mode: 'sync' });
+  a().linkUp('F');
+  for (let i = 1; i <= 20; i++) {
+    w.t = i * 15;
+    a().env.battery = 90 - i;
+    a().tick();
+  }
+  const frames = a().pull('F', 8192).map(b => decodeFrame(b));
+  const hellos = frames.filter(f => f.t === FrType.HELLO);
+  assert.equal(hellos.length, 1);
+  assert.equal(hellos[0].battery, 70);
+  assert.equal(frames[1].t, FrType.SUMMARY);
+});
+
+test('blocked inventory announces only current position and SOS in first batch', () => {
+  const { w, g1 } = buildSix({ mode: 'sync' });
+  w.link('A', 'F'); w.runUntil(2);
+  const a = w.node('A');
+  let last;
+  for (let i = 0; i < 100; i++) {
+    w.t++;
+    last = a.sendPosition(g1, 0, 0);
+    assert.deepEqual(a.pull('F', i % 2), []);
+  }
+  const sos = a.sendSos(g1);
+  const frames = a.pull('F', 8 * 180).map(b => decodeFrame(b));
+  const ids = frames.filter(f => f.t === FrType.INV).flatMap(f => f.items.map(it => it.id.toString('hex')));
+  assert.deepEqual(ids, [last, sos]);
+});
+
+for (const bilateral of [false, true]) {
+  test(`recover lost SUMMARY without reconnect, bilateral=${bilateral}`, () => {
+    const { w, g1 } = buildSix({ mode: 'sync' });
+    const a = w.node('A'), f = w.node('F');
+    w.link('A', 'F');
+    for (const [src, dst] of [[a, f], [f, a]]) {
+      for (const b of src.pull(dst.name, 8192)) {
+        if (b[1] !== FrType.SUMMARY || (!bilateral && src === a)) dst.receive(src.name, b);
+      }
+    }
+    const id = a.sendSos(g1);
+    // Drop the first recovery response, too.
+    w.t = 2;
+    a.tick();
+    for (const b of a.pull('F', 8192)) f.receive('A', b);
+    f.pull('A', 8192);
+    w.runUntil(12);
+    assert.ok(f.store.known(id));
+    assert.equal(w.m.dupDisplay, 0);
+    assert.ok(a.sessions.get('F').gotSummary);
+    assert.ok(f.sessions.get('A').gotSummary);
+  });
+}
+
+test('SUMMARY recovery is bounded on stalled or noisy links and absent in flood', () => {
+  for (const mode of ['sync', 'flood']) {
+    const { w } = buildSix({ mode });
+    w.link('A', 'F');
+    const a = w.node('A');
+    a.pull('F', 8192);
+    for (let t = 1; t <= 300; t++) { w.t = t; a.tick(); }
+    const req = encodeFrame({ t: FrType.REQ, items: [] });
+    for (let i = 0; i < 50; i++) a.receive('F', req);
+    const frames = a.pull('F', 8192);
+    for (const type of [FrType.REQ, FrType.SUMMARY]) {
+      assert.equal(frames.filter(b => b[1] === type).length, mode === 'sync' ? 1 : 0);
+    }
+  }
+});
+
+test('large SUMMARY fits 64 segments even after MTU negotiation', () => {
+  const { w, g1 } = buildSix({ mode: 'sync' });
+  const a = w.node('A'), f = w.node('F');
+  for (let i = 0; i < 3000; i++) f.sendMessage(g1, 'm' + i);
+  a.o.mtu = 64;
+  w.link('A', 'F');
+  for (const b of a.pull('F', 8192)) f.receive('A', b);
+  for (let i = 0; i < 9; i++) {
+    for (const b of f.pull('A', 512)) a.receive('F', b);
+  }
+  assert.ok(a.sessions.get('F').gotSummary);
+});
+
+test('queued data expires during suspension, even before next tick', () => {
+  const { w, g1 } = buildSix({ mode: 'sync' });
+  const a = w.node('A'), f = w.node('F');
+  w.link('A', 'F'); w.runUntil(2);
+  const id = a.sendSos(g1);
+  for (const b of a.pull('F', 1440)) f.receive('A', b);
+  for (const b of f.pull('A', 1440)) a.receive('F', b);
+  assert.ok(a.sessions.get('F').queued.has(id));
+  w.t += 7201;
+  assert.ok(!a.pull('F', 1440).some(b => b[1] === FrType.DATA));
+  a.tick();
+  assert.ok(!a.store.get(id));
+});
+
+test('a live link repairs a missing SOS after 150 seconds of total loss', () => {
+  const { w, g1 } = buildSix({ mode: 'sync' });
+  w.link('A', 'F'); w.runUntil(2);
+  w.loss = 1;
+  const id = w.node('A').sendSos(g1);
+  w.runUntil(152);
+  assert.ok(!w.node('F').store.known(id));
+  w.loss = 0;
+  w.runUntil(185);
+  assert.ok(w.node('F').store.known(id));
+  assert.equal(w.m.dupDisplay, 0);
+});
+
+test('a peer whose clock runs ahead cannot force a false equal that hides an event', () => {
+  const { w, g1 } = buildSix({ mode: 'sync' });
+  const a = w.node('A'), f = w.node('F');
+  a.nowFn = () => w.now() + 20;        // ceasul lui A e cu 20 s înainte
+  const id = a.sendMessage(g1, 'creat cu ceas decalat');
+  w.link('A', 'F');
+  w.runUntil(w.t + 60);                // evenimentul trece pragul cutoff pe măsură ce timpul avansează
+  assert.ok(f.store.known(id), 'evenimentul ajunge deși a fost creat cu ceasul înainte');
+  assert.equal(w.m.dupDisplay, 0);
 });

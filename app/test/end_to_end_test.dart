@@ -33,10 +33,11 @@ void main() {
   late MemoryAir air;
   late MemoryPhone pa, pb, pc;
   late LocalMeshService alice, bob, carol;
+  late InMemoryMeshStore aliceStore;
 
   LocalMeshService phone(MemoryPhone p) => LocalMeshService(
         transport: p.transport(),
-        storeFactory: () async => InMemoryMeshStore(),
+        storeFactory: () async => p == pa ? aliceStore : InMemoryMeshStore(),
         autoTick: false,
         positionThrottle:
             PositionShareThrottle(minInterval: Duration.zero, minMoveMeters: 0),
@@ -51,6 +52,7 @@ void main() {
     pa = air.addPhone('a');
     pb = air.addPhone('b');
     pc = air.addPhone('c');
+    aliceStore = InMemoryMeshStore();
     alice = phone(pa);
     bob = phone(pb);
     carol = phone(pc);
@@ -171,6 +173,74 @@ void main() {
     expect(atCarol.length, 1);
     expect(atCarol.single.text, contains('nu pot merge'),
         reason: 'and a stranger who can help');
+  });
+
+  test('an SOS the mesh journal refuses stays in the outbox and leaves later', () async {
+    air.link(pa, pb);
+    await settle();
+    final journal = pa.node!.store;
+    // No room in the journal, even after evicting other phones' events.
+    journal.bytes += journal.maxBytes;
+    alice.triggerSos(description: 'TEST');
+    await settle();
+    expect(bob.snapshot.messages.where((m) => m.type == PacketType.sos), isEmpty);
+    final waiting = await aliceStore.loadOutboundQueue();
+    expect(waiting.where((p) => p.priority == QoSPriority.criticalP0), hasLength(1));
+
+    air.unlink(pa, pb);
+    await settle();
+    journal.bytes -= journal.maxBytes;
+    air.link(pa, pb);
+    await settle(700);
+    expect(bob.snapshot.messages.where((m) => m.type == PacketType.sos), hasLength(1));
+    expect(await aliceStore.loadOutboundQueue(), isEmpty);
+  });
+
+  test('an SOS sent with nobody around claims nothing, then is carried on', () async {
+    int alerts(LocalMeshService phone) =>
+        phone.snapshot.messages.where((m) => m.type == PacketType.sos).length;
+
+    alice.triggerSos(description: 'TEST');
+    await settle();
+    expect(alerts(bob), 0);
+    final notice = alice.snapshot.notifications.firstWhere((n) => n.isSos);
+    expect(notice.title, 'SOS activ');
+    expect(notice.body, isNot(contains('primit')),
+        reason: 'nobody has received anything yet');
+
+    air.link(pa, pb);
+    await settle(700);
+    expect(alerts(bob), 1);
+    expect(alerts(carol), 0);
+    air.link(pb, pc);
+    await settle(700);
+    expect(alerts(carol), 1, reason: 'Bob carries it to Carol');
+    air.unlink(pb, pc);
+    await settle();
+    air.link(pb, pc);
+    await settle(700);
+    expect(alerts(carol), 1, reason: 'a reconnection does not show it twice');
+  });
+
+  test('the SOS sender sees it saved, then held by a neighbour, counted once', () async {
+    alice.triggerSos(description: 'TEST');
+    await settle();
+    alice.refreshSosProgress();
+    expect(alice.snapshot.sos.saved, isTrue);
+    expect(alice.snapshot.sos.custodyCount, 0);
+
+    air.link(pa, pb);
+    await settle(900);
+    alice.refreshSosProgress();
+    expect(alice.snapshot.sos.custodyCount, 1);
+
+    air.unlink(pa, pb);
+    await settle();
+    air.link(pa, pb);
+    await settle(900);
+    alice.refreshSosProgress();
+    expect(alice.snapshot.sos.custodyCount, 1,
+        reason: 'the same neighbour reconnecting is not a second holder');
   });
 
   test('a phone that keeps moving still gets its group messages through', () async {

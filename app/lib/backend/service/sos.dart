@@ -21,10 +21,12 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
     final dxStr = delta.dx >= 0 ? '+${delta.dx}' : '${delta.dx}';
     final dyStr = delta.dy >= 0 ? '+${delta.dy}' : '${delta.dy}';
 
+    // Nothing here says the alert was received: at this point it is not even sent.
+    final l10n = L10n(_snapshot.me.language);
     final sosNotif = AppNotification(
       id: 'notif-$sosId',
-      title: 'SOS trimis',
-      body: 'Telefoanele din jur și prietenii tăi au primit poziția ta.',
+      title: l10n.sosActiveTitle,
+      body: l10n.sosSending,
       conversationId: 'group:squad-bp42',
       isOfficial: false,
       isSos: true,
@@ -38,7 +40,8 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
       sos: SosState(
         active: true,
         sentAt: DateTime.now(),
-        lastPacketId: sosId,
+        // The packet's id on the wire: what its progress is asked by.
+        lastPacketId: WireCodec.bytesToHex(msgIdBytes),
       ),
     );
     if (_snapshot.me.notificationsEnabled) {
@@ -74,6 +77,24 @@ mixin _Sos on _ServiceState, _Zones, _Identity, _Outbound, _Messages {
     if (_initialized && _myKeyPair != null) {
       unawaited(_broadcastSignedSos(msgIdBytes, note));
     }
+  }
+
+  /// Updates what the sender sees about the active SOS from what the mesh
+  /// knows: stored on this phone, then held by N neighbours. Called on the
+  /// flush timer; notifies only when something changed.
+  @visibleForTesting
+  void refreshSosProgress() {
+    final sos = _snapshot.sos;
+    final id = sos.lastPacketId;
+    if (!sos.active || id == null) return;
+    final progress = _transport.packetProgress(id);
+    if (progress == null) return;
+    final saved = sos.saved || progress.saved; // never taken back
+    if (saved == sos.saved && progress.custody == sos.custodyCount) return;
+    _snapshot = _copySnapshot(
+      sos: sos.copyWith(saved: saved, custodyCount: progress.custody),
+    );
+    notifyListeners();
   }
 
   /// What the receiver of an SOS reads: who, where (distance and direction

@@ -266,7 +266,10 @@ class LocalMeshService extends _ServiceState
     if (_autoTick) {
       _flushTimer = Timer.periodic(
         const Duration(milliseconds: 1200),
-        (_) => unawaited(_flushOutboundQueue()),
+        (_) {
+          unawaited(_flushOutboundQueue());
+          refreshSosProgress();
+        },
       );
       _positionTimer = Timer.periodic(
         _positionInterval,

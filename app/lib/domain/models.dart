@@ -272,11 +272,27 @@ class SosState {
   final DateTime? sentAt;
   final String? lastPacketId;
 
+  /// What is known about the alert's way out, never more than that: [saved]
+  /// once it is on this phone's disk, [custodyCount] neighbours that
+  /// confirmed they hold a copy. Neither means a responder has read it.
+  final bool saved;
+  final int custodyCount;
+
   const SosState({
     required this.active,
     this.sentAt,
     this.lastPacketId,
+    this.saved = false,
+    this.custodyCount = 0,
   });
+
+  SosState copyWith({bool? saved, int? custodyCount}) => SosState(
+        active: active,
+        sentAt: sentAt,
+        lastPacketId: lastPacketId,
+        saved: saved ?? this.saved,
+        custodyCount: custodyCount ?? this.custodyCount,
+      );
 }
 
 class MeshTelemetry {

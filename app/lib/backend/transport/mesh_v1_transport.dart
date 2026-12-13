@@ -102,7 +102,12 @@ class MeshV1Transport implements MeshTransport {
   /// Message ids that arrived from the mesh. The router asks to forward
   /// them; the protocol core already does.
   final Set<String> _inboundMsgIds = {};
-  final List<Uint8List> _pending = [];
+  final List<({Uint8List bytes, String msgId})> _pending = [];
+
+  /// The protocol core's event id for each packet this phone sent, by the
+  /// packet's own id: what [packetProgress] asks the core about.
+  static const int _maxEventIds = 256;
+  final Map<String, String> _eventIds = {};
 
   /// The latest packet per slot (a position copy), with the time it was set.
   final Map<String, ({Uint8List bytes, DateTime at})> _slots = {};
@@ -183,8 +188,8 @@ class MeshV1Transport implements MeshTransport {
 
       final pending = List.of(_pending);
       _pending.clear();
-      for (final bytes in pending) {
-        unawaited(_sendApp(bytes));
+      for (final p in pending) {
+        unawaited(_sendApp(p.bytes, msgId: p.msgId));
       }
       if (_beacon != null || _slots.isNotEmpty) _scheduleState(positionGap);
     } catch (error) {
@@ -309,14 +314,35 @@ class MeshV1Transport implements MeshTransport {
 
   // ---- outbound -----------------------------------------------------------
 
-  Future<void> _sendApp(Uint8List bytes) async {
+  /// With [reportFailure] a packet the core could not store is reported to
+  /// the caller, who still holds it, instead of being dropped.
+  Future<void> _sendApp(
+    Uint8List bytes, {
+    required String msgId,
+    bool reportFailure = false,
+  }) async {
     final node = _node;
     if (node == null) return;
     try {
-      await node.sendApp(_gid, bytes);
+      final eventId = await node.sendApp(_gid, bytes);
+      if (_eventIds.length >= _maxEventIds) _eventIds.remove(_eventIds.keys.first);
+      _eventIds[msgId] = eventId;
     } catch (error) {
       debugPrint('CrowdHops: mesh v1 send failed (${error.runtimeType})');
+      if (reportFailure) throw const MeshPublishFailed();
     }
+  }
+
+  @override
+  ({bool saved, int custody})? packetProgress(String msgIdHex) {
+    final node = _node;
+    final eventId = _eventIds[msgIdHex];
+    if (node == null || eventId == null) return null;
+    final status = node.status(eventId);
+    return (
+      saved: status['saved'] == true,
+      custody: (status['custody'] as int?) ?? 0,
+    );
   }
 
   @override
@@ -344,10 +370,10 @@ class MeshV1Transport implements MeshTransport {
     }
     if (_node == null) {
       if (_pending.length >= _maxPending) _pending.removeAt(0);
-      _pending.add(bytes);
+      _pending.add((bytes: bytes, msgId: msgId));
       return;
     }
-    await _sendApp(bytes);
+    await _sendApp(bytes, msgId: msgId, reportFailure: true);
   }
 
   /// The protocol has no single-peer delivery; every phone carries the packet

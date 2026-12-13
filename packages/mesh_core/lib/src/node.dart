@@ -48,13 +48,14 @@ class Session {
   final ctrl = <Uint8List>[]; final data = {for (final c in _classes) c: <_Item>[]}; final queued = <String>{};
   final deficit = {for (final c in _classes) c: 0};
   final peerHas = <String>{}, declinedByPeer = <String>{}, declinedByMe = <String>{}, cancelledHave = <String>{};
-  final acks = <Uint8List>[]; final inv = <Map<String, dynamic>>[]; final segIn = <int, Map<String, dynamic>>{}; int segSeq = 0;
+  final acks = <Uint8List>[]; final inv = <String, String>{}; final segIn = <int, Map<String, dynamic>>{}; int segSeq = 0;
   /// Identitatea (memberId hex) a telefonului de la celălalt capăt, aflată dintr-un eveniment primit direct de la autor.
   String? memberHex;
   int rr = 0; bool turn = false; int checks = 0; bool checkSent = false, activity = false; Frame? pendingCheck;
-  double lastHello = -1e9; double? lastCheckAt; int? lastCutoff; int rateMin = -1, rateN = 0;
+  double lastHello = -1e9; double? lastCheckAt, checkWindow; int? lastCutoff; int rateMin = -1, rateN = 0;
   final idsSeen = <int, Set<String>>{};
-  Session(this.peer, this.up, this.mtu);
+  double summaryDue, summaryDelay = 2, lastSummaryReply = double.negativeInfinity;
+  Session(this.peer, this.up, this.mtu) : summaryDue = up + 2;
 }
 
 class MeshNode {
@@ -344,7 +345,16 @@ class MeshNode {
       final full = check == 'full';
       _ctrl(s, {'t': FrType.summary, 'flags': _sfCheck | (all ? _sfAll : 0), 'tags': <Uint8List>[], 'held': ids.length, 'cutoff': cutoff, 'k': 0,
         'bloom': full ? Uint8List(0) : fp, 'buckets': full ? b : []});
-      if (!full) { s.checkSent = true; s.checks++; s.lastCheckAt = now(); }
+      if (!full) {
+        // Lost replies must not exhaust reconciliation for the entire session.
+        final t = now();
+        final start = s.checkWindow;
+        if (start == null || t < start || t - start >= 30) {
+          s.checkWindow = t;
+          s.checks = 0;
+        }
+        s.checkSent = true; s.checks++; s.lastCheckAt = t;
+      }
       return;
     }
     final ids = [for (final e in store.events.values) e.env.id];
@@ -398,6 +408,15 @@ class MeshNode {
           if (_peerWants(s, e)) _enqueue(s, e.env, 0);
         }
       case FrType.req:
+        // Empty REQ asks for the initial inventory, never for a CHECK.
+        if ((f['items'] as List).isEmpty) {
+          if (o.mode != 'flood' && now() - s.lastSummaryReply >= 2 &&
+              !s.ctrl.any((b) => b[1] == FrType.summary && b[2] & _sfCheck == 0)) {
+            s.lastSummaryReply = now();
+            _sendSummary(s, null);
+          }
+          return;
+        }
         for (final it in f['items']) { final e = store.get(hex(it['id'])); if (e != null) _enqueue(s, e.env, it['have'], force: true); }
       case FrType.inv:
         final want = <Map<String, dynamic>>[];
@@ -412,7 +431,10 @@ class MeshNode {
         await _onData(s, f);
       case FrType.ack:
         for (final id in f['ids'] as List<Uint8List>) {
-          final h = hex(id); s.peerHas.add(h); (custody[h] ??= {}).add(s.peer);
+          final h = hex(id); s.peerHas.add(h);
+          // Cheie de custodie stabilă: id-ul efemer al vecinului, nu cheia de conexiune (evită dubla numărare la reconectare).
+          final who = s.hello != null ? hex(s.hello!['eph'] as Uint8List) : s.peer;
+          (custody[h] ??= {}).add(who);
           _tr('ack', {'msg': corr(id), 'ack_kind': 'custody', 'peer': s.peer});
           if (s.interestAll && s.tags.isEmpty) fwdCount[h] = (fwdCount[h] ?? 0) + 1;
           hooks.onCustody?.call(this, h, s);
@@ -488,7 +510,14 @@ class MeshNode {
   }
 
   // ---------- cozi și programare ----------
-  void _ctrl(Session s, Frame f) => s.ctrl.add(encodeFrame(f));
+  void _ctrl(Session s, Frame f) {
+    // Replace unsent presence in place, keeping handshake order.
+    if (f['t'] == FrType.hello) {
+      final i = s.ctrl.indexWhere((frame) => frame[1] == FrType.hello);
+      if (i >= 0) { s.ctrl[i] = encodeFrame(f); return; }
+    }
+    s.ctrl.add(encodeFrame(f));
+  }
   void _enqueue(Session s, Envelope env, int skip, {bool force = false}) {
     final id = hex(env.id);
     if (s.queued.contains(id)) {
@@ -507,7 +536,7 @@ class MeshNode {
       if (!_peerWants(s, store.get(id)!)) continue;
       if (except != null) _tr('forward', {'msg': corr(env.id), 'peer': s.peer});
       if (s.tags.contains(hex(env.gtag)) && prioOf(env.type) >= 3) { _enqueue(s, env, 0); continue; }
-      s.inv.add({'id': env.id, 'gtag': env.gtag, 'type': env.type});
+      s.inv[env.slot == null ? id : hex(env.slot!)] = id;
     }
   }
   List<StoredEvent> _byPrio() => store.events.values.toList()..sort((a, b) { final d = prioOf(b.env.type) - prioOf(a.env.type); return d != 0 ? d : a.recvAt - b.recvAt; });
@@ -527,9 +556,44 @@ class MeshNode {
       _tr('tx', {'peer': s.peer, 'bytes': len, 'traffic': isData ? 'data' : 'control', if (isData) 'msg': corr(buf.sublist(2, 18))});
       return true;
     }
-    if (s.acks.isNotEmpty) { final n = math.min(255, s.acks.length); _ctrl(s, {'t': FrType.ack, 'kind': 1, 'ids': s.acks.sublist(0, n)}); s.acks.removeRange(0, n); }
-    if (s.inv.isNotEmpty) { final n = math.min(100, s.inv.length); _ctrl(s, {'t': FrType.inv, 'items': s.inv.sublist(0, n)}); s.inv.removeRange(0, n); }
-    while (s.ctrl.isNotEmpty) { if (!emit(s.ctrl.first, false, s.ctrl.first[1])) return out; s.ctrl.removeAt(0); }
+    // Keep unsent control segments for the next BLE batch, in sequence.
+    bool drainControl() {
+      while (s.ctrl.isNotEmpty) {
+        final first = s.ctrl.first;
+        if (first.length > s.mtu) {
+          s.ctrl.replaceRange(0, 1, _segment(s, first));
+          continue;
+        }
+        if (!emit(first, false, first[1])) return false;
+        s.ctrl.removeAt(0);
+      }
+      return true;
+    }
+    // Header + IDs must fit the decoder's 64-segment limit.
+    final ackLimit = math.min(255, (64 * (s.mtu - kSegOverhead) - 4) ~/ 16);
+    if (s.acks.isNotEmpty) { final n = math.min(ackLimit, s.acks.length); _ctrl(s, {'t': FrType.ack, 'kind': 1, 'ids': s.acks.sublist(0, n)}); s.acks.removeRange(0, n); }
+    if (!drainControl()) return out;
+    // Keep replaceable state mutable until the first frame fits the link.
+    if (s.inv.isNotEmpty) {
+      final items = <Frame>[];
+      final keys = <String>[];
+      final t = nowS();
+      for (final entry in s.inv.entries) {
+        keys.add(entry.key);
+        final id = entry.value;
+        final e = store.get(id);
+        if (e == null || e.env.expiresAt < t || s.peerHas.contains(id) || s.declinedByPeer.contains(id)) continue;
+        items.add({'id': e.env.id, 'gtag': e.env.gtag, 'type': e.env.type});
+        if (items.length == 100) break;
+      }
+      if (items.isNotEmpty) {
+        final frame = encodeFrame({'t': FrType.inv, 'items': items});
+        if (used + math.min(frame.length, s.mtu) > budget) return out;
+        s.ctrl.add(frame);
+      }
+      for (final key in keys) { s.inv.remove(key); }
+      if (!drainControl()) return out;
+    }
     var idle = 0;
     while (idle < _classes.length) {
       final c = _classes[s.rr]; final q = s.data[c]!;
@@ -540,7 +604,7 @@ class MeshNode {
       var sent = false;
       while (q.isNotEmpty) {
         final it = q.first; final e = store.get(it.id);
-        if (e == null || !s.queued.contains(it.id) || s.peerHas.contains(it.id)) { q.removeAt(0); s.queued.remove(it.id); continue; }
+        if (e == null || e.env.expiresAt < nowS() || !s.queued.contains(it.id) || s.peerHas.contains(it.id)) { q.removeAt(0); s.queued.remove(it.id); continue; }
         final cnt = fragmentCount(e.raw.length);
         while (it.next < cnt && it.skip & (1 << it.next) != 0) { it.next++; }
         if (it.next >= cnt) { q.removeAt(0); s.queued.remove(it.id); continue; }
@@ -556,7 +620,7 @@ class MeshNode {
     }
     if (o.mode != 'flood' && s.gotSummary && !s.checkSent) {
       _sendSummary(s, 'lite');
-      while (s.ctrl.isNotEmpty) { if (!emit(s.ctrl.first, false, s.ctrl.first[1])) return out; s.ctrl.removeAt(0); }
+      if (!drainControl()) return out;
     }
     _maybeCheck(s);
     return out;
@@ -573,9 +637,18 @@ class MeshNode {
           final q = pendingRcpt[gid]!;
           if (t - q.since >= o.rcptBatchS || q.ids.length >= o.rcptMax) await _flushRcpt(gid);
         }
-        if (t.floor() % 60 == 0 && _lastSweep != t.floor()) { _lastSweep = t.floor(); store.sweep(nowS()); }
+        // A suspended phone may skip every exact minute boundary.
+        final minute = (t / 60).floor();
+        if (_lastSweep != minute) { _lastSweep = minute; store.sweep(nowS()); }
         if (t - ephSince > 900 && sessions.isEmpty) { eph = rng(8); ephSince = t; }
         for (final s in sessions.values) {
+          if (o.mode != 'flood' && !s.gotSummary && t >= s.summaryDue) {
+            if (!s.ctrl.any((b) => b[1] == FrType.req && b[2] == 0)) {
+              _ctrl(s, {'t': FrType.req, 'items': []});
+            }
+            s.summaryDelay = math.min(30, s.summaryDelay * 2);
+            s.summaryDue = t + s.summaryDelay;
+          }
           if (t - s.lastHello >= o.helloEveryS) _sendHello(s);
           if (s.checkSent && !_dataPending(s) && (s.activity || t - (s.lastCheckAt ?? 0) >= 30)) { s.activity = false; s.checkSent = false; }
         }

@@ -2,6 +2,9 @@
 import 'dart:typed_data';
 import 'codec.dart';
 
+// Reserve the full SUMMARY header and tag list before hashing, even if
+// HELLO subsequently negotiates the smallest supported MTU.
+const _wireBloomLimit = 64 * (Limits.minMtu - kSegOverhead) - 12 - 8 * Limits.maxTags;
 const kBloomBitsPerItem = 10, kBloomK = 7;
 int _u32(Uint8List b, int o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) & 0xffffffff;
 
@@ -13,6 +16,7 @@ List<int> bloomPositions(Uint8List id, int m, int k) {
 ({Uint8List bloom, int k}) buildBloom(List<Uint8List> ids) {
   if (ids.isEmpty) return (bloom: Uint8List(0), k: kBloomK);
   var bytes = (ids.length * kBloomBitsPerItem + 7) ~/ 8; if (bytes < 8) bytes = 8; if (bytes > Limits.maxBloom) bytes = Limits.maxBloom;
+  if (bytes > _wireBloomLimit) bytes = _wireBloomLimit;
   final b = Uint8List(bytes); final m = bytes * 8;
   for (final id in ids) { for (final p in bloomPositions(id, m, kBloomK)) { b[p >> 3] |= 1 << (p & 7); } }
   return (bloom: b, k: kBloomK);

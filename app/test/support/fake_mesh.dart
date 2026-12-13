@@ -14,6 +14,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// Records every byte a phone puts on air and lets the test deliver packets
 /// and beacons to it, as a neighbour would.
 class RecordingTransport implements MeshTransport {
+  @override
+  ({bool saved, int custody})? packetProgress(String msgIdHex) => null;
+
   final beacons = <Uint8List>[];
   final sent = <Uint8List>[];
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();

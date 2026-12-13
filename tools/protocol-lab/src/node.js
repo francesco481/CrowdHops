@@ -270,6 +270,7 @@ export class MeshNode {
   // ---------------- sesiuni de legătură ----------------
   linkUp(peer) {
     const s = {
+      summaryDue: this.now() + 2, summaryDelay: 2, lastSummaryReply: -Infinity,
       peer, up: this.now(), hello: null, mtu: this.o.mtu, interestAll: false, tags: new Set(), gotSummary: false,
       ctrl: [], data: new Map(CLASSES.map((c) => [c, []])), queued: new Set(), deficit: Object.fromEntries(CLASSES.map((c) => [c, 0])),
       peerHas: new Set(), declinedByPeer: new Set(), declinedByMe: new Set(), acks: [], segIn: new Map(), segSeq: 0,
@@ -312,7 +313,16 @@ export class MeshNode {
       const b = buildBuckets(ids);
       const fp = Buffer.alloc(8); for (const x of b) for (let i = 0; i < 8; i++) fp[i] ^= x.fp[i];
       this.#ctrl(s, { t: FrType.SUMMARY, flags: SF.CHECK | (all ? SF.INTEREST_ALL : 0), tags: [], held: ids.length, cutoff, k: 0, bloom: check === 'full' ? Buffer.alloc(0) : fp, buckets: check === 'full' ? b : [] });
-      if (check !== 'full') { s.checkSent = true; s.checks++; s.lastCheckAt = this.now(); }
+      if (check !== 'full') {
+        // Count consecutive checks in a bounded window. Lost replies must
+        // never exhaust reconciliation for the rest of a BLE session.
+        const now = this.now();
+        if (s.checkWindow == null || now < s.checkWindow || now - s.checkWindow >= 30) {
+          s.checkWindow = now;
+          s.checks = 0;
+        }
+        s.checkSent = true; s.checks++; s.lastCheckAt = now;
+      }
       return;
     }
     const ids = [...this.store.events.values()].map((e) => e.env.id);
@@ -376,6 +386,15 @@ export class MeshNode {
         return;
       }
       case FrType.REQ:
+        // Empty REQ asks for the initial inventory, never for a CHECK.
+        if (!f.items.length) {
+          if (this.o.mode !== 'flood' && this.now() - s.lastSummaryReply >= 2 &&
+              !s.ctrl.some(b => b[1] === FrType.SUMMARY && !(b[2] & SF.CHECK))) {
+            s.lastSummaryReply = this.now();
+            this.#sendSummary(s, false);
+          }
+          return;
+        }
         for (const it of f.items) { const e = this.store.get(it.id); if (e) this.#enqueue(s, e.env, it.have, true); }
         return;
       case FrType.INV: {
@@ -393,7 +412,10 @@ export class MeshNode {
       case FrType.ACK:
         for (const id of f.ids) {
           const h = hex(id); s.peerHas.add(h);
-          const set = this.custody.get(h) ?? new Set(); set.add(s.peer); this.custody.set(h, set);
+          // Cheie de custodie stabilă: id-ul efemer al vecinului (ca recentContacts), nu cheia de conexiune,
+          // ca un vecin reconectat să nu fie numărat de două ori.
+          const who = s.hello ? hex(s.hello.eph) : s.peer;
+          const set = this.custody.get(h) ?? new Set(); set.add(who); this.custody.set(h, set);
           if (s.interestAll && !s.tags.size) this.fwdCount.set(h, (this.fwdCount.get(h) ?? 0) + 1);
           this.hooks.onCustody?.(this, h, s);
         }
@@ -477,7 +499,14 @@ export class MeshNode {
   }
 
   // ---------------- cozi și programare ----------------
-  #ctrl(s, f) { s.ctrl.push(encodeFrame(f)); }
+  #ctrl(s, f) {
+    // Replace unsent presence in place, keeping handshake order.
+    if (f.t === FrType.HELLO) {
+      const i = s.ctrl.findIndex(frame => frame[1] === FrType.HELLO);
+      if (i >= 0) { s.ctrl[i] = encodeFrame(f); return; }
+    }
+    s.ctrl.push(encodeFrame(f));
+  }
   #enqueue(s, env, skipMask, force = false) {
     const id = hex(env.id);
     if (s.queued.has(id)) {
@@ -500,7 +529,7 @@ export class MeshNode {
       // Destinatar final (tag-ul grupului în interesul lui) și clasă urgentă: trimitere directă, fără runda INV→REQ.
       if (s.tags.has(hex(env.gtag)) && prioOf(env.type) >= 3) { this.#enqueue(s, env, 0); continue; }
       // INV mic în loc de push: dacă mai mulți vecini au deja evenimentul, cererea vine doar de la cei care îl vor.
-      (s.inv ??= []).push({ id: env.id, gtag: env.gtag, type: env.type });
+      (s.inv ??= new Map()).set(env.slot ? hex(env.slot) : id, id);
     }
   }
   #byPrio() { return [...this.store.events.values()].sort((a, b) => prioOf(b.env.type) - prioOf(a.env.type) || a.recvAt - b.recvAt); }
@@ -519,9 +548,46 @@ export class MeshNode {
       this.hooks.onTx?.(this, s, len, isData);
       return true;
     };
-    if (s.acks.length) { const ids = s.acks.splice(0, 255); this.#ctrl(s, { t: FrType.ACK, kind: 1, ids }); }
-    if (s.inv?.length) { const items = s.inv.splice(0, 100); this.#ctrl(s, { t: FrType.INV, items }); }
-    while (s.ctrl.length) { if (!emit(s.ctrl[0], false, s.ctrl[0][1])) return out; s.ctrl.shift(); }
+    // Keep unsent segments in order. An entire inventory can exceed one BLE
+    // batch, even though each segment fits. Never restart its sequence.
+    const drainControl = () => {
+      while (s.ctrl.length) {
+        const first = s.ctrl[0];
+        if (first.length > s.mtu) {
+          s.ctrl.splice(0, 1, ...this.#segment(s, first));
+          continue;
+        }
+        if (!emit(first, false, first[1])) return false;
+        s.ctrl.shift();
+      }
+      return true;
+    };
+    // 4-byte header, 16 bytes per ID, receiver accepts up to 64 segments.
+    const ackLimit = Math.min(255, Math.floor((64 * (s.mtu - SEG_OVERHEAD) - 4) / 16));
+    if (s.acks.length) { const ids = s.acks.splice(0, ackLimit); this.#ctrl(s, { t: FrType.ACK, kind: 1, ids }); }
+    if (!drainControl()) return out;
+    // Keep replaceable state mutable until the first frame fits the link.
+    if (s.inv?.size) {
+      const items = [], keys = [];
+      const now = this.nowS();
+      for (const [key, id] of s.inv) {
+        const e = this.store.get(id);
+        if (!e || expiresAt(e.env) < now || s.peerHas.has(id) || s.declinedByPeer.has(id)) {
+          s.inv.delete(key);
+          continue;
+        }
+        keys.push(key);
+        items.push({ id: e.env.id, gtag: e.env.gtag, type: e.env.type });
+        if (items.length === 100) break;
+      }
+      if (items.length) {
+        const frame = encodeFrame({ t: FrType.INV, items });
+        if (used + Math.min(frame.length, s.mtu) > budget) return out;
+        for (const key of keys) s.inv.delete(key);
+        s.ctrl.push(frame);
+        if (!drainControl()) return out;
+      }
+    }
     // DRR peste clase de prioritate. Poziția în rundă (s.rr, s.turn) se păstrează între apeluri pull:
     // altfel, cu buget mic per apel, clasele de prioritate mare ar consuma mereu tot și pozițiile ar fi înfometate.
     let idle = 0;
@@ -534,7 +600,7 @@ export class MeshNode {
       let sent = false;
       while (q.length) {
         const it = q[0]; const e = this.store.get(it.id);
-        if (!e || !s.queued.has(it.id) || s.peerHas.has(it.id)) { q.shift(); s.queued.delete(it.id); continue; }
+        if (!e || expiresAt(e.env) < this.nowS() || !s.queued.has(it.id) || s.peerHas.has(it.id)) { q.shift(); s.queued.delete(it.id); continue; }
         const cnt = fragmentCount(e.raw.length);
         while (it.next < cnt && (it.skip & (1 << it.next))) it.next++;
         if (it.next >= cnt) { q.shift(); s.queued.delete(it.id); continue; }
@@ -551,7 +617,7 @@ export class MeshNode {
     // coada de date s-a golit: verificare exactă (o dată pe rundă), cu limită anti-buclă
     if (this.o.mode !== 'flood' && s.gotSummary && !s.checkSent) {
       this.#sendSummary(s, true);
-      while (s.ctrl.length) { if (!emit(s.ctrl[0], false, s.ctrl[0][1])) return out; s.ctrl.shift(); }
+      if (!drainControl()) return out;
     }
     this.#maybeCheck(s);
     return out;
@@ -566,9 +632,18 @@ export class MeshNode {
   tick() {
     const now = this.now();
     for (const [gid, q] of this.pendingRcpt) if (now - q.since >= this.o.rcptBatchS) this.#flushRcpt(gid);
-    if (Math.floor(now) % 60 === 0 && this._lastSweep !== Math.floor(now)) { this._lastSweep = Math.floor(now); this.store.sweep(this.nowS()); }
+    // A suspended phone may skip every exact minute boundary.
+    const minute = Math.floor(now / 60);
+    if (this._lastSweep !== minute) { this._lastSweep = minute; this.store.sweep(this.nowS()); }
     if (now - this.ephSince > 900 && this.sessions.size === 0) { this.eph = this.rng(8); this.ephSince = now; }
     for (const s of this.sessions.values()) {
+      if (this.o.mode !== 'flood' && !s.gotSummary && now >= s.summaryDue) {
+        if (!s.ctrl.some(b => b[1] === FrType.REQ && b[2] === 0)) {
+          this.#ctrl(s, { t: FrType.REQ, items: [] });
+        }
+        s.summaryDelay = Math.min(30, s.summaryDelay * 2);
+        s.summaryDue = now + s.summaryDelay;
+      }
       if (now - s.lastHello >= this.o.helloEveryS) this.#sendHello(s);
       // după o rundă încheiată, evenimentele noi resetează verificarea
       // reverificare: după schimb de date sau periodic (30 s, ~24 B) — prinde evenimente devenite „stabilizate” după cutoff

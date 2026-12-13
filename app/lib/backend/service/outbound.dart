@@ -46,6 +46,12 @@ mixin _Outbound on _ServiceState, _Zones {
       ),
     );
     if (_disposed) return;
+    // The SOS is now in the outbox on disk: only from here is "saved" true.
+    final sos = _snapshot.sos;
+    if (sos.active && !sos.saved && sos.lastPacketId == packet.msgIdHex) {
+      _snapshot = _copySnapshot(sos: sos.copyWith(saved: true));
+      notifyListeners();
+    }
     await _flushOutboundQueue();
   }
 
@@ -85,10 +91,17 @@ mixin _Outbound on _ServiceState, _Zones {
           selectedPeers.isEmpty ||
           pkt.priority == QoSPriority.criticalP0 ||
           pkt.priority == QoSPriority.highP1) {
-        await _transport.broadcastPacket(
-          raw,
-          slot: _positionSlots.remove(pkt.msgIdHex),
-        );
+        try {
+          await _transport.broadcastPacket(
+            raw,
+            slot: _positionSlots.remove(pkt.msgIdHex),
+          );
+        } on MeshPublishFailed {
+          // Still in the outbox on disk: tried again at the next flush, with
+          // the same id and bytes.
+          if (!_disposed) _router.enqueueOutbound(pkt, markAsSeen: false);
+          continue;
+        }
       } else {
         for (final target in selectedPeers) {
           await _transport.sendPacketToPeer(

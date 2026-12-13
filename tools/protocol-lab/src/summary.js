@@ -3,8 +3,11 @@
 // 2) Amprente exacte pe 16 bucket-uri (după primul nibble al ID-ului): count + XOR(id[0..8]).
 //    După transfer, o amprentă diferită ⇒ IDSREQ pentru acel bucket ⇒ listă exactă de ID-uri ⇒ nimic ascuns.
 // ID-urile sunt aleatoare (128 biți), deci nu depindem de numere de secvență: golurile nu contează.
-import { LIMITS } from './codec.js';
+import { LIMITS, SEG_OVERHEAD } from './codec.js';
 
+// A queued SUMMARY can outlive MTU negotiation. Reserve the full tag list
+// and 12-byte header before hashing. Never truncate a completed filter.
+const wireBloomLimit = 64 * (LIMITS.MIN_MTU - SEG_OVERHEAD) - 12 - 8 * LIMITS.MAX_TAGS;
 export const BLOOM_BITS_PER_ITEM = 10, BLOOM_K = 7;
 
 export function bloomPositions(id, mBits, k) {
@@ -14,7 +17,7 @@ export function bloomPositions(id, mBits, k) {
 }
 export function buildBloom(ids, bitsPerItem = BLOOM_BITS_PER_ITEM, k = BLOOM_K) {
   if (ids.length === 0) return { bloom: Buffer.alloc(0), k };
-  const bytes = Math.min(LIMITS.MAX_BLOOM, Math.max(8, Math.ceil((ids.length * bitsPerItem) / 8)));
+  const bytes = Math.min(wireBloomLimit, LIMITS.MAX_BLOOM, Math.max(8, Math.ceil((ids.length * bitsPerItem) / 8)));
   const b = Buffer.alloc(bytes); const m = bytes * 8;
   for (const id of ids) for (const p of bloomPositions(id, m, k)) b[p >> 3] |= 1 << (p & 7);
   return { bloom: b, k };

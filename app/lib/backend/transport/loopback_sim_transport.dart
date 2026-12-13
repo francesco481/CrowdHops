@@ -339,6 +339,9 @@ class LoopbackSimTransport implements MeshTransport {
   }
 
   @override
+  ({bool saved, int custody})? packetProgress(String msgIdHex) => null;
+
+  @override
   void dispose() {
     _tickTimer?.cancel();
     _beaconCtrl.close();

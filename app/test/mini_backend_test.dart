@@ -25,6 +25,9 @@ class _InMemoryRadioBus {
 }
 
 class _RadioEndpointTransport implements MeshTransport {
+  @override
+  ({bool saved, int custody})? packetProgress(String msgIdHex) => null;
+
   final String nodeId;
   final _InMemoryRadioBus bus;
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();

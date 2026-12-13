@@ -158,7 +158,11 @@ sequenceDiagram
 3. Un eveniment nou pe o legătură activă pleacă direct ca `DATA` dacă vecinul este destinatar final și clasa este cel puțin MSG. Altfel pleacă `INV`, urmat de `REQ` și `DATA`.
 4. Când coada se golește, se trimite un `CHECK` scurt: numărul și un XOR de 8 octeți peste mulțimea stabilizată (evenimente mai vechi de 10 secunde, fără poziții).
 5. La nepotrivire urmează verificarea exactă, pe bucket-uri.
-6. Reverificarea are loc după orice schimb de date sau la 30 de secunde. Escaladările consecutive sunt limitate la trei.
+6. Reverificarea are loc după orice schimb de date sau la 30 de secunde. Escaladările consecutive sunt limitate la trei pe o fereastră de 30 de secunde, apoi numărătoarea pornește din nou, astfel încât câteva răspunsuri pierdute nu opresc reconcilierea pentru restul sesiunii.
+
+**Recuperare la pierderea rezumatului inițial.** Fără `SUMMARY`-ul vecinului, un nod nu îi trimite nimic. De aceea, în modurile `sync` și `cluster`, un `REQ` cu `n = 0` (`01 03 00`) cere un `SUMMARY` obișnuit, cu inventarul curent. Prima cerere pleacă după 2 secunde fără rezumat, următoarele după 4, 8, 16 și apoi cel mult 30 de secunde. În coada unei sesiuni există cel mult o cerere goală, iar răspunsul este limitat la unul la 2 secunde. Versiunile mai vechi ignoră lista goală, deci recuperarea are loc doar când ambele capete o cunosc.
+
+**Cadre de control mari.** Un cadru de control mai mare decât MTU-ul legăturii este împărțit în segmente `SEG`, care pot pleca în loturi succesive; ordinea se păstrează, iar datele nu sunt blocate în spatele lui. Un `ACK` conține cel mult atâtea identificatoare câte încap în 64 de segmente, iar filtrul Bloom este limitat la fel. Dintre `HELLO`-urile încă netrimise rămâne doar cel mai nou. Anunțurile `INV` netrimise se țin câte unul pe slot de stare, deci pentru o poziție se anunță doar ultima versiune, și se scot cele expirate sau deja aflate la vecin.
 
 Filtrul Bloom poate ascunde un eveniment printr-un fals pozitiv (aproximativ 1% la 10 biți pe element). Verificarea exactă îl recuperează.
 

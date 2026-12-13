@@ -167,9 +167,22 @@ class _SosScreenState extends State<SosScreen>
                   const Icon(Icons.shield, size: 42, color: CrowdHopsColors.red),
                   const SizedBox(height: 8),
                   Text(
-                    l10n.helpAlerted,
+                    l10n.sosActiveTitle,
                     style: const TextStyle(
                         fontSize: 19, fontWeight: FontWeight.w800),
+                  ),
+                  // What is actually known, never "delivered": on this
+                  // phone's disk, then held by N phones nearby.
+                  const SizedBox(height: 6),
+                  Text(
+                    sos.custodyCount > 0
+                        ? l10n.sosHeldBy(sos.custodyCount)
+                        : sos.saved
+                            ? l10n.sosSavedLocal
+                            : l10n.sosSending,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 12.5, color: CrowdHopsColors.muted),
                   ),
                   if (_sentNote.isNotEmpty) ...[
                     const SizedBox(height: 6),

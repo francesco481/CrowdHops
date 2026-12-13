@@ -87,8 +87,8 @@ class L10n {
   String get hold3Sec => t('Ține apăsat 3 sec', 'Hold for 3 sec');
   String get dontLift => t('Nu ridica degetul', 'Keep holding');
   String get sosDescription => t(
-        'Trimite poziția ta exactă și fișa medicală către echipa de prim ajutor și prietenii tăi, chiar și fără semnal.',
-        'Sends your exact location and medical card to first aid and your friends, even without signal.',
+        'Trimite poziția ta și fișa medicală către telefoanele din jur și prietenii tăi, chiar și fără semnal. Oricine are aplicația le poate citi, iar primirea nu este garantată.',
+        'Sends your location and medical card to nearby phones and your friends, even without signal. Anyone with the app can read them, and delivery is not guaranteed.',
       );
   String get sosNoteLabel =>
       t('Ce s-a întâmplat? (opțional)', 'What happened? (optional)');
@@ -96,7 +96,19 @@ class L10n {
         'Ex.: am căzut lângă intrare, nu pot merge',
         'E.g. I fell near the entrance, I cannot walk',
       );
-  String get helpAlerted => t('Ajutorul a fost alertat', 'Help has been alerted');
+  String get sosActiveTitle => t('SOS activ', 'SOS active');
+  String get sosSending => t(
+        'Se trimite către telefoanele din jur și prietenii tăi.',
+        'Sending to nearby phones and your friends.',
+      );
+  String get sosSavedLocal => t(
+        'Salvat pe telefon, pleacă atunci când apare un telefon în apropiere.',
+        'Saved on your phone, leaves when a phone comes near.',
+      );
+  String sosHeldBy(int n) => t(
+        'Preluat de $n ${n == 1 ? 'telefon' : 'telefoane'} din apropiere.',
+        'Held by $n nearby ${n == 1 ? 'phone' : 'phones'}.',
+      );
   String get cancelSos => t('Anulează Alerta (Sunt bine)', 'Cancel Alert (I am safe)');
   String get emergency112 => t(
         'Nu înlocuiește apelul de urgență 112 când ai semnal.',

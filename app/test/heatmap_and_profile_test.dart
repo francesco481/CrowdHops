@@ -16,6 +16,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _TestBeaconTransport implements MeshTransport {
+  @override
+  ({bool saved, int custody})? packetProgress(String msgIdHex) => null;
+
   final _beaconCtrl = StreamController<InboundBeaconEvent>.broadcast();
   final _packetCtrl = StreamController<InboundPacketEvent>.broadcast();
   final _peerCountCtrl = StreamController<int>.broadcast();

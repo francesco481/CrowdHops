@@ -27,6 +27,12 @@ class InboundPacketEvent {
   });
 }
 
+/// The transport could not store the packet: the caller keeps its copy and
+/// tries again later.
+class MeshPublishFailed implements Exception {
+  const MeshPublishFailed();
+}
+
 /// What carries the app's beacons and packets between phones. Implemented by
 /// the mesh v1 protocol over Bluetooth LE (`MeshV1Transport`) and by the
 /// loopback simulator used on web, desktop and in tests.
@@ -54,6 +60,12 @@ abstract class MeshTransport {
     Uint8List packetBytes, {
     String? slot,
   });
+
+  /// How far a packet this phone sent has got: [saved] in this phone's mesh
+  /// journal, and how many neighbours confirmed they hold a copy ([custody]).
+  /// Null when the transport cannot tell.
+  ({bool saved, int custody})? packetProgress(String msgIdHex);
+
   void dispose();
 }
 
