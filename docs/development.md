@@ -71,8 +71,7 @@ CrowdHops/
 │   └── protocol-lab/       Implementarea de referință (Node), simulator, vectori, interop Java și Swift
 ├── landing/                Pagina de prezentare
 ├── presentation/           Sursa prezentării pentru juriu (PDF-ul este în rădăcină)
-├── docs/                   Documentația
-└── .github/workflows/      Compilare și teste automate
+└── docs/                   Documentația
 ```
 
 ### Codul aplicației
@@ -156,15 +155,15 @@ Codul nativ (Kotlin, Swift) nu are teste automate. Orice modificare a lui se con
 | `app/test/support/fake_mesh.dart` | Un transport care înregistrează tot ce trimite un telefon și îi poate livra pachete. |
 | `app/test/support/demo_service.dart` | Serviciul real pe simulator, cu datele demonstrative, pentru testele de interfață. |
 
-## 6. Integrare continuă
+## 6. Verificări înainte de publicare
 
-`.github/workflows/build-apk.yml` rulează la fiecare `push` pe `main` și la fiecare pull request către `main`:
+Proiectul nu are integrare continuă: nimic nu rulează automat la `push`. Înainte de a publica pe `main`, rulează local:
 
-1. `flutter analyze` și `flutter test`
-2. testele nucleului de protocol
-3. compilarea APK-ului Android în mod release
-4. compilarea versiunii web
-5. publicarea APK-ului în Releases (doar pe `main`)
+1. `flutter analyze` și `flutter test`, din `app/`
+2. `dart test`, din `packages/mesh_core/`
+3. `flutter build apk --release`, din `app/`
+
+APK-ul pentru telefoane se compilează local și se instalează prin cablu sau prin copierea fișierului `app/build/app/outputs/flutter-apk/app-release.apk`.
 
 ## 7. Unelte
 
