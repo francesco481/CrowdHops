@@ -158,9 +158,12 @@ sequenceDiagram
 3. Un eveniment nou pe o legătură activă pleacă direct ca `DATA` dacă vecinul este destinatar final și clasa este cel puțin MSG. Altfel pleacă `INV`, urmat de `REQ` și `DATA`.
 4. Când coada se golește, se trimite un `CHECK` scurt: numărul și un XOR de 8 octeți peste mulțimea stabilizată (evenimente mai vechi de 10 secunde, fără poziții).
 5. La nepotrivire urmează verificarea exactă, pe bucket-uri.
-6. Reverificarea are loc după orice schimb de date sau la 30 de secunde. Escaladările consecutive sunt limitate la trei pe o fereastră de 30 de secunde, apoi numărătoarea pornește din nou, astfel încât câteva răspunsuri pierdute nu opresc reconcilierea pentru restul sesiunii.
+6. Reverificarea are loc după orice schimb de date. Fără schimb de date, ea se repetă la 30 de secunde doar dacă jurnalul s-a schimbat de la ultima egalitate confirmată sau dacă există evenimente mai noi de 15 secunde, care încă pot intra în mulțimea stabilizată. O legătură liniștită, cu jurnale egale, reverifică doar la 120 de secunde.
+7. Escaladările consecutive sunt limitate la trei pe o fereastră de 30 de secunde, apoi numărătoarea pornește din nou, astfel încât câteva răspunsuri pierdute nu opresc reconcilierea pentru restul sesiunii.
 
 **Recuperare la pierderea rezumatului inițial.** Fără `SUMMARY`-ul vecinului, un nod nu îi trimite nimic. De aceea, în modurile `sync` și `cluster`, un `REQ` cu `n = 0` (`01 03 00`) cere un `SUMMARY` obișnuit, cu inventarul curent. Prima cerere pleacă după 2 secunde fără rezumat, următoarele după 4, 8, 16 și apoi cel mult 30 de secunde. În coada unei sesiuni există cel mult o cerere goală, iar răspunsul este limitat la unul la 2 secunde. Versiunile mai vechi ignoră lista goală, deci recuperarea are loc doar când ambele capete o cunosc.
+
+**Etichetele de interes la schimbarea zilei.** Etichetele de grup se rotesc zilnic, la miezul nopții UTC. Un nod care își filtrează interesele (membru în modul `cluster`) trimite un `SUMMARY` nou când ziua se schimbă, fără reconectare. Dacă rezumatul vecinului a rămas din ziua precedentă, nodul îl cere cu același `REQ` gol. În primele 120 de secunde ale zilei, un rezumat cu exact aceleași etichete ca ieri nu este socotit reîmprospătat, fiindcă ceasul vecinului poate fi în urmă.
 
 **Repornirea vecinului pe o legătură rămasă deschisă.** Legătura radio poate supraviețui repornirii aplicației de la celălalt capăt. Vecinul repornit are atunci un identificator efemer nou și nicio amintire a sesiunii. Un `HELLO` cu alt identificator efemer decât cel deja primit pe sesiune o repornește: nodul o închide și o deschide din nou, deci trimite imediat `HELLO` și `SUMMARY`, ca pe o legătură nouă. Nu apare niciun cadru nou. Sesiunea nu poartă încredere (conținutul este criptat sau semnat de aplicație), așa că repornirea ei costă doar o resincronizare.
 
@@ -168,7 +171,9 @@ sequenceDiagram
 
 **Cadre de control mari.** Un cadru de control mai mare decât MTU-ul legăturii este împărțit în segmente `SEG`, care pot pleca în loturi succesive; ordinea se păstrează, iar datele nu sunt blocate în spatele lui. Un `ACK` conține cel mult atâtea identificatoare câte încap în 64 de segmente, iar filtrul Bloom este limitat la fel. Dintre `HELLO`-urile încă netrimise rămâne doar cel mai nou. Anunțurile `INV` netrimise se țin câte unul pe slot de stare, deci pentru o poziție se anunță doar ultima versiune, și se scot cele expirate sau deja aflate la vecin.
 
-Filtrul Bloom poate ascunde un eveniment printr-un fals pozitiv (aproximativ 1% la 10 biți pe element). Verificarea exactă îl recuperează.
+**Falsuri pozitive în filtrul Bloom.** Filtrul poate ascunde un eveniment (aproximativ 1% la 10 biți pe element). Verificarea exactă îl recuperează, dar ea lasă deoparte ultimele 10 secunde. De aceea, la primul `SUMMARY` al unei sesiuni, cel mult opt evenimente urgente mai noi de 10 secunde (SOS, anularea lui și pachetele aplicației) sunt anunțate prin `INV` chiar dacă filtrul spune că vecinul le are. SOS-urile au întâietate în această listă.
+
+**Costul rezumatului.** Filtrul Bloom al jurnalului și ordinea de priorități se calculează o singură dată pentru o stare a jurnalului și se refolosesc pe toate sesiunile până la următoarea schimbare.
 
 ### 4.2 Evenimentul, la expeditor
 
@@ -181,6 +186,9 @@ stateDiagram-v2
 ```
 
 Starea „livrat” apare numai la ultimul pas. Expeditorul nu șterge evenimentul pe baza unui `ACK`; îl păstrează până la expirare.
+
+- **Custodia** se numără pe vecin, după identificatorul lui efemer, nu pe conexiune: un vecin care se reconectează nu este numărat de două ori.
+- **Confirmările de primire (`RCPT`)** se adună în loturi: lotul pleacă după 10 secunde sau imediat ce are 32 de identificatori. Dacă publicarea lotului eșuează (de exemplu, din lipsă de spațiu), confirmările rămân în coadă și pleacă la încercarea următoare.
 
 ### 4.3 Reasamblarea
 
@@ -195,12 +203,15 @@ Fragmentele au 128 de octeți și aceleași limite la orice releu, deci reluarea
 5. La stocare se aplică regula slot/seq, cotele și marcajul de „deja văzut”.
 6. Urmează `ACK`, livrarea locală, apoi anunțarea celorlalți vecini.
 
+**Curățenia.** O dată pe minut, nodul șterge evenimentele expirate. Curățenia nu depinde de prinderea exactă a începutului de minut, deci un telefon care a stat suspendat o face la prima ocazie. Evenimentele expirate aflate în coada de trimitere nu mai pleacă. Marcajul lăsat de anularea unui SOS se păstrează cât mai poate sosi alerta întârziată, adică valabilitatea unui SOS plus 120 de secunde pentru ceasuri decalate, apoi este șters.
+
 ## 5. Politica de cluster
 
 - **Scor:** 0,35 × stabilitate + 0,25 × baterie + 0,2 × capacitate + 0,2 × contacte recente.
 - **Baterie:** sub 30% nodul nu este eligibil ca releu, iar sub 45% scorul se înjumătățește.
 - **Alegerea:** în vederea locală (nodul și vecinii cu `HELLO`), primul devine releu și al doilea rezervă. Departajarea este deterministă.
-- **Histerezis:** rolul se păstrează cel puțin 60 de secunde. Un releu este înlocuit doar de un candidat cu scor mai mare cu peste 15%.
+- **Histerezis:** rolul se păstrează cel puțin 60 de secunde. Un releu este înlocuit doar de un candidat cu scor mai mare cu peste 15% și își păstrează rolul până când succesorul chiar se anunță ca releu, astfel încât zona nu rămâne nicio clipă fără releu.
+- **Vecini tăcuți:** un vecin de la care nu a sosit niciun `HELLO` timp de trei intervale nu mai contează la alegere. Sesiunea lui rămâne deschisă, pentru cazul în care telefonul era doar suspendat.
 - **Efect:** releul și rezerva acceptă și duc plicuri străine, în limita a 8 salturi și 4 copii. Membrii acceptă doar plicurile grupurilor proprii.
 - **Varianta fără lider (`sync`):** toți duc tot. Este modul folosit de CrowdHops (§9).
 
@@ -218,6 +229,10 @@ Fragmentele au 128 de octeți și aceleași limite la orice releu, deci reluarea
 | Reasamblare | 64 KB |
 | Rată pe vecin | 240 de evenimente noi pe minut (3000 în aplicație, vezi §9) |
 | Salturi / copii | 8 / 4 relee |
+| `HELLO` | la 15 secunde implicit; la 5 secunde în aplicație (§9) |
+| Reverificare (`CHECK`) | după schimb de date; la 30 de secunde cât jurnalul se schimbă; la 120 de secunde pe o legătură liniștită |
+| Cerere de rezumat (`REQ` gol) | după 2, 4, 8, 16 și apoi cel mult 30 de secunde; un răspuns la cel mult 2 secunde |
+| Lot de confirmări | 10 secunde sau 32 de identificatori |
 
 ### 6.2 Priorități
 
@@ -268,6 +283,9 @@ Fiecare telefon este simultan periferic și central.
 - **iOS:** `CBPeripheralManager` și `CBCentralManager`. Reconectarea folosește pauze crescătoare cu variație aleatorie (1, 2, 4 … 30 s).
 - **Controlul fluxului:** un nou lot de cadre pleacă doar după ce partea nativă raportează că precedentul a fost trimis.
 - **Legături duble:** dacă două telefoane se conectează reciproc, după `HELLO` rămâne o singură legătură, cea pornită de telefonul cu identificatorul efemer mai mic. Legăturile fără `HELLO` sunt închise.
+- **Legături mute:** o legătură pe care nu a sosit nimic timp de 25 de secunde este închisă și adresa ei este eliberată (§4.1).
+- **Închiderea aplicației pe Android:** la dispariția motorului Flutter se închid legăturile, scanarea, anunțarea și serverul GATT. Procesul poate supraviețui interfeței, iar legăturile rămase fără ascultător ar bloca reconectarea.
+- **Funcționarea în fundal:** pe Android, un serviciu în prim-plan (`MeshKeepAliveService`, cu notificare permanentă) ține procesul în viață cât legăturile sunt pornite. Pe iOS sunt declarate modurile de fundal pentru Bluetooth central și periferic.
 - Adresele radio nu ajung în Dart. Legăturile au identificatori temporari.
 
 ## 9. Cum folosește CrowdHops protocolul
@@ -284,22 +302,25 @@ flowchart TB
 ```
 
 - **Grupul purtător.** Fiecare telefon cu aplicația intră într-un singur grup deschis, cu o cheie cunoscută. Grupul este doar plicul: orice telefon îl poate deschide, iar înăuntru găsește pachete pe care doar destinatarul lor le poate citi.
-- **Modul `sync`.** Fiecare telefon duce toate plicurile. Limita de evenimente noi pe vecin este ridicată la 3000 pe minut, deoarece un vecin retransmite pozițiile tuturor telefoanelor.
+- **Modul `sync`.** Fiecare telefon duce toate plicurile. Limita de evenimente noi pe vecin este ridicată la 3000 pe minut, deoarece un vecin retransmite pozițiile tuturor telefoanelor. `HELLO` pleacă la 5 secunde, ca o legătură moartă să fie recunoscută repede. În acest mod, alegerea de relee și reîmprospătarea etichetelor zilnice nu intervin: nimeni nu își filtrează interesele.
 - **Pachete (`APP`).** Mesajele, SOS-ul, cererile de prietenie și anunțurile de deconectare pleacă drept evenimente imuabile. Dacă nucleul nu a pornit încă, ultimele 64 de pachete așteaptă.
+- **Pachet refuzat de nucleu.** Dacă jurnalul nu poate primi un pachet (de exemplu, este plin), transportul anunță aplicația, iar pachetul rămâne în coada ei de trimitere și este reîncercat la următoarea golire a cozii.
+- **Progresul unui pachet.** Transportul ține legătura dintre identificatorul pachetului și evenimentul din nucleu pentru ultimele 256 de pachete trimise. Aplicația poate afla astfel dacă pachetul este salvat în jurnal și câți vecini au confirmat că îl țin. Ecranul SOS arată aceste două trepte, „salvat pe telefon” și „preluat de N telefoane”, și nu afirmă nicăieri că alerta a fost citită.
 - **Stare (`APP_STATE`).** Copiile poziției și beaconul călătoresc împreună, într-un singur eveniment: o listă de `fel (1) ‖ lungime (2) ‖ octeți`, unde felul este 1 pentru pachet și 2 pentru beacon. Evenimentul are cel mult 1700 de octeți. O poziție nereîmprospătată 30 de secunde nu mai este trimisă.
 - **Gruparea.** Copiile aceleiași poziții sosesc una după alta și sunt trimise împreună după 300 ms. O schimbare doar a beaconului așteaptă 2 secunde.
 - **Fără retransmitere dublă.** Nucleul retransmite singur. Transportul ține minte ultimii 8192 de identificatori sosiți din rețea și nu îi mai trimite o dată când routerul aplicației îi cere acest lucru.
 - **Pornirea.** Dacă lipsesc permisiunile sau Bluetooth este oprit, transportul reîncearcă la fiecare 5 secunde.
-- **Prioritatea în rețea.** Toate pachetele aplicației au clasa mesajelor (3), iar starea are clasa pozițiilor (1). Un SOS al aplicației pleacă primul de pe telefonul expeditorului, dar între relee nu are încă întâietate față de mesaje. Este un pas următor: un tip de eveniment separat pentru urgențe.
+- **Prioritatea în rețea.** Toate pachetele aplicației au clasa mesajelor (3), iar starea are clasa pozițiilor (1). Un SOS al aplicației pleacă primul de pe telefonul expeditorului, dar între relee nu are încă întâietate față de mesaje. Singura protecție în plus este cea din §4.1: pe o legătură nouă, pachetele aplicației mai noi de 10 secunde sunt anunțate chiar dacă filtrul Bloom le-ar ascunde. Un tip de eveniment separat pentru urgențe rămâne un pas următor.
 
 ## 10. Verificare
 
 | Ce | Comandă | Rezultat la ultima rulare |
 |---|---|---|
 | Nucleul Dart | `cd packages/mesh_core && dart test` | 23 de teste trecute |
-| Referința Node | `cd tools/protocol-lab && npm test` | 31 de teste trecute |
+| Referința Node | `cd tools/protocol-lab && npm test` | 54 de teste trecute |
 | Scenariul A–F | `cd tools/protocol-lab && node scenarios/bridge.js` | 93 din 93 de verificări |
 | Simulare la 100 de noduri | `node scenarios/scale.js --n 100 --mode cluster --seed 1` | rezultate păstrate în `tools/protocol-lab/results/` |
-| Aplicația peste protocol, trei telefoane în memorie | `cd app && flutter test test/end_to_end_test.dart` | inclus în suita aplicației |
+| Aplicația peste protocol, trei telefoane în memorie | `cd app && flutter test test/end_to_end_test.dart` | 20 de teste trecute, incluse în suita aplicației |
+| Cozile de control și repornirea sesiunii, pe nucleul Dart | `cd app && flutter test test/mesh_control_budget_test.dart` | 10 teste trecute, incluse în suita aplicației |
 
 Simulările folosesc criptografie reală și un model radio simplificat. Nu sunt măsurători pe telefoane.

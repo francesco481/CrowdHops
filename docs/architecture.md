@@ -305,8 +305,9 @@ Identificatorii deja văzuți sunt curățați periodic: se păstrează ultimele
 Lista este scrisă ca să nu existe surprize la evaluare sau la continuarea proiectului.
 
 - **Bateria nu este citită din telefon.** Nivelul afișat și rolul de releu pornesc de la o valoare fixă. Regulile pentru baterie scăzută există și sunt testate, dar nu primesc încă date reale.
-- **Notificările sistemului nu sunt implementate pe telefon.** Există bannerul din aplicație și lista de notificări. Notificările de sistem funcționează doar în versiunea web.
-- **Funcționarea în fundal pe iOS nu a fost măsurată.** iOS limitează Bluetooth LE pentru aplicațiile care nu sunt pe ecran.
+- **Notificările de sistem au fost probate doar pe Android.** Cu aplicația în afara ecranului, mesajele primite apar ca notificări grupate pe conversație. Pe Android, un serviciu în prim-plan ține rețeaua și GPS-ul pornite în fundal, cu prețul unei notificări permanente și al unui consum mai mare de baterie. Codul pentru iOS există, dar nu a fost probat.
+- **Funcționarea în fundal pe iOS nu a fost măsurată.** Modurile de fundal pentru Bluetooth sunt declarate, dar iOS limitează în continuare Bluetooth LE pentru aplicațiile care nu sunt pe ecran.
+- **Reconectarea după repornirea aplicației este verificată doar în simulare.** Regulile din [protocol](protocol/mesh-v1.md) (sesiune repornită la un salut cu identificator nou, legături mute închise după 25 de secunde) au teste, dar nu au fost măsurate între telefoane reale.
 - **Starea „telefon pierdut” este locală.** Marcajul nu se transmite prin rețea.
 - **Alertele oficiale nu au încă un instrument de trimitere.** Aplicația verifică semnătura organizatorului; există doar generatorul de chei (`app/tool/organizer_keygen.dart`).
 - **Sămânța identității stă în baza de date a aplicației**, nu în Keychain sau Keystore.

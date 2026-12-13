@@ -9,15 +9,6 @@
 | [Securitate și confidențialitate](security.md) | Evaluatori, dezvoltatori | Cine ce vede, chei, model de amenințări, limite. |
 | [Ghid de dezvoltare](development.md) | Dezvoltatori | Pornire, opțiuni de compilare, structura codului, teste, unelte, declarații. |
 
-## Decizii de arhitectură
-
-| Nr. | Decizie |
-|---|---|
-| [0001](adr/0001-protocol-mesh-propriu.md) | Protocol mesh propriu ca transport |
-| [0002](adr/0002-doua-straturi-de-protectie.md) | Criptarea cap la cap rămâne în aplicație |
-| [0003](adr/0003-pozitia-ca-stare-inlocuibila.md) | Poziția este stare înlocuibilă, nu mesaj |
-| [0004](adr/0004-o-singura-baza-de-cod.md) | O singură bază de cod, cu nativ doar pentru radio și senzori |
-
 ## De unde începi
 
 ```mermaid

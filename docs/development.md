@@ -131,9 +131,9 @@ cd tools/protocol-lab && node scenarios/bridge.js  # scenariul A–F
 | `app/test/mesh_v1_start_test.dart` | Pornirea transportului: permisiuni refuzate, Bluetooth oprit, reîncercare. | 4 |
 | `app/test/mesh_test.dart`, `radar_screen_test.dart`, `screen_fit_test.dart`, `sos_description_test.dart`, `heatmap_and_profile_test.dart`, `map_pack_test.dart` | Interfața: navigare, Radar, adaptarea la lățimea ecranului, SOS, harta inclusă. | 24 |
 | `packages/mesh_core/test/` | Codec, criptare, stocare, motorul nodului, scenariul A–F, vectorii de compatibilitate cu Node. | 23 |
-| `tools/protocol-lab/test/` | Implementarea de referință. | 31 |
+| `tools/protocol-lab/test/` | Implementarea de referință. | 54 |
 
-La ultima rulare: 133 de teste trecute în aplicație, 23 în nucleu, 31 în laborator, 93 din 93 de verificări în scenariul A–F.
+La ultima rulare: 172 de teste trecute în aplicație, 23 în nucleu, 54 în laborator, 93 din 93 de verificări în scenariul A–F.
 
 ### Ce se verifică și unde
 

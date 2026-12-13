@@ -120,9 +120,9 @@ Nu există chei sau fișiere de configurat. Pașii compleți sunt în [Ghidul de
 
 | Verificare | Rezultat |
 |---|---|
-| Testele aplicației | 133 trecute |
+| Testele aplicației | 172 trecute |
 | Testele nucleului de protocol | 23 trecute |
-| Implementarea de referință | 31 de teste, 93 de verificări în scenariul cu șase telefoane |
+| Implementarea de referință | 54 de teste, 93 de verificări în scenariul cu șase telefoane |
 | Compatibilitate între implementări | Plicurile produse în Dart, Java și Swift sunt deschise de implementarea de referință (Node) |
 
 Ce nu este încă făcut este scris deschis în [limitările cunoscute](docs/architecture.md#10-limitări-cunoscute).
