@@ -5,6 +5,7 @@ import '../../domain/l10n.dart';
 import '../../domain/models.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
+import '../widgets/micro_interactions.dart';
 
 /// Mandatory first-run screen shown right after app installation so the user
 /// sets their real first name and last name before connecting with friends.
@@ -29,6 +30,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     duration: const Duration(milliseconds: 3200),
   );
   String? _error;
+  int _shakeTrigger = 0;
 
   @override
   void didChangeDependencies() {
@@ -54,7 +56,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final first = _firstCtrl.text.trim();
     final last = _lastCtrl.text.trim();
     if (first.isEmpty || last.isEmpty) {
-      setState(() => _error = l10n.onboardingNameRequired);
+      setState(() {
+        _shakeTrigger++;
+        _error = l10n.onboardingNameRequired;
+      });
       return;
     }
     setState(() => _error = null);
@@ -167,7 +172,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   ),
                 ),
                 const SizedBox(height: 200),
-                _card(l10n),
+                ErrorShake(
+                  errorText: _error,
+                  shakeTrigger: _shakeTrigger,
+                  child: _card(l10n),
+                ),
               ],
             ),
           ),

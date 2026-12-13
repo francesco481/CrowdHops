@@ -350,7 +350,6 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
-                        activeThumbColor: CrowdHopsColors.accent,
                         value: me.notificationsEnabled,
                         onChanged: (_) => widget.service.toggleNotifications(),
                       ),
@@ -366,7 +365,6 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
-                        activeThumbColor: CrowdHopsColors.accent,
                         value: me.ghostMode,
                         onChanged: (_) => widget.service.toggleGhostMode(),
                       ),
@@ -382,7 +380,6 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           style: const TextStyle(
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
-                        activeThumbColor: CrowdHopsColors.accent,
                         value: me.autoBatterySaver,
                         onChanged: (_) =>
                             widget.service.toggleAutoBatterySaver(),
