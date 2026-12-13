@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class LocalPushBridge {
   static final FlutterLocalNotificationsPlugin _plugin =
@@ -75,7 +76,6 @@ class LocalPushBridge {
       debugPrint('Local notifications initialization failed: $error');
     }
     _initialization = null;
-    _permissionStatus = 'default';
     return false;
   }
 
@@ -96,7 +96,12 @@ class LocalPushBridge {
             ?.isEnabled;
       }
       if (enabled != null) {
-        _permissionStatus = enabled ? 'granted' : 'denied';
+        if (_isIOS && !enabled) {
+          final status = await Permission.notification.status;
+          _permissionStatus = status.isPermanentlyDenied ? 'denied' : 'default';
+        } else {
+          _permissionStatus = enabled ? 'granted' : 'denied';
+        }
       }
     } catch (_) {
       // The OS notification service may be unavailable temporarily.
@@ -105,20 +110,38 @@ class LocalPushBridge {
   }
 
   static Future<bool> requestPermission() async {
-    if (!await _initialize()) return false;
-    try {
-      bool? granted;
-      if (_isAndroid) {
-        granted = await _plugin
-            .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>()
-            ?.requestNotificationsPermission();
-      } else if (_isIOS) {
-        granted = await _plugin
+    if (!_supported) return false;
+    if (_isIOS) {
+      // The OS prompt must not depend on local notification initialization.
+      // If initialization fails, permission can still be granted and retried.
+      try {
+        if (await Permission.notification.isPermanentlyDenied) {
+          _permissionStatus = 'denied';
+          await openAppSettings();
+          return false;
+        }
+      } catch (error) {
+        debugPrint('Notification permission status check failed: $error');
+      }
+      try {
+        final granted = await _plugin
             .resolvePlatformSpecificImplementation<
                 IOSFlutterLocalNotificationsPlugin>()
             ?.requestPermissions(alert: true, badge: true, sound: true);
+        _permissionStatus = granted == true ? 'granted' : 'denied';
+        if (granted == true) await _initialize();
+        return granted == true;
+      } catch (error) {
+        debugPrint('iOS notification permission request failed: $error');
+        return false;
       }
+    }
+    if (!await _initialize()) return false;
+    try {
+      final granted = await _plugin
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
       _permissionStatus = granted == true ? 'granted' : 'denied';
       return granted == true;
     } catch (error) {
@@ -153,7 +176,8 @@ class LocalPushBridge {
     // new line is added under the earlier ones) and one stack on iPhone.
     _Thread? thread;
     if (threadId != null) {
-      thread = _threads.putIfAbsent(threadId, () => _Thread(_nextNotificationId++));
+      thread =
+          _threads.putIfAbsent(threadId, () => _Thread(_nextNotificationId++));
       thread.lines.add(Message(body, DateTime.now(), Person(name: title)));
       if (thread.lines.length > _maxLinesPerThread) thread.lines.removeAt(0);
     }
@@ -172,7 +196,8 @@ class LocalPushBridge {
             channelDescription: 'Incoming messages and CrowdHops alerts',
             importance: Importance.high,
             priority: Priority.high,
-            category: thread != null ? AndroidNotificationCategory.message : null,
+            category:
+                thread != null ? AndroidNotificationCategory.message : null,
             styleInformation: thread == null
                 ? null
                 : MessagingStyleInformation(

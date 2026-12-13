@@ -2,14 +2,16 @@ import 'package:crowdhops/services/local_push_bridge_native.dart';
 import 'package:crowdhops/main.dart';
 import 'package:crowdhops/ui/widgets/in_app_notification_banner.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter/widgets.dart';
 
 import 'support/demo_service.dart';
 
 const _channel = MethodChannel('dexterous.com/flutter/local_notifications');
+const _permissionsChannel =
+    MethodChannel('flutter.baseflow.com/permissions/methods');
 
 class _FakeNotificationOS {
   bool initializeResult = true;
@@ -17,6 +19,9 @@ class _FakeNotificationOS {
   bool? permissionRequestResult;
   bool failInitialize = false;
   bool failShow = false;
+  bool failStatusCheck = false;
+  int iosPermissionStatus = 0;
+  int settingsOpened = 0;
   final calls = <MethodCall>[];
 
   Future<Object?> handle(MethodCall call) async {
@@ -32,12 +37,27 @@ class _FakeNotificationOS {
       case 'requestNotificationsPermission':
       case 'requestPermissions':
         permission = permissionRequestResult ?? permission;
+        if (call.method == 'requestPermissions') {
+          iosPermissionStatus = permission ? 1 : 4;
+        }
         return permission;
       case 'show':
         if (failShow) throw PlatformException(code: 'show_failed');
         return null;
       case 'cancel':
         return null;
+    }
+    throw PlatformException(code: 'unexpected_method', message: call.method);
+  }
+
+  Future<Object?> handlePermissions(MethodCall call) async {
+    switch (call.method) {
+      case 'checkPermissionStatus':
+        if (failStatusCheck) throw PlatformException(code: 'status_failed');
+        return iosPermissionStatus;
+      case 'openAppSettings':
+        settingsOpened++;
+        return true;
     }
     throw PlatformException(code: 'unexpected_method', message: call.method);
   }
@@ -59,6 +79,8 @@ void main() {
     os = _FakeNotificationOS();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, os.handle);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_permissionsChannel, os.handlePermissions);
     LocalPushBridge.resetForTest();
   });
 
@@ -67,6 +89,8 @@ void main() {
     LocalPushBridge.resetForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_permissionsChannel, null);
   });
 
   group('Android system notifications', () {
@@ -118,9 +142,12 @@ void main() {
     test('messages of one conversation stack in one notification', () async {
       os.permission = true;
       LocalPushBridge.setAppInForeground(false);
-      LocalPushBridge.showPush(title: 'Alex', body: 'Salut', threadId: 'dm:alex');
-      LocalPushBridge.showPush(title: 'Alex', body: 'Unde ești?', threadId: 'dm:alex');
-      LocalPushBridge.showPush(title: 'Mara', body: 'Vin acum', threadId: 'dm:mara');
+      LocalPushBridge.showPush(
+          title: 'Alex', body: 'Salut', threadId: 'dm:alex');
+      LocalPushBridge.showPush(
+          title: 'Alex', body: 'Unde ești?', threadId: 'dm:alex');
+      LocalPushBridge.showPush(
+          title: 'Mara', body: 'Vin acum', threadId: 'dm:mara');
       await pumpEventQueue();
 
       final shown = os.shown();
@@ -141,43 +168,66 @@ void main() {
       os.permission = true;
       LocalPushBridge.setAppInForeground(false);
       LocalPushBridge.showPush(
-          title: 'Alex', body: 'Hai la scenă', threadId: 'group:1', threadTitle: 'Gașca', isGroup: true);
+          title: 'Alex',
+          body: 'Hai la scenă',
+          threadId: 'group:1',
+          threadTitle: 'Gașca',
+          isGroup: true);
       LocalPushBridge.showPush(
-          title: 'Mara', body: 'Vin', threadId: 'group:1', threadTitle: 'Gașca', isGroup: true);
+          title: 'Mara',
+          body: 'Vin',
+          threadId: 'group:1',
+          threadTitle: 'Gașca',
+          isGroup: true);
       await pumpEventQueue();
 
       final last = os.shown().last;
       expect(os.shown().first['id'], last['id']);
       expect(last['title'], 'Gașca');
-      final style = (last['platformSpecifics'] as Map)['styleInformation'] as Map;
+      final style =
+          (last['platformSpecifics'] as Map)['styleInformation'] as Map;
       expect(style['conversationTitle'], 'Gașca');
       expect(style['groupConversation'], isTrue);
-      expect((style['messages'] as List).map((m) => ((m as Map)['person'] as Map)['name']),
+      expect(
+          (style['messages'] as List)
+              .map((m) => ((m as Map)['person'] as Map)['name']),
           ['Alex', 'Mara']);
     });
 
-    test('a stack keeps only the latest lines and starts again after the app is opened',
+    test(
+        'a stack keeps only the latest lines and starts again after the app is opened',
         () async {
       os.permission = true;
       LocalPushBridge.setAppInForeground(false);
       for (var i = 1; i <= 8; i++) {
-        LocalPushBridge.showPush(title: 'Alex', body: 'm$i', threadId: 'dm:alex');
+        LocalPushBridge.showPush(
+            title: 'Alex', body: 'm$i', threadId: 'dm:alex');
       }
       await pumpEventQueue();
-      Map styleOf(Map n) => (n['platformSpecifics'] as Map)['styleInformation'] as Map;
-      expect((styleOf(os.shown().last)['messages'] as List).map((m) => (m as Map)['text']),
+      Map styleOf(Map n) =>
+          (n['platformSpecifics'] as Map)['styleInformation'] as Map;
+      expect(
+          (styleOf(os.shown().last)['messages'] as List)
+              .map((m) => (m as Map)['text']),
           ['m3', 'm4', 'm5', 'm6', 'm7', 'm8']);
       final stackId = os.shown().last['id'];
 
       LocalPushBridge.setAppInForeground(true);
       await pumpEventQueue();
-      expect(os.calls.where((c) => c.method == 'cancel').map((c) => (c.arguments as Map)['id']),
-          [stackId], reason: 'opening the app removes the stack');
+      expect(
+          os.calls
+              .where((c) => c.method == 'cancel')
+              .map((c) => (c.arguments as Map)['id']),
+          [stackId],
+          reason: 'opening the app removes the stack');
 
       LocalPushBridge.setAppInForeground(false);
       LocalPushBridge.showPush(title: 'Alex', body: 'nou', threadId: 'dm:alex');
       await pumpEventQueue();
-      expect((styleOf(os.shown().last)['messages'] as List).map((m) => (m as Map)['text']), ['nou']);
+      expect(
+          (styleOf(os.shown().last)['messages'] as List)
+              .map((m) => (m as Map)['text']),
+          ['nou']);
     });
 
     test(
@@ -284,7 +334,7 @@ void main() {
         'does not prompt at initialization and requests alert, sound and badge',
         () async {
       os.permissionRequestResult = true;
-      expect(await LocalPushBridge.refreshPermissionStatus(), 'denied');
+      expect(await LocalPushBridge.refreshPermissionStatus(), 'default');
       final init = os.calls.first.arguments as Map;
       expect(init['requestAlertPermission'], isFalse);
       expect(init['requestSoundPermission'], isFalse);
@@ -292,10 +342,65 @@ void main() {
       expect(os.count('requestPermissions'), 0);
 
       expect(await LocalPushBridge.requestPermission(), isTrue);
-      final request = os.calls.last.arguments as Map;
+      final request = os.calls
+          .firstWhere((call) => call.method == 'requestPermissions')
+          .arguments as Map;
       expect(request['alert'], isTrue);
       expect(request['sound'], isTrue);
       expect(request['badge'], isTrue);
+    });
+
+    test('opens iPhone settings after notification permission was denied',
+        () async {
+      os.iosPermissionStatus = 4;
+      expect(await LocalPushBridge.refreshPermissionStatus(), 'denied');
+
+      expect(await LocalPushBridge.requestPermission(), isFalse);
+      expect(os.settingsOpened, 1);
+      expect(os.count('requestPermissions'), 0);
+
+      os.iosPermissionStatus = 1;
+      os.permission = true;
+      expect(await LocalPushBridge.refreshPermissionStatus(), 'granted');
+    });
+
+    test('asks iOS permission even if notification initialization fails',
+        () async {
+      os.failInitialize = true;
+      os.permissionRequestResult = true;
+
+      expect(await LocalPushBridge.requestPermission(), isTrue);
+      expect(os.count('requestPermissions'), 1);
+      expect(LocalPushBridge.getPermissionStatus(), 'granted');
+    });
+
+    test('asks iOS permission even if the status check fails', () async {
+      os.failStatusCheck = true;
+      os.permissionRequestResult = true;
+
+      expect(await LocalPushBridge.requestPermission(), isTrue);
+      expect(os.count('requestPermissions'), 1);
+    });
+
+    testWidgets('asks on iPhone when onboarding is completed', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      os.permissionRequestResult = true;
+      final service = demoService(requireOnboarding: true);
+      addTearDown(service.dispose);
+      await tester.pumpWidget(CrowdHopsRoot(service: service));
+
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'Elena');
+      await tester.enterText(fields.at(1), 'Marin');
+      await tester.tap(find.text('Continuă'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      expect(os.count('requestPermissions'), 1);
+      expect(service.snapshot.me.needsOnboarding, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
     });
 
     test('shows lock-screen notification in background after permission',
@@ -314,7 +419,8 @@ void main() {
       expect(details['presentSound'], isTrue);
     });
 
-    test('on iPhone each message is its own notification in the conversation thread',
+    test(
+        'on iPhone each message is its own notification in the conversation thread',
         () async {
       os.permission = true;
       LocalPushBridge.setAppInForeground(false);
@@ -323,7 +429,8 @@ void main() {
       await pumpEventQueue();
       final shown = os.shown();
       expect(shown[0]['id'], isNot(shown[1]['id']));
-      expect(shown.map((n) => (n['platformSpecifics'] as Map)['threadIdentifier']),
+      expect(
+          shown.map((n) => (n['platformSpecifics'] as Map)['threadIdentifier']),
           ['dm:vlad', 'dm:vlad']);
     });
 

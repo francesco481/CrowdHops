@@ -302,6 +302,7 @@ class L10n {
   }
 
   String get enableBtn => t('Activează', 'Enable');
+  String get settingsBtn => t('Setări', 'Settings');
   String get testNewMsgBtn => t('Test mesaj nou', 'Test new message');
   String get testLostFoundBtn => t('Test Lost & Found', 'Test Lost & Found');
   String get noNotifications => t('Nu ai notificări încă.', 'No notifications yet.');

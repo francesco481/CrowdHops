@@ -255,9 +255,16 @@ class _CrowdHopsRootState extends State<CrowdHopsRoot>
           }
           if (_isPhone && _ownsService && !_notificationPermissionAsked) {
             _notificationPermissionAsked = true;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) async {
               if (mounted && _service.snapshot.me.notificationsEnabled) {
-                unawaited(LocalPushBridge.requestPermission());
+                if (defaultTargetPlatform == TargetPlatform.iOS) {
+                  final status = await LocalPushBridge.refreshPermissionStatus();
+                  if (mounted && status == 'default') {
+                    await LocalPushBridge.requestPermission();
+                  }
+                } else {
+                  unawaited(LocalPushBridge.requestPermission());
+                }
               }
             });
           }

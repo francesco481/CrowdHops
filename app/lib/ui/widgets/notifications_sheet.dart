@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../../domain/geo.dart';
 import '../../domain/l10n.dart';
 import '../../services/local_push_bridge.dart';
@@ -19,13 +20,26 @@ class NotificationsSheet extends StatefulWidget {
   State<NotificationsSheet> createState() => _NotificationsSheetState();
 }
 
-class _NotificationsSheetState extends State<NotificationsSheet> {
+class _NotificationsSheetState extends State<NotificationsSheet>
+    with WidgetsBindingObserver {
   String _perm = LocalPushBridge.getPermissionStatus();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshPermission();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshPermission();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _refreshPermission() async {
@@ -42,7 +56,8 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
     if (granted) {
       LocalPushBridge.showPush(
         force: true,
-        title: l10n.t('CrowdHops • Notificări active', 'CrowdHops • Notifications active'),
+        title: l10n.t('CrowdHops • Notificări active',
+            'CrowdHops • Notifications active'),
         body: l10n.t(
           'Vei primi notificări pentru mesajele și alertele care ajung în aplicație.',
           'You will receive notifications for messages and alerts delivered to the app.',
@@ -127,7 +142,12 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                               foregroundColor: CrowdHopsColors.onAccent,
                             ),
                             onPressed: () => _requestPush(l10n),
-                            child: Text(l10n.enableBtn),
+                            child: Text(_perm == 'denied' &&
+                                    !kIsWeb &&
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.iOS
+                                ? l10n.settingsBtn
+                                : l10n.enableBtn),
                           ),
                       ],
                     ),

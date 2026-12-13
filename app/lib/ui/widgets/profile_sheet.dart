@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
+import '../../services/local_push_bridge.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
 
@@ -350,7 +354,13 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               fontSize: 12, color: CrowdHopsColors.muted),
                         ),
                         value: me.notificationsEnabled,
-                        onChanged: (_) => widget.service.toggleNotifications(),
+                        onChanged: (enabled) {
+                          widget.service.toggleNotifications();
+                          if (enabled && !kIsWeb &&
+                              defaultTargetPlatform == TargetPlatform.iOS) {
+                            unawaited(LocalPushBridge.requestPermission());
+                          }
+                        },
                       ),
                       const Divider(height: 1, color: CrowdHopsColors.border),
                       SwitchListTile(

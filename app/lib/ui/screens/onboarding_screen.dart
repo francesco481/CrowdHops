@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../domain/l10n.dart';
 import '../../domain/models.dart';
+import '../../services/local_push_bridge.dart';
 import '../../services/mesh_service.dart';
 import '../theme/crowdhops_theme.dart';
 import '../widgets/micro_interactions.dart';
@@ -31,6 +33,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   );
   String? _error;
   int _shakeTrigger = 0;
+  bool _submitting = false;
 
   @override
   void didChangeDependencies() {
@@ -52,7 +55,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     super.dispose();
   }
 
-  void _submit(L10n l10n) {
+  Future<void> _submit(L10n l10n) async {
+    if (_submitting) return;
     final first = _firstCtrl.text.trim();
     final last = _lastCtrl.text.trim();
     if (first.isEmpty || last.isEmpty) {
@@ -63,7 +67,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       return;
     }
     setState(() => _error = null);
+    _submitting = true;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS &&
+        widget.service.snapshot.me.notificationsEnabled) {
+      await LocalPushBridge.requestPermission();
+      if (!mounted) return;
+    }
     widget.service.completeOnboarding(firstName: first, lastName: last);
+    _submitting = false;
   }
 
   @override
