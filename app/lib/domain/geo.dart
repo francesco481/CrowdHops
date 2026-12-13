@@ -84,16 +84,27 @@ String formatAgeSeconds(DateTime lastSeen, DateTime now, {bool isEn = false}) {
 
 /// Scores candidate festival spots by minimax distance fairness,
 /// low crowd density (easier to spot each other), and low-battery priority.
+/// Only participants with an active, non-Ghost location are included.
 List<MeetingRecommendation> computeSmartMeetings(
   LocalUserState me,
   List<FriendNode> friends,
-  List<FestivalZone> zones,
-) {
+  List<FestivalZone> zones, {
+  bool includeMe = true,
+  bool requireActiveFix = false,
+}) {
   final participants = <(String, GeoDelta4, int)>[
-    (me.firstName.isEmpty ? 'Tu' : me.firstName, me.delta, 100),
+    if (includeMe && !me.ghostMode)
+      (me.firstName.isEmpty ? 'Tu' : me.firstName, me.delta, 100),
     for (final f in friends)
-      if (!f.isLostPhone) (f.name, f.delta, f.batteryPct),
+      if (!f.isLostPhone &&
+          !f.isGhost &&
+          (!requireActiveFix || f.positionUpdatedAt != null))
+        (f.name, f.delta, f.batteryPct),
   ];
+
+  if (participants.isEmpty) {
+    return const <MeetingRecommendation>[];
+  }
 
   final scored = <(double, MeetingRecommendation)>[];
   for (final z in zones) {

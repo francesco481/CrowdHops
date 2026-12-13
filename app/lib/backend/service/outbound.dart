@@ -5,8 +5,7 @@ part of '../local_mesh_service.dart';
 mixin _Outbound on _ServiceState, _Zones {
   Future<void> _publishLocalBeacon() async {
     if (_disposed) return;
-    final ephem =
-        await _crypto.computeEphemeralNodeId(_myIdentitySeed, _unixSec);
+    final ephem = await _crypto.computeEphemeralNodeId(_myIdentitySeed, _unixSec);
     final squadTag = await _crypto.computeSquadTag(_squadRootKey, ephem);
     // The beacon is broadcast in clear to anyone in Bluetooth range, so it
     // never carries coordinates. Friends get them from publishEncryptedPosition.
@@ -18,9 +17,8 @@ mixin _Outbound on _ServiceState, _Zones {
       isRelayEligible: _snapshot.telemetry.relayRole == RelayRole.relay,
       flashSyncActive: _snapshot.me.flashSyncActive,
       isCharging: _snapshot.telemetry.isCharging,
-      batteryBucket:
-          BeaconFrame.batteryPctToBucket(_snapshot.telemetry.batteryPct),
-      zoneId: _snapshot.me.ghostMode ? 0 : _nearestZoneId(_snapshot.me.delta),
+      batteryBucket: BeaconFrame.batteryPctToBucket(_snapshot.telemetry.batteryPct),
+      zoneId: _nearestZoneId(_snapshot.me.delta),
       ephemeralNodeId: ephem,
       geoDelta: delta,
       neighborCount: _snapshot.telemetry.activeBlePeers.clamp(0, 255),
@@ -71,6 +69,7 @@ mixin _Outbound on _ServiceState, _Zones {
     if (batch.isEmpty) return;
 
     final peers = _snapshot.friends
+        .where((f) => !f.isGhost)
         .map(
           (f) => PeerRouteHint(
             peerId: f.id,
@@ -82,7 +81,6 @@ mixin _Outbound on _ServiceState, _Zones {
 
     for (final pkt in batch) {
       if (_disposed) return; // the store is closed after dispose()
-      if (_blockedPositionIds.remove(pkt.msgIdHex)) continue;
       final raw = pkt.encode();
       final selectedPeers = _router.selectForwardPeers(
         packet: pkt,
@@ -97,9 +95,8 @@ mixin _Outbound on _ServiceState, _Zones {
         try {
           await _transport.broadcastPacket(
             raw,
-            slot: _positionSlots[pkt.msgIdHex],
+            slot: _positionSlots.remove(pkt.msgIdHex),
           );
-          _positionSlots.remove(pkt.msgIdHex);
         } on MeshPublishFailed {
           // Still in the outbox on disk: tried again at the next flush, with
           // the same id and bytes.
@@ -108,7 +105,6 @@ mixin _Outbound on _ServiceState, _Zones {
         }
       } else {
         for (final target in selectedPeers) {
-          if (_blockedPositionIds.remove(pkt.msgIdHex)) break;
           await _transport.sendPacketToPeer(
             target.peerId,
             raw,

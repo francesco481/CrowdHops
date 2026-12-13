@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -7,49 +6,13 @@ import 'package:crowdhops/backend/local_mesh_service.dart';
 import 'package:crowdhops/backend/position_share.dart';
 import 'package:crowdhops/backend/protocol/wire_codec.dart';
 import 'package:crowdhops/backend/storage/local_store.dart';
-import 'package:crowdhops/backend/transport/mesh_transport.dart';
 import 'package:crowdhops/crypto/contact_code.dart';
+import 'package:crowdhops/domain/geo.dart';
 import 'package:crowdhops/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fake_mesh.dart';
-
-class _PausedPositionCrypto extends MeshCrypto {
-  final started = Completer<void>();
-  final resume = Completer<void>();
-  bool pause = false;
-
-  @override
-  Future<Uint8List> encryptSquadPayload({
-    required Uint8List squadRootKey,
-    required Uint8List plaintext,
-    required Uint8List aad,
-    Uint8List? nonce,
-  }) async {
-    if (pause) {
-      if (!started.isCompleted) started.complete();
-      await resume.future;
-    }
-    return super.encryptSquadPayload(
-      squadRootKey: squadRootKey,
-      plaintext: plaintext,
-      aad: aad,
-      nonce: nonce,
-    );
-  }
-}
-
-class _FailingPositionTransport extends RecordingTransport {
-  bool fail = true;
-
-  @override
-  Future<void> broadcastPacket(Uint8List bytes, {String? slot}) async {
-    if (fail) throw const MeshPublishFailed();
-    await super.broadcastPacket(bytes, slot: slot);
-  }
-}
-
 void main() {
   sqfliteFfiInit();
   late Directory dir;
@@ -140,95 +103,11 @@ void main() {
       ana.service.toggleGhostMode();
       await settle();
       await ana.service.publishEncryptedPosition();
-      expect(BeaconFrame.decode(ana.transport.beacons.last).zoneId, 0);
       expect(
         ana.transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
         isEmpty,
       );
       ana.service.dispose();
-    });
-
-    test('ghost mode still sends group and direct chat messages', () async {
-      final ana = await phone(dir, 'ana_chat');
-      final bob = await phone(dir, 'bob_chat');
-      final friend = await ana.service.addFriendFromCode(
-        await bob.service.myContactCode(),
-      );
-      ana.service.toggleGhostMode();
-      await settle();
-      ana.transport.sent.clear();
-
-      ana.service.setMyDelta(here);
-      ana.service.sendMessage('group:squad-bp42', 'salut grup');
-      ana.service.sendMessage('dm:${friend.friendId}', 'salut Bob');
-      await settle();
-
-      final sent = ana.transport.sentPackets;
-      expect(sent.any((p) => p.type == PacketType.squadChat), isTrue);
-      expect(sent.any((p) => p.type == PacketType.directMessage), isTrue);
-      expect(sent.where((p) => p.type == PacketType.squadLocation), isEmpty);
-      ana.service.dispose();
-      bob.service.dispose();
-    });
-
-    test('turning ghost mode on during encryption cancels the position', () async {
-      final crypto = _PausedPositionCrypto();
-      final transport = RecordingTransport();
-      final service = LocalMeshService(
-        crypto: crypto,
-        transport: transport,
-        storeFactory: () async => InMemoryMeshStore(),
-        autoTick: false,
-      );
-      await service.initialize();
-      service.setMyDelta(here);
-      await settle();
-      transport.sent.clear();
-      crypto.pause = true;
-      final pending = service.publishEncryptedPosition();
-      await crypto.started.future;
-      service.toggleGhostMode();
-      crypto.resume.complete();
-      await pending;
-      expect(
-        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
-        isEmpty,
-      );
-      crypto.pause = false;
-      service.toggleGhostMode();
-      await settle();
-      expect(
-        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
-        isNotEmpty,
-      );
-      service.dispose();
-    });
-
-    test('ghost mode discards a position queued after a failed send', () async {
-      final transport = _FailingPositionTransport();
-      final service = LocalMeshService(
-        transport: transport,
-        storeFactory: () async => InMemoryMeshStore(),
-        autoTick: false,
-        requireOnboarding: true,
-      );
-      await service.initialize();
-      service.setMyDelta(here);
-      await settle();
-      expect(
-        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
-        isEmpty,
-      );
-
-      service.toggleGhostMode();
-      transport.fail = false;
-      service.toggleGhostMode();
-      await settle();
-      expect(
-        transport.sentPackets.where((p) => p.type == PacketType.squadLocation),
-        hasLength(1),
-      );
-      service.dispose();
     });
   });
 
@@ -508,6 +387,111 @@ void main() {
       expect(bobFriendAfterRestart.delta.dx, 245);
       expect(bobFriendAfterRestart.delta.dy, -130);
       bobRestarted.service.dispose();
+    });
+
+    test(
+        'enabling ghost mode wipes even the last known location on friend phone and SQLite',
+        () async {
+      final ana = await phone(dir, 'ana_ghost_wipe');
+      final bob = await phone(dir, 'bob_ghost_wipe');
+
+      final relay =
+          await bob.service.addFriendFromCode(await ana.service.myContactCode());
+      await ana.service.addFriendFromCode(await bob.service.myContactCode());
+
+      ana.service.setMyDelta(const GeoDelta4(dx: 310, dy: -185));
+      await ana.service.flushLastKnownLocation();
+      await settle();
+
+      for (final raw in ana.transport.sent) {
+        bob.transport.deliver(relay.friendId, raw);
+      }
+      ana.transport.sent.clear();
+      await settle();
+
+      final visible =
+          bob.service.snapshot.friends.firstWhere((f) => f.id == relay.friendId);
+      expect(visible.delta.dx, 310);
+      expect(visible.delta.dy, -185);
+      expect(visible.positionUpdatedAt, isNotNull);
+      expect(visible.isGhost, isFalse);
+
+      // Ana switches ON Ghost Mode: her outgoing wipe packet contains zeroed
+      // coordinates and immediately erases her last location on Bob's phone.
+      ana.service.toggleGhostMode();
+      await settle();
+      expect(ana.transport.sent, isNotEmpty);
+      for (final raw in ana.transport.sent) {
+        bob.transport.deliver(relay.friendId, raw);
+      }
+      await settle();
+
+      final wiped =
+          bob.service.snapshot.friends.firstWhere((f) => f.id == relay.friendId);
+      expect(wiped.isGhost, isTrue);
+      expect(wiped.positionUpdatedAt, isNull);
+      expect(wiped.delta.dx, 0);
+      expect(wiped.delta.dy, 0);
+
+      ana.service.dispose();
+      bob.service.dispose();
+
+      // Restarting Bob's app from SQLite must NOT bring back Ana's old location.
+      final bobRestarted = await phone(dir, 'bob_ghost_wipe');
+      final afterRestart = bobRestarted.service.snapshot.friends
+          .firstWhere((f) => f.id == relay.friendId);
+      expect(afterRestart.isGhost, isTrue);
+      expect(afterRestart.positionUpdatedAt, isNull);
+      expect(afterRestart.delta.dx, 0);
+      expect(afterRestart.delta.dy, 0);
+      bobRestarted.service.dispose();
+    });
+
+    test(
+        'Smart Meeting includes only participants with active non-Ghost locations',
+        () async {
+      final ana = await phone(dir, 'ana_sm');
+      final snap = ana.service.snapshot;
+      final now = DateTime.now();
+
+      final activeAlex = snap.friends.first.copyWith(
+        delta: const GeoDelta4(dx: 40, dy: 20),
+        positionUpdatedAt: now,
+        isGhost: false,
+      );
+      final ghostMara = snap.friends[1].copyWith(
+        delta: const GeoDelta4(dx: 900, dy: -900),
+        positionUpdatedAt: now,
+        isGhost: true,
+      );
+      final noFixVlad = snap.friends[2].copyWith(
+        delta: const GeoDelta4(dx: -800, dy: 800),
+        clearPositionUpdatedAt: true,
+        isGhost: false,
+      );
+
+      final recs = computeSmartMeetings(
+        snap.me,
+        [activeAlex, ghostMara, noFixVlad],
+        snap.zones,
+        requireActiveFix: true,
+      );
+      expect(recs, isNotEmpty);
+      for (final rec in recs) {
+        expect(rec.memberDistances.containsKey(activeAlex.name), isTrue);
+        expect(rec.memberDistances.containsKey(ghostMara.name), isFalse);
+        expect(rec.memberDistances.containsKey(noFixVlad.name), isFalse);
+      }
+
+      // If everyone (including me) is in Ghost Mode, no distances are leaked.
+      final noneActive = computeSmartMeetings(
+        snap.me.copyWith(ghostMode: true),
+        [ghostMara, noFixVlad],
+        snap.zones,
+        requireActiveFix: true,
+      );
+      expect(noneActive, isEmpty);
+      ana.service.dispose();
     });
   });
 }

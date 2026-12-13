@@ -375,38 +375,46 @@ class WireCodec {
 
   /// Encrypted position, the only way a location leaves the phone:
   /// `[0x00 (no conversation), 0x03, dx(2B), dy(2B), battery(1B), flags(1B)]`,
-  /// big-endian. flags bit 0 = needs help. Sealed with the squad key, so
-  /// relays carry it without reading it.
+  /// big-endian. flags bit 0 = needs help, bit 1 = ghost mode (wipes any
+  /// previously stored location on recipients; coordinates are zeroed).
+  /// Sealed with the squad or DM key, so relays carry it without reading it.
   static Uint8List encodePositionPlaintext({
     required GeoDelta4 delta,
     required int batteryPct,
     bool needsHelp = false,
+    bool isGhost = false,
   }) {
     final out = Uint8List(8);
     final bd = ByteData.sublistView(out);
     out[0] = 0;
     out[1] = squadSubtypePosition;
-    bd.setInt16(2, delta.dx.clamp(-32768, 32767), Endian.big);
-    bd.setInt16(4, delta.dy.clamp(-32768, 32767), Endian.big);
+    final sentDx = isGhost ? 0 : delta.dx.clamp(-32768, 32767);
+    final sentDy = isGhost ? 0 : delta.dy.clamp(-32768, 32767);
+    bd.setInt16(2, sentDx, Endian.big);
+    bd.setInt16(4, sentDy, Endian.big);
     out[6] = batteryPct.clamp(0, 100);
-    out[7] = needsHelp ? 1 : 0;
+    out[7] = (needsHelp ? 1 : 0) | (isGhost ? 2 : 0);
     return out;
   }
 
   /// Null if [plain] is not a position update.
-  static ({GeoDelta4 delta, int batteryPct, bool needsHelp})?
+  static ({GeoDelta4 delta, int batteryPct, bool needsHelp, bool isGhost})?
       decodePositionPlaintext(Uint8List plain) {
     if (plain.length != 8 || plain[0] != 0 || plain[1] != squadSubtypePosition) {
       return null;
     }
     final bd = ByteData.sublistView(plain);
+    final isGhost = (plain[7] & 2) != 0;
     return (
-      delta: GeoDelta4(
-        dx: bd.getInt16(2, Endian.big),
-        dy: bd.getInt16(4, Endian.big),
-      ),
+      delta: isGhost
+          ? const GeoDelta4(dx: 0, dy: 0)
+          : GeoDelta4(
+              dx: bd.getInt16(2, Endian.big),
+              dy: bd.getInt16(4, Endian.big),
+            ),
       batteryPct: plain[6].clamp(0, 100),
       needsHelp: (plain[7] & 1) == 1,
+      isGhost: isGhost,
     );
   }
 

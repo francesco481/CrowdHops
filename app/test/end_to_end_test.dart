@@ -449,20 +449,53 @@ void main() {
         90);
   });
 
-  test('ghost mode sends no position', () async {
+  test('ghost mode sends no position and wipes even a previously shared last location',
+      () async {
     air.link(pa, pb);
     await settle();
     await alice.addFriendFromCode(await bob.myContactCode());
     final toAlice = await bob.addFriendFromCode(await alice.myContactCode());
     await settle();
 
-    alice.toggleGhostMode();
-    await settle();
-    alice.setMyDelta(const GeoDelta4(dx: 999, dy: 999));
+    // First Alice shares a real location while visible.
+    alice.setMyDelta(const GeoDelta4(dx: 320, dy: -140));
     await settle(600);
+    final beforeGhost =
+        bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId);
+    expect(beforeGhost.delta.dx, 320);
+    expect(beforeGhost.positionUpdatedAt, isNotNull);
+    expect(beforeGhost.isGhost, isFalse);
 
-    final onMap = bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId);
-    expect(onMap.delta.dx == 999, isFalse);
+    // Even if Alice enables Ghost Mode while temporarily out of range and
+    // reconnects later through a stranger relay, Bob wipes her last location.
+    air.unlink(pa, pb);
+    await settle(200);
+    alice.toggleGhostMode();
+    alice.setMyDelta(const GeoDelta4(dx: 999, dy: 999));
+    await settle(300);
+
+    air.link(pa, pc);
+    air.link(pc, pb);
+    await settle(900);
+
+    final duringGhost =
+        bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId);
+    expect(duringGhost.isGhost, isTrue);
+    expect(duringGhost.positionUpdatedAt, isNull);
+    expect(duringGhost.delta.dx, 0);
+    expect(duringGhost.delta.dy, 0);
+
+    // Turning Ghost Mode OFF restores Alice's live location on Bob's map.
+    alice.setMyDelta(const GeoDelta4(dx: 175, dy: 85));
+    alice.toggleGhostMode();
+    await settle(900);
+
+    final afterGhost =
+        bob.snapshot.friends.singleWhere((f) => f.id == toAlice.friendId);
+    expect(afterGhost.isGhost, isFalse);
+    expect(afterGhost.positionUpdatedAt, isNotNull);
+    expect(afterGhost.delta.dx, 175);
+    expect(afterGhost.delta.dy, 85);
   });
 
   test('live position rate fits the live router budget, not the default one', () {

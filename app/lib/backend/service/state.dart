@@ -61,11 +61,29 @@ abstract class _ServiceState extends MeshService {
   /// one replaces on the transport. Without it every move would add an
   /// event on every phone that carries it.
   final Map<String, String> _positionSlots = {};
-  final Set<String> _blockedPositionIds = {};
-  int _positionGeneration = 0;
+
+  /// Active transport slot names from the most recent live position send, so
+  /// entering Ghost Mode can immediately overwrite them with zeroed wipes.
+  final Set<String> _activePositionSlotNames = {};
 
   /// Newest position timestamp applied per sender key id (drops replays).
   final Map<String, int> _lastPositionSec = {};
+
+  /// Newest Ghost Mode wipe timestamp applied per sender key id.
+  final Map<String, int> _lastGhostSec = {};
+
+  int _lastSentPositionSec = 0;
+  bool _hasPublishedPosition = false;
+
+  int _nextPositionTimestampSec({bool mustAdvance = false}) {
+    final now = _unixSec;
+    if (mustAdvance && now <= _lastSentPositionSec) {
+      _lastSentPositionSec = _lastSentPositionSec + 1;
+    } else if (now > _lastSentPositionSec) {
+      _lastSentPositionSec = now;
+    }
+    return _lastSentPositionSec;
+  }
 
   /// What nearby phones report about each zone: `zoneId -> peerId -> (count, at)`.
   /// From every beacon and zone pulse heard, friends or not.

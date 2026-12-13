@@ -46,7 +46,8 @@ class L10n {
       t('Se așteaptă poziția GPS', 'Waiting for your GPS location');
   String get waitingForFriendLocation =>
       t('Se așteaptă locația prietenului', 'Waiting for your friend’s location');
-  String get arrived => t('Ai ajuns!', 'You’ve arrived!');
+  String get sameLocation =>
+      t('Sunteți în același loc', 'You’re at the same location');
   String get holdPhoneFlat =>
       t('Ține telefonul orizontal', 'Hold your phone flat');
   String get compassUnavailable =>
@@ -252,8 +253,13 @@ class L10n {
       );
   String get ghostModeTitle => t('Mod Invizibil (Ghost Mode)', 'Ghost Mode');
   String get ghostModeSub => t(
-        'Nu mai trimiți poziția; ultima poziție primită poate rămâne vizibilă',
-        'Stops sharing your location; your last shared position may remain visible',
+        'Ascunde complet poziția ta (inclusiv ultima locație) față de prieteni',
+        'Completely hides your location (including last known spot) from friends',
+      );
+  String get ghostShort => t('Invizibil', 'Ghost');
+  String get friendInGhostMode => t(
+        'Mod Invizibil · locație ascunsă',
+        'Ghost Mode · location hidden',
       );
   String get batterySaverTitle => t(
         'Economisire automată sub 15%',
@@ -312,6 +318,14 @@ class L10n {
   String get smartMeetingSub => t(
         'Calculat după distanțele voastre și aglomerație',
         'Scored by your distances and crowd density',
+      );
+  String smartMeetingActiveOnlyNote(String excludedNames) => t(
+        'Calculat doar pentru cei cu locația activă (fără $excludedNames).',
+        'Calculated only for active locations (excluding $excludedNames).',
+      );
+  String get smartMeetingNoActiveLocations => t(
+        'Niciun participant nu are locația activă momentan (Mod Invizibil sau fără GPS).',
+        'No participant currently has an active location (Ghost Mode or waiting for GPS).',
       );
   String get bestSpotBadge => t('CEL MAI BUN LOC', 'BEST SPOT');
   String get lowCrowdTag => t('Zonă aerisită', 'Low crowd');

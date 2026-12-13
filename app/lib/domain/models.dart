@@ -87,6 +87,7 @@ class FriendNode {
   final int batteryPct;
   final DateTime lastSeenAt;
   final DateTime? positionUpdatedAt;
+  final bool isGhost;
   final int hops;
   final int rssi;
   final bool isLostPhone;
@@ -103,6 +104,7 @@ class FriendNode {
     required this.batteryPct,
     required this.lastSeenAt,
     this.positionUpdatedAt,
+    this.isGhost = false,
     required this.hops,
     required this.rssi,
     required this.isLostPhone,
@@ -117,11 +119,14 @@ class FriendNode {
     int? batteryPct,
     DateTime? lastSeenAt,
     DateTime? positionUpdatedAt,
+    bool clearPositionUpdatedAt = false,
+    bool? isGhost,
     int? hops,
     int? rssi,
     bool? isLostPhone,
     bool? flashSyncActive,
     String? quickStatus,
+    bool clearLastBreathNote = false,
   }) {
     return FriendNode(
       id: id,
@@ -130,14 +135,17 @@ class FriendNode {
       delta: delta ?? this.delta,
       batteryPct: batteryPct ?? this.batteryPct,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
-      positionUpdatedAt: positionUpdatedAt ?? this.positionUpdatedAt,
+      positionUpdatedAt: clearPositionUpdatedAt
+          ? null
+          : (positionUpdatedAt ?? this.positionUpdatedAt),
+      isGhost: isGhost ?? this.isGhost,
       hops: hops ?? this.hops,
       rssi: rssi ?? this.rssi,
       isLostPhone: isLostPhone ?? this.isLostPhone,
       flashSyncActive: flashSyncActive ?? this.flashSyncActive,
       flashHue: flashHue,
       quickStatus: quickStatus ?? this.quickStatus,
-      lastBreathNote: lastBreathNote,
+      lastBreathNote: clearLastBreathNote ? null : lastBreathNote,
     );
   }
 }

@@ -141,9 +141,13 @@ mixin _Friends on _ServiceState, _Zones, _Identity, _Outbound, _Positions {
         conversations: [..._snapshot.conversations, conv],
       );
       notifyListeners();
-      // Until the friend's first position arrives they are drawn where this
-      // phone is, so tell them where we are now, not at the next heartbeat.
-      unawaited(flushLastKnownLocation());
+      // Tell the new friend where we are now (or that we are in Ghost Mode),
+      // instead of waiting for the next heartbeat.
+      if (_snapshot.me.ghostMode) {
+        unawaited(publishGhostLocationWipe());
+      } else {
+        unawaited(flushLastKnownLocation());
+      }
     }
   }
 

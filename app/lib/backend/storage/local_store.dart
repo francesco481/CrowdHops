@@ -279,7 +279,7 @@ class SqliteMeshStore implements LocalMeshStore {
     _db = await _factory.openDatabase(
       _dbPath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await db.execute(
@@ -287,6 +287,14 @@ class SqliteMeshStore implements LocalMeshStore {
             );
             await db.execute(
               'ALTER TABLE conversations ADD COLUMN member_ids_json TEXT',
+            );
+          }
+          if (oldVersion < 3) {
+            await db.execute(
+              'ALTER TABLE friends ADD COLUMN is_ghost INTEGER NOT NULL DEFAULT 0',
+            );
+            await db.execute(
+              'ALTER TABLE friends ADD COLUMN position_updated_ms INTEGER',
             );
           }
         },
@@ -320,6 +328,8 @@ class SqliteMeshStore implements LocalMeshStore {
               dy INTEGER NOT NULL,
               battery_pct INTEGER NOT NULL,
               last_seen_ms INTEGER NOT NULL,
+              position_updated_ms INTEGER,
+              is_ghost INTEGER NOT NULL DEFAULT 0,
               hops INTEGER NOT NULL,
               rssi INTEGER NOT NULL,
               is_lost_phone INTEGER NOT NULL,
@@ -465,22 +475,32 @@ class SqliteMeshStore implements LocalMeshStore {
     final rows = await _database.query('friends');
     return rows
         .map(
-          (r) => FriendNode(
-            id: r['id'] as String,
-            name: r['name'] as String,
-            ephemeralIdHex: r['ephemeral_hex'] as String,
-            delta: GeoDelta4(dx: r['dx'] as int, dy: r['dy'] as int),
-            batteryPct: r['battery_pct'] as int,
-            lastSeenAt:
-                DateTime.fromMillisecondsSinceEpoch(r['last_seen_ms'] as int),
-            hops: r['hops'] as int,
-            rssi: r['rssi'] as int,
-            isLostPhone: (r['is_lost_phone'] as int) == 1,
-            flashSyncActive: (r['flash_sync_active'] as int) == 1,
-            flashHue: r['flash_hue'] as int,
-            quickStatus: r['quick_status'] as String,
-            lastBreathNote: r['last_breath_note'] as String?,
-          ),
+          (r) {
+            final isGhost = ((r['is_ghost'] as int?) ?? 0) == 1;
+            final posMs = r['position_updated_ms'] as int?;
+            return FriendNode(
+              id: r['id'] as String,
+              name: r['name'] as String,
+              ephemeralIdHex: r['ephemeral_hex'] as String,
+              delta: isGhost
+                  ? const GeoDelta4(dx: 0, dy: 0)
+                  : GeoDelta4(dx: r['dx'] as int, dy: r['dy'] as int),
+              batteryPct: r['battery_pct'] as int,
+              lastSeenAt:
+                  DateTime.fromMillisecondsSinceEpoch(r['last_seen_ms'] as int),
+              positionUpdatedAt: isGhost || posMs == null
+                  ? null
+                  : DateTime.fromMillisecondsSinceEpoch(posMs),
+              isGhost: isGhost,
+              hops: r['hops'] as int,
+              rssi: r['rssi'] as int,
+              isLostPhone: (r['is_lost_phone'] as int) == 1,
+              flashSyncActive: (r['flash_sync_active'] as int) == 1,
+              flashHue: r['flash_hue'] as int,
+              quickStatus: r['quick_status'] as String,
+              lastBreathNote: isGhost ? null : r['last_breath_note'] as String?,
+            );
+          },
         )
         .toList();
   }
@@ -493,17 +513,20 @@ class SqliteMeshStore implements LocalMeshStore {
         'id': friend.id,
         'name': friend.name,
         'ephemeral_hex': friend.ephemeralIdHex,
-        'dx': friend.delta.dx,
-        'dy': friend.delta.dy,
+        'dx': friend.isGhost ? 0 : friend.delta.dx,
+        'dy': friend.isGhost ? 0 : friend.delta.dy,
         'battery_pct': friend.batteryPct,
         'last_seen_ms': friend.lastSeenAt.millisecondsSinceEpoch,
+        'position_updated_ms':
+            friend.isGhost ? null : friend.positionUpdatedAt?.millisecondsSinceEpoch,
+        'is_ghost': friend.isGhost ? 1 : 0,
         'hops': friend.hops,
         'rssi': friend.rssi,
         'is_lost_phone': friend.isLostPhone ? 1 : 0,
         'flash_sync_active': friend.flashSyncActive ? 1 : 0,
         'flash_hue': friend.flashHue,
         'quick_status': friend.quickStatus,
-        'last_breath_note': friend.lastBreathNote,
+        'last_breath_note': friend.isGhost ? null : friend.lastBreathNote,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );

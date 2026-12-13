@@ -109,8 +109,9 @@ class _RadarScreenState extends State<RadarScreen> {
     final l10n = L10n(me.language);
     final friends = snapshot.friends;
     final isSimulation = service.usesSimulatedLocations;
-    DateTime? positionTime(FriendNode friend) =>
-        friend.positionUpdatedAt ?? (isSimulation ? friend.lastSeenAt : null);
+    DateTime? positionTime(FriendNode friend) => friend.isGhost
+        ? null
+        : (friend.positionUpdatedAt ?? (isSimulation ? friend.lastSeenAt : null));
     int? distanceTo(FriendNode friend) =>
         service.hasLocationFix && positionTime(friend) != null
             ? distanceMeters(me.delta, friend.delta)
@@ -172,10 +173,11 @@ class _RadarScreenState extends State<RadarScreen> {
         ? filtered.firstOrNull
         : friends.where((f) => f.id == _selectedFriendId).firstOrNull;
     final dist = target == null ? null : distanceTo(target);
-    final arrived = dist != null && dist <= 2;
-    final waitingForLocation = !service.hasLocationFix
-        ? l10n.waitingForGps
-        : l10n.waitingForFriendLocation;
+    final waitingForLocation = target?.isGhost == true
+        ? l10n.friendInGhostMode
+        : (!service.hasLocationFix
+            ? l10n.waitingForGps
+            : l10n.waitingForFriendLocation);
 
     final flashColor = _flashColors[_flashIdx];
     final now = DateTime.now();
@@ -207,7 +209,7 @@ class _RadarScreenState extends State<RadarScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  arrived ? l10n.arrived : l10n.flashHint,
+                  l10n.flashHint,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 17,
@@ -290,7 +292,12 @@ class _RadarScreenState extends State<RadarScreen> {
                           widget.onFriendSelected?.call(f.id);
                         },
                         child: Text(
-                            meters == null ? f.name : '${f.name} · $meters m'),
+                          f.isGhost
+                              ? '${f.name} · ${l10n.ghostShort}'
+                              : (meters == null
+                                  ? f.name
+                                  : '${f.name} · $meters m'),
+                        ),
                       );
                     },
                   ),
@@ -330,7 +337,7 @@ class _RadarScreenState extends State<RadarScreen> {
                         child: CustomPaint(
                           painter: _DialPainter(
                             targetAngleRad:
-                                dist != null && !arrived && _heading != null
+                                dist != null && dist > 0 && _heading != null
                                     ? relativeAngleDeg(
                                             me.delta, target.delta, _heading!) *
                                         math.pi /
@@ -368,8 +375,8 @@ class _RadarScreenState extends State<RadarScreen> {
                                     ),
                                   if (dist != null)
                                     Text(
-                                      arrived
-                                          ? l10n.arrived
+                                      dist == 0
+                                          ? l10n.sameLocation
                                           : l10n.toward(
                                               cardinalDirection(
                                                 bearingDegrees(
@@ -385,14 +392,10 @@ class _RadarScreenState extends State<RadarScreen> {
                                               ),
                                             ),
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: arrived ? 14 : 12,
-                                        color: arrived
-                                            ? CrowdHopsColors.mint
-                                            : CrowdHopsColors.muted,
-                                        fontWeight: arrived
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: CrowdHopsColors.muted,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                 ],
@@ -401,7 +404,7 @@ class _RadarScreenState extends State<RadarScreen> {
                           ),
                         ),
                       ),
-                      if (isSimulation || (dist != null && !arrived)) ...[
+                      if (isSimulation || (dist != null && dist > 0)) ...[
                         const SizedBox(height: 8),
                         Text(
                           isSimulation

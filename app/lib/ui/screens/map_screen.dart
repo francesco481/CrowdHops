@@ -75,6 +75,9 @@ class _MapScreenState extends State<MapScreen> {
           );
     final now = DateTime.now();
     final myLatLng = deltaToLatLng(me.delta);
+    final isSimulation = widget.service.usesSimulatedLocations;
+    bool hasLocation(FriendNode f) =>
+        !f.isGhost && (f.positionUpdatedAt != null || isSimulation);
 
     return Stack(
       children: [
@@ -115,8 +118,9 @@ class _MapScreenState extends State<MapScreen> {
               MarkerLayer(
                 markers: [
                   for (final f in friends)
-                    Marker(
-                      point: deltaToLatLng(f.delta),
+                    if (hasLocation(f))
+                      Marker(
+                        point: deltaToLatLng(f.delta),
                       width: 64,
                       height: 58,
                       child: GestureDetector(
@@ -227,13 +231,18 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                     for (final f in friends)
                       _StoryItem(
-                        label:
-                            '${f.name} · ${distanceMeters(me.delta, f.delta)}m',
+                        label: hasLocation(f)
+                            ? '${f.name} · ${distanceMeters(me.delta, f.delta)}m'
+                            : (f.isGhost
+                                ? '${f.name} · ${l10n.ghostShort}'
+                                : f.name),
                         gradient: _avatarGradient(f.id),
                         selected: selected?.id == f.id,
                         onTap: () {
                           setState(() => _selectedId = f.id);
-                          _focusOn(deltaToLatLng(f.delta));
+                          if (hasLocation(f)) {
+                            _focusOn(deltaToLatLng(f.delta));
+                          }
                         },
                         child: Text(
                           f.name.substring(0, 2).toUpperCase(),
@@ -325,7 +334,11 @@ class _MapScreenState extends State<MapScreen> {
                                             fontSize: 15),
                                       ),
                                       Text(
-                                        '${selected.lastBreathNote == null ? '' : '${selected.lastBreathNote} · '}${formatAgeSeconds(selected.lastSeenAt, now, isEn: l10n.isEn)}',
+                                        selected.isGhost
+                                            ? l10n.friendInGhostMode
+                                            : (!hasLocation(selected)
+                                                ? l10n.waitingForFriendLocation
+                                                : '${selected.lastBreathNote == null ? '' : '${selected.lastBreathNote} · '}${formatAgeSeconds(selected.lastSeenAt, now, isEn: l10n.isEn)}'),
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 12,
@@ -340,9 +353,16 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                           const SizedBox(width: 8),
                           PopNumberText(
-                            '${distanceMeters(me.delta, selected.delta)} m',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w900, fontSize: 18),
+                            hasLocation(selected)
+                                ? '${distanceMeters(me.delta, selected.delta)} m'
+                                : (selected.isGhost ? l10n.ghostShort : '—'),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: hasLocation(selected) ? 18 : 14,
+                              color: selected.isGhost
+                                  ? CrowdHopsColors.muted
+                                  : Colors.white,
+                            ),
                           ),
                         ],
                       ),

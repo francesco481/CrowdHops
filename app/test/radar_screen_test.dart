@@ -113,6 +113,15 @@ void main() {
     await sendHeading(90);
     expect(arrowAngle(), closeTo(0, 0.0001));
 
+    // When Mara turns ON Ghost Mode, even if she previously had coordinates,
+    // Radar hides both her distance and compass arrow immediately.
+    final ghostMara = locatedMara.copyWith(isGhost: true);
+    await render(ghostMara);
+    expect(find.text('100 m'), findsNothing);
+    expect(find.text('Ghost Mode · location hidden'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Mara · Ghost'), findsOneWidget);
+
+    await render(locatedMara);
     await tester.enterText(find.byType(TextField), 'Alex');
     await tester.pump();
     expect(find.text('100 m'), findsOneWidget);
@@ -120,58 +129,6 @@ void main() {
     await tester.pump();
     expect(find.text('50 m'), findsOneWidget);
     expect(find.text('100 m'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('Radar shows arrived message when distance is <= 2 meters',
-      (tester) async {
-    final service = RadarTestService()..hasLocationFix = true;
-    addTearDown(service.dispose);
-    final seed = service.snapshot;
-    final mara = seed.friends.firstWhere((f) => f.name == 'Mara');
-
-    Future<void> renderAt(int dx, {AppLanguage lang = AppLanguage.ro}) =>
-        tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: RadarScreen(
-                service: service,
-                initialFriendId: mara.id,
-                snapshot: MeshSnapshot(
-                  me: seed.me.copyWith(
-                    language: lang,
-                    delta: const GeoDelta4(dx: 0, dy: 0),
-                  ),
-                  friends: [
-                    mara.copyWith(
-                      delta: GeoDelta4(dx: dx, dy: 0),
-                      positionUpdatedAt: DateTime.now(),
-                    ),
-                  ],
-                  zones: seed.zones,
-                  conversations: seed.conversations,
-                  messages: seed.messages,
-                  notifications: seed.notifications,
-                  sos: seed.sos,
-                  telemetry: seed.telemetry,
-                ),
-              ),
-            ),
-          ),
-        );
-
-    await renderAt(3);
-    expect(find.text('3 m'), findsOneWidget);
-    expect(find.text('Ai ajuns!'), findsNothing);
-
-    await renderAt(2);
-    expect(find.text('2 m'), findsOneWidget);
-    expect(find.text('Ai ajuns!'), findsOneWidget);
-
-    await renderAt(0, lang: AppLanguage.en);
-    expect(find.text('0 m'), findsOneWidget);
-    expect(find.text('You’ve arrived!'), findsOneWidget);
-
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

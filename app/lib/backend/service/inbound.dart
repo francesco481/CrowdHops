@@ -292,6 +292,7 @@ mixin _Inbound on _ServiceState, _Zones, _Identity, _Outbound, _Positions, _Mess
                       delta: sosAt,
                       lastSeenAt: DateTime.now(),
                       positionUpdatedAt: DateTime.now(),
+                      isGhost: false,
                     )
                   : f)
               .toList();

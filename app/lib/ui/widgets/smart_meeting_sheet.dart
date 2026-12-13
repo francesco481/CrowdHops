@@ -26,19 +26,87 @@ class _SmartMeetingSheetState extends State<SmartMeetingSheet> {
   Widget build(BuildContext context) {
     final snapshot = widget.service.snapshot;
     final l10n = L10n(snapshot.me.language);
+    final isSimulation = widget.service.usesSimulatedLocations;
     final conv = snapshot.conversations
         .where((c) => c.id == widget.conversationId)
         .firstOrNull;
-    final targetFriends = (conv?.kind == ConversationKind.dm && conv?.friendId != null)
-        ? snapshot.friends.where((f) => f.id == conv!.friendId).toList()
-        : snapshot.friends;
+
+    final List<FriendNode> convFriends;
+    if (conv?.kind == ConversationKind.dm && conv?.friendId != null) {
+      convFriends =
+          snapshot.friends.where((f) => f.id == conv!.friendId).toList();
+    } else if (conv?.kind == ConversationKind.group &&
+        (conv?.memberIds.isNotEmpty ?? false)) {
+      final matched = snapshot.friends
+          .where((f) => conv!.memberIds.contains(f.id))
+          .toList();
+      convFriends = matched.isNotEmpty ? matched : snapshot.friends;
+    } else {
+      convFriends = snapshot.friends;
+    }
+
+    bool friendHasActiveLocation(FriendNode f) =>
+        !f.isGhost &&
+        !f.isLostPhone &&
+        (isSimulation || f.positionUpdatedAt != null);
+
+    final activeFriends = convFriends.where(friendHasActiveLocation).toList();
+    final excludedNames = <String>[
+      if (snapshot.me.ghostMode || !widget.service.hasLocationFix)
+        snapshot.me.firstName.isEmpty ? 'Tu' : snapshot.me.firstName,
+      for (final f in convFriends)
+        if (f.isGhost || (!isSimulation && f.positionUpdatedAt == null)) f.name,
+    ];
+
+    final meActive = !snapshot.me.ghostMode && widget.service.hasLocationFix;
     final options = computeSmartMeetings(
       snapshot.me,
-      targetFriends,
+      activeFriends,
       snapshot.zones,
+      includeMe: meActive,
+      requireActiveFix: !isSimulation,
     ).take(3).toList();
 
-    if (options.isEmpty) return const SizedBox.shrink();
+    if (options.isEmpty) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.auto_awesome,
+                          size: 18, color: CrowdHopsColors.accent),
+                      const SizedBox(width: 7),
+                      Text(
+                        l10n.smartMeetingTitle,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 17),
+                      ),
+                    ],
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l10n.smartMeetingNoActiveLocations,
+                style: const TextStyle(
+                    fontSize: 13, color: CrowdHopsColors.muted, height: 1.4),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final selected = options[_selectedIdx.clamp(0, options.length - 1)];
 
     return SafeArea(
@@ -73,6 +141,30 @@ class _SmartMeetingSheetState extends State<SmartMeetingSheet> {
                         style: const TextStyle(
                             fontSize: 12, color: CrowdHopsColors.muted),
                       ),
+                      if (excludedNames.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.visibility_off_outlined,
+                              size: 13,
+                              color: CrowdHopsColors.muted,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                l10n.smartMeetingActiveOnlyNote(
+                                  excludedNames.join(', '),
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: CrowdHopsColors.muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
