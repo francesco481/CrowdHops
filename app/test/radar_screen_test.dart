@@ -122,4 +122,56 @@ void main() {
     expect(find.text('100 m'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('Radar shows arrived message when distance is <= 2 meters',
+      (tester) async {
+    final service = RadarTestService()..hasLocationFix = true;
+    addTearDown(service.dispose);
+    final seed = service.snapshot;
+    final mara = seed.friends.firstWhere((f) => f.name == 'Mara');
+
+    Future<void> renderAt(int dx, {AppLanguage lang = AppLanguage.ro}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: RadarScreen(
+                service: service,
+                initialFriendId: mara.id,
+                snapshot: MeshSnapshot(
+                  me: seed.me.copyWith(
+                    language: lang,
+                    delta: const GeoDelta4(dx: 0, dy: 0),
+                  ),
+                  friends: [
+                    mara.copyWith(
+                      delta: GeoDelta4(dx: dx, dy: 0),
+                      positionUpdatedAt: DateTime.now(),
+                    ),
+                  ],
+                  zones: seed.zones,
+                  conversations: seed.conversations,
+                  messages: seed.messages,
+                  notifications: seed.notifications,
+                  sos: seed.sos,
+                  telemetry: seed.telemetry,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    await renderAt(3);
+    expect(find.text('3 m'), findsOneWidget);
+    expect(find.text('Ai ajuns!'), findsNothing);
+
+    await renderAt(2);
+    expect(find.text('2 m'), findsOneWidget);
+    expect(find.text('Ai ajuns!'), findsOneWidget);
+
+    await renderAt(0, lang: AppLanguage.en);
+    expect(find.text('0 m'), findsOneWidget);
+    expect(find.text('You’ve arrived!'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
