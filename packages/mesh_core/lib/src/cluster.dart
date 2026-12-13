@@ -27,6 +27,8 @@ int decideRole({required Cand self, required List<Cand> peers, required int curr
   final all = [me, ...peers.where((p) => (p.battery == 255 ? 50 : p.battery) >= batteryMin && p.score > 0)]..sort(_cmp);
   final best = all.first;
   final incs = all.where((x) => x.role == Role.relay).toList()..sort(_cmp);
+  // Keep the best eligible incumbent until a successor actually advertises RELAY.
+  if (current == Role.relay && incs.first.isSelf) return current;
   final relay = incs.isNotEmpty && incs.first.score * margin >= best.score ? incs.first : best;
   final rest = all.where((x) => !identical(x, relay)).toList();
   if (relay.isSelf) return Role.relay;

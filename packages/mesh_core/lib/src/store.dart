@@ -80,6 +80,7 @@ class EventStore {
   final Backend be; final int maxBytes; final double groupQuota;
   final events = <String, StoredEvent>{}, slots = <String, String>{}, seen = <String, int>{}, kv = <String, Uint8List>{};
   final byTag = <String, int>{}; int bytes = 0;
+  int epoch = 0; int lastChangeS = 0;
   EventStore(this.be, {this.maxBytes = 4 << 20, this.groupQuota = 0.5}) {
     for (final r in be.recovered) { _apply(r.type, r.p); }
     be.recovered = [];
@@ -94,11 +95,11 @@ class EventStore {
   void _index(Envelope env, int hops, bool origin, int recvAt) {
     final id = hex(env.id); events[id] = StoredEvent(env, hops, origin, recvAt);
     if (env.slot != null) slots[hex(env.slot!)] = id;
-    bytes += env.raw.length; final t = hex(env.gtag); byTag[t] = (byTag[t] ?? 0) + env.raw.length;
+    bytes += env.raw.length; epoch++; final t = hex(env.gtag); byTag[t] = (byTag[t] ?? 0) + env.raw.length;
   }
   void _unindex(String id) {
     final e = events.remove(id); if (e == null) return;
-    bytes -= e.raw.length; final t = hex(e.env.gtag); byTag[t] = byTag[t]! - e.raw.length;
+    bytes -= e.raw.length; epoch++; final t = hex(e.env.gtag); byTag[t] = byTag[t]! - e.raw.length;
     if (e.env.slot != null && slots[hex(e.env.slot!)] == id) slots.remove(hex(e.env.slot!));
   }
   bool has(String id) => events.containsKey(id);
@@ -120,7 +121,10 @@ class EventStore {
     }
     if (!_makeRoom(env, isForeign, origin, now)) return 'no_space';
     final p = cat([[hops, origin ? 1 : 0], u32be(now), env.raw]);
-    be.append(frameRec(Rec.put, p)); _index(env, hops, origin, now); _maybeCompact();
+    be.append(frameRec(Rec.put, p)); _index(env, hops, origin, now);
+    // Doar evenimentele intrate în verificarea exactă (non-slot) extind fereastra de cutoff; max(sosire, creare).
+    if (env.slot == null) { final c = now > env.created ? now : env.created; if (c > lastChangeS) lastChangeS = c; }
+    _maybeCompact();
     return 'stored';
   }
   void _del(Uint8List id, int reason, int expires) {

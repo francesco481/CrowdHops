@@ -52,8 +52,10 @@ class Session {
   /// Identitatea (memberId hex) a telefonului de la celălalt capăt, aflată dintr-un eveniment primit direct de la autor.
   String? memberHex;
   int rr = 0; bool turn = false; int checks = 0; bool checkSent = false, activity = false; Frame? pendingCheck;
-  double lastHello = -1e9; double? lastCheckAt, checkWindow; int? lastCutoff; int rateMin = -1, rateN = 0;
+  double lastHello = -1e9, lastHelloRx = double.negativeInfinity; double? lastCheckAt, checkWindow; int? lastCutoff; int rateMin = -1, rateN = 0;
+  int? syncedEpoch;
   final idsSeen = <int, Set<String>>{};
+  int? advertisedDay, receivedDay, requestDay;
   double summaryDue, summaryDelay = 2, lastSummaryReply = double.negativeInfinity;
   Session(this.peer, this.up, this.mtu) : summaryDue = up + 2;
 }
@@ -127,6 +129,8 @@ class MeshNode {
     return out.take(Limits.maxTags).toList();
   }
   ({int day, int n, Set<String> set})? _tagCache;
+  ({Uint8List bloom, int k})? _bloomCache; int _bloomEpoch = -1, _bloomHeld = 0;
+  ({int epoch, List<StoredEvent> list})? _byPrioCache;
   int _epochCount() => groups.values.fold(0, (a, g) => a + g.epochs.length + (g.selfRevoked ? 100 : 0));
   Set<String> myTagSet() {
     final d = dayOf(nowS());
@@ -304,17 +308,26 @@ class MeshNode {
     }
   }
   void _applySosCancel(String sosId) {
-    store.setJSON('sosc:$sosId', true);
+    // Tombstone cu orizont de expirare (TTL SOS + marjă de ceas înainte).
+    store.setJSON('sosc:$sosId', nowS() + o.ttlMin[EvType.sos]! * 60 + o.futureSkewS);
     final s = store.getJSON('sos:$sosId'); if (s != null && s['active'] == true) store.setJSON('sos:$sosId', {...s, 'active': false});
   }
   void _queueRcpt(String gid, Uint8List msgId) {
     final q = pendingRcpt[gid] ?? (ids: <Uint8List>[], since: now()); q.ids.add(msgId); pendingRcpt[gid] = q;
     store.setJSON('rcptq:$gid', {'ids': q.ids.map(hex).toList(), 'since': q.since});
+    if (q.ids.length >= o.rcptMax) unawaited(_flushRcpt(gid)); // paritate cu JS: nu lăsa lotul să crească peste limită între tick-uri
   }
   Future<void> _flushRcpt(String gid) async {
     final q = pendingRcpt.remove(gid); if (q == null || q.ids.isEmpty) return;
     store.delKV('rcptq:$gid');
-    await _publish(groups[gid]!, EvType.rcpt, idsBody(q.ids));
+    try {
+      await _publish(groups[gid]!, EvType.rcpt, idsBody(q.ids));
+    } catch (_) {
+      // Publicarea a eșuat (ex. no_space): re-pune confirmările în coadă în loc să le pierdem.
+      final cur = pendingRcpt[gid] ?? (ids: <Uint8List>[], since: q.since);
+      cur.ids.insertAll(0, q.ids); pendingRcpt[gid] = cur;
+      store.setJSON('rcptq:$gid', {'ids': cur.ids.map(hex).toList(), 'since': cur.since});
+    }
   }
 
   // ---------- sesiuni ----------
@@ -357,9 +370,13 @@ class MeshNode {
       }
       return;
     }
-    final ids = [for (final e in store.events.values) e.env.id];
-    final bl = buildBloom(ids);
-    _ctrl(s, {'t': FrType.summary, 'flags': _sfBloom | (all ? _sfAll : 0), 'tags': all ? <Uint8List>[] : myTags(), 'held': ids.length, 'k': bl.k, 'bloom': bl.bloom, 'buckets': []});
+    s.advertisedDay = dayOf(nowS());
+    // Bloom global memoizat pe store.epoch (paritate cu JS): refolosit de toate sesiunile între modificări.
+    if (_bloomEpoch != store.epoch) {
+      final ids = [for (final e in store.events.values) e.env.id];
+      _bloomCache = buildBloom(ids); _bloomHeld = ids.length; _bloomEpoch = store.epoch;
+    }
+    _ctrl(s, {'t': FrType.summary, 'flags': _sfBloom | (all ? _sfAll : 0), 'tags': all ? <Uint8List>[] : myTags(), 'held': _bloomHeld, 'k': _bloomCache!.k, 'bloom': _bloomCache!.bloom, 'buckets': []});
   }
   List<Uint8List> _comparable(Session s, [int? cutoff]) {
     final n = nowS();
@@ -395,6 +412,7 @@ class MeshNode {
         if (st['n'] == st['cnt']) { s.segIn.remove(f['seq']); await _receive(s.peer, cat(parts.cast<Uint8List>())); }
       case FrType.hello:
         if (f['verMax'] < kVersion || f['verMin'] > kVersion) { linkDown(s.peer); return; }
+        s.lastHelloRx = now();
         // Alt id efemer pe o sesiune deja salutată: aplicația vecinului a repornit în spatele unei legături
         // radio rămase deschise și nu mai știe nimic din această sesiune. O luăm de la capăt, ca la o
         // legătură nouă, astfel încât primește imediat HELLO și SUMMARY. Fără cadre noi pe fir.
@@ -402,19 +420,46 @@ class MeshNode {
         if (before != null && !beq(before['eph'] as Uint8List, f['eph'] as Uint8List)) {
           final mtu = s.mtu; linkDown(s.peer);
           s = linkUp(s.peer, mtu: mtu);
+          s.lastHelloRx = now(); // re-marchează: linkUp a creat o sesiune nouă, cu lastHelloRx la -inf
           _tr('session_restart', {'peer': s.peer});
         }
         s.hello = f; s.mtu = math.max(Limits.minMtu, math.min(s.mtu, f['mtu'] as int)); _updateRole();
         _tr('discover', {'peer': s.peer, 'peer_eph': hex(f['eph']).substring(0, 8)});
       case FrType.summary:
         if ((f['flags'] as int) & _sfCheck != 0) { s.pendingCheck = f; _maybeCheck(s); return; }
-        s.interestAll = (f['flags'] as int) & _sfAll != 0; s.tags = (f['tags'] as List).map((t) => hex(t)).toSet(); s.gotSummary = true;
+        // Compare only the peer's advertised tags during the skew window.
+        final today = dayOf(nowS());
+        final tags = (f['tags'] as List).map((t) => hex(t)).toSet();
+        final unchanged = s.receivedDay == today - 1 && nowS() % kDay < 120 &&
+            tags.isNotEmpty && tags.length == s.tags.length && s.tags.containsAll(tags);
+        if (!unchanged) s.receivedDay = today;
+        s.ctrl.removeWhere((b) => b[1] == FrType.req && b[2] == 0);
+        final initial = !s.gotSummary;
+        s.interestAll = (f['flags'] as int) & _sfAll != 0; s.tags = tags; s.gotSummary = true;
         s.checks = 0; s.checkSent = false;
+        // CHECK excludes the newest ten seconds. The mobile app also
+        // carries SOS inside opaque app events, indistinguishable from chat.
+        final urgent = <String>[], app = <String>[];
+        final cutoff = nowS() - 10;
         for (final e in _byPrio()) {
           final id = hex(e.env.id);
           if (s.peerHas.contains(id) || s.declinedByPeer.contains(id)) continue;
-          if (bloomHas(f['bloom'], f['k'], e.env.id)) continue;
+          if (bloomHas(f['bloom'], f['k'], e.env.id)) {
+            final type = e.env.type;
+            if (initial && e.env.created >= cutoff &&
+                (type == EvType.sos || type == EvType.sosCancel || type == EvType.app) &&
+                _peerWants(s, e)) {
+              final probes = type == EvType.app ? app : urgent;
+              probes.add(id);
+              if (probes.length > 8) probes.removeAt(0);
+            }
+            continue;
+          }
           if (_peerWants(s, e)) _enqueue(s, e.env, 0);
+        }
+        // Preserve explicit SOS priority even in a mixed journal.
+        for (final id in urgent.followedBy(app.reversed).take(8)) {
+          s.inv[id] = id;
         }
       case FrType.req:
         // Empty REQ asks for the initial inventory, never for a CHECK.
@@ -483,7 +528,8 @@ class MeshNode {
     if ((f['buckets'] as List).isEmpty) {
       final fp = Uint8List(8); for (final x in mine) { for (var i = 0; i < 8; i++) { fp[i] ^= (x['fp'] as Uint8List)[i]; } }
       final same = f['held'] == ids.length && beq(fp, f['bloom']);
-      if (same) s.checks = 0;
+      // Egalitate „finală” doar dacă nimic recent nu mai poate intra în setul comparabil peste pragul cutoff.
+      if (same) { s.checks = 0; if (nowS() - store.lastChangeS >= 15) s.syncedEpoch = store.epoch; }
       hooks.onCheck?.call(this, s, same ? 0 : -1);
       if (!same && s.checks <= o.maxChecks) _sendSummary(s, 'full', f['cutoff'] as int?);
       return;
@@ -548,7 +594,12 @@ class MeshNode {
       s.inv[env.slot == null ? id : hex(env.slot!)] = id;
     }
   }
-  List<StoredEvent> _byPrio() => store.events.values.toList()..sort((a, b) { final d = prioOf(b.env.type) - prioOf(a.env.type); return d != 0 ? d : a.recvAt - b.recvAt; });
+  List<StoredEvent> _byPrio() {
+    if (_byPrioCache?.epoch != store.epoch) {
+      _byPrioCache = (epoch: store.epoch, list: store.events.values.toList()..sort((a, b) { final d = prioOf(b.env.type) - prioOf(a.env.type); return d != 0 ? d : a.recvAt - b.recvAt; }));
+    }
+    return _byPrioCache!.list;
+  }
   bool _dataPending(Session s) => s.data.values.any((q) => q.isNotEmpty);
   int _queuedTotal() => sessions.values.fold(0, (a, s) => a + s.data.values.fold(0, (b, q) => b + q.length));
 
@@ -648,10 +699,24 @@ class MeshNode {
         }
         // A suspended phone may skip every exact minute boundary.
         final minute = (t / 60).floor();
-        if (_lastSweep != minute) { _lastSweep = minute; store.sweep(nowS()); }
+        if (_lastSweep != minute) {
+          _lastSweep = minute; store.sweep(nowS());
+          // Curăță tombstone-urile de anulare SOS expirate (altfel KV creșteau nelimitat).
+          final ns = nowS();
+          for (final k in store.kv.keys.toList()) { if (k.startsWith('sosc:')) { final exp = store.getJSON(k); if (exp is int && exp < ns) store.delKV(k); } }
+        }
         if (t - ephSince > 900 && sessions.isEmpty) { eph = rng(8); ephSince = t; }
         for (final s in sessions.values) {
-          if (o.mode != 'flood' && !s.gotSummary && t >= s.summaryDue) {
+          // A filtered peer needs fresh daily tags even on a continuous link.
+          final day = dayOf(nowS());
+          if (!_wantsForeign() && s.advertisedDay != day) _sendSummary(s, null);
+          final stale = s.gotSummary && !s.interestAll && s.receivedDay != day;
+          if (stale && s.requestDay != day) {
+            s.requestDay = day;
+            s.summaryDue = t + 2;
+            s.summaryDelay = 2;
+          }
+          if (o.mode != 'flood' && (!s.gotSummary || stale) && t >= s.summaryDue) {
             if (!s.ctrl.any((b) => b[1] == FrType.req && b[2] == 0)) {
               _ctrl(s, {'t': FrType.req, 'items': []});
             }
@@ -659,7 +724,15 @@ class MeshNode {
             s.summaryDue = t + s.summaryDelay;
           }
           if (t - s.lastHello >= o.helloEveryS) _sendHello(s);
-          if (s.checkSent && !_dataPending(s) && (s.activity || t - (s.lastCheckAt ?? 0) >= 30)) { s.activity = false; s.checkSent = false; }
+          if (s.checkSent && !_dataPending(s)) {
+            final diverged = store.epoch != s.syncedEpoch;
+            final recent = nowS() - store.lastChangeS < 15;
+            final sinceCheck = t - (s.lastCheckAt ?? -1e9);
+            final elapsed = sinceCheck < 0 ? double.infinity : sinceCheck; // ceas dat înapoi ⇒ „a trecut timp”
+            if (s.activity || ((diverged || recent) && elapsed >= 30) || elapsed >= 120) {
+              s.activity = false; s.checkSent = false;
+            }
+          }
         }
         recentContacts.removeWhere((_, v) => t - v > 600);
         _updateRole();
@@ -669,7 +742,9 @@ class MeshNode {
   double selfScore() => scoreOf(battery: env['battery']!.round(), storeFree: (100 * (1 - store.bytes / store.maxBytes)).round(), load: _queuedTotal(), contacts: _contactCount(), stableS: _stableS());
   void _updateRole() {
     if (o.mode != 'cluster') return;
-    final peers = [for (final s in sessions.values) if (s.hello != null)
+    // A suspended phone can leave the link up. Keep its session for resumption.
+    final cutoff = now() - 3 * o.helloEveryS;
+    final peers = [for (final s in sessions.values) if (s.hello != null && s.lastHelloRx > cutoff)
       Cand(s.hello!['eph'], scoreOf(battery: s.hello!['battery'], storeFree: s.hello!['storeFree'], load: s.hello!['load'], contacts: s.hello!['contacts'], stableS: s.hello!['stableS']), s.hello!['role'], s.hello!['battery'])];
     final r = decideRole(self: Cand(eph, selfScore(), role, env['battery']!.round()), peers: peers, current: role, since: roleSince, now: now());
     if (r != role) {

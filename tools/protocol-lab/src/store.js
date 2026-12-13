@@ -65,6 +65,8 @@ export class EventStore {
     this.seen = new Map();     // idHex -> expires (tombstone: nu se mai acceptă)
     this.kv = new Map();
     this.bytes = 0; this.byTag = new Map();
+    this.epoch = 0;            // versiune a mulțimii de evenimente: crește la orice put/delete real
+    this.lastChangeS = 0;      // ultima secundă în care mulțimea s-a schimbat (pentru fereastra de cutoff a CHECK)
     for (const r of backend.recovered) this.#apply(r.type, r.p);
     backend.recovered = [];
   }
@@ -86,11 +88,13 @@ export class EventStore {
     this.events.set(id, { env, raw: env.raw, ...meta });
     if (env.slot) this.slots.set(hex(env.slot), id);
     this.bytes += env.raw.length;
+    this.epoch++;
     const t = hex(env.gtag); this.byTag.set(t, (this.byTag.get(t) ?? 0) + env.raw.length);
   }
   #unindex(id) {
     const e = this.events.get(id); if (!e) return;
     this.events.delete(id); this.bytes -= e.raw.length;
+    this.epoch++;
     const t = hex(e.env.gtag); this.byTag.set(t, this.byTag.get(t) - e.raw.length);
     if (e.env.slot && this.slots.get(hex(e.env.slot)) === id) this.slots.delete(hex(e.env.slot));
   }
@@ -116,6 +120,9 @@ export class EventStore {
     const p = Buffer.alloc(6); p[0] = hops; p[1] = origin ? 1 : 0; p.writeUInt32BE(now >>> 0, 2);
     this.be.append(frameRec(REC.PUT, Buffer.concat([p, env.raw])));
     this.#index(env, { hops, origin, recvAt: now });
+    // Doar evenimentele intrate în verificarea exactă (non-slot, i.e. non-poziție) extind fereastra de cutoff.
+    // max(sosire, creare) fiindcă fereastra de 10 s a CHECK se raportează la env.created (ceasul creatorului).
+    if (!env.slot) this.lastChangeS = Math.max(this.lastChangeS, now, env.created);
     this.#maybeCompact();
     return 'stored';
   }

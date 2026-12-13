@@ -42,3 +42,6 @@ Thumbs.db
 *.ipa
 key.properties
 CrowdHops-Android-Privat*.zip
+
+# Flutter test harness build artifacts (second app tree)
+physical/

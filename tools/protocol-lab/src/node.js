@@ -251,7 +251,10 @@ export class MeshNode {
     }
   }
   #applySosCancel(sosId) {
-    this.store.setJSON(`sosc:${sosId}`, true);
+    // Tombstone cu orizont de expirare: păstrat cât o alertă SOS întârziată mai poate sosi (TTL SOS),
+    // plus marja de ceas înainte (futureSkewS), fiindcă o alertă cu ceasul autorului înainte expiră mai târziu.
+    const horizon = this.nowS() + this.o.ttlMin[EvType.SOS] * 60 + this.o.futureSkewS;
+    this.store.setJSON(`sosc:${sosId}`, horizon);
     const s = this.store.getJSON(`sos:${sosId}`); if (s?.active) this.store.setJSON(`sos:${sosId}`, { ...s, active: false });
   }
   // Confirmările în așteptare sunt persistate: un restart înainte de lot nu le pierde.
@@ -264,7 +267,14 @@ export class MeshNode {
     const q = this.pendingRcpt.get(gid); if (!q?.ids.length) return;
     this.pendingRcpt.delete(gid); this.store.delKV(`rcptq:${gid}`);
     if (this.o.mode === 'flood' && this.o.noReceipts) return;
-    this.#publish(this.groups.get(gid), EvType.RCPT, C.idsBody(q.ids));
+    try {
+      this.#publish(this.groups.get(gid), EvType.RCPT, C.idsBody(q.ids));
+    } catch {
+      // Publicarea a eșuat (ex. no_space): re-pune confirmările în coadă în loc să le pierdem și să aruncăm.
+      const cur = this.pendingRcpt.get(gid) ?? { ids: [], since: q.since };
+      cur.ids.unshift(...q.ids); this.pendingRcpt.set(gid, cur);
+      this.store.setJSON(`rcptq:${gid}`, { ids: cur.ids.map(hex), since: cur.since });
+    }
   }
 
   // ---------------- sesiuni de legătură ----------------
@@ -325,9 +335,14 @@ export class MeshNode {
       }
       return;
     }
-    const ids = [...this.store.events.values()].map((e) => e.env.id);
-    const { bloom, k } = buildBloom(ids);
-    this.#ctrl(s, { t: FrType.SUMMARY, flags: SF.HAS_BLOOM | (all ? SF.INTEREST_ALL : 0), tags: this.#interestTags(), held: ids.length, k, bloom, buckets: [] });
+    s.advertisedDay = C.dayOf(this.nowS());
+    // Bloom-ul global depinde doar de mulțimea de id-uri (store.epoch) ⇒ memoizat și refolosit de toate sesiunile.
+    if (this._bloomCache?.epoch !== this.store.epoch) {
+      const ids = [...this.store.events.values()].map((e) => e.env.id);
+      this._bloomCache = { epoch: this.store.epoch, held: ids.length, ...buildBloom(ids) };
+    }
+    const { bloom, k, held } = this._bloomCache;
+    this.#ctrl(s, { t: FrType.SUMMARY, flags: SF.HAS_BLOOM | (all ? SF.INTEREST_ALL : 0), tags: this.#interestTags(), held, k, bloom, buckets: [] });
   }
   // Mulțimea comparabilă: evenimentele mele pe care peer-ul le-ar accepta, minus cele refuzate explicit.
   #comparable(s, cutoff = Infinity) {
@@ -370,25 +385,49 @@ export class MeshNode {
       }
       case FrType.HELLO:
         if (f.verMax < VERSION || f.verMin > VERSION) { this.linkDown(s.peer); return; }
+        s.lastHelloRx = this.now();
         // Alt id efemer pe o sesiune deja salutată: aplicația vecinului a repornit în spatele unei legături
         // radio rămase deschise. O luăm de la capăt, ca la o legătură nouă (HELLO + SUMMARY imediat).
         if (s.hello && !Buffer.from(s.hello.eph).equals(Buffer.from(f.eph))) {
           this.linkDown(s.peer);
           s = this.linkUp(s.peer);
+          s.lastHelloRx = this.now(); // sesiunea recreată de linkUp pornește cu lastHelloRx nedefinit
         }
         s.hello = f; s.mtu = Math.min(this.o.mtu, f.mtu);
         this.#updateRole();
         return;
       case FrType.SUMMARY: {
         if (f.flags & SF.CHECK) { s.pendingCheck = f; this.#maybeCheck(s); return; }
-        s.interestAll = !!(f.flags & SF.INTEREST_ALL); s.tags = new Set(f.tags.map(hex)); s.gotSummary = true;
+        // The peer clock can still show yesterday. Compare only its own
+        // advertised tags and bound retries for unchanged replies.
+        const today = C.dayOf(this.nowS());
+        const tags = new Set(f.tags.map(hex));
+        const unchanged = s.receivedDay === today - 1 && this.nowS() % C.DAY < 120 &&
+          tags.size > 0 && tags.size === s.tags.size && [...tags].every(tag => s.tags.has(tag));
+        if (!unchanged) s.receivedDay = today;
+        s.ctrl = s.ctrl.filter(b => b[1] !== FrType.REQ || b[2] !== 0);
+        const initial = !s.gotSummary;
+        s.interestAll = !!(f.flags & SF.INTEREST_ALL); s.tags = tags; s.gotSummary = true;
         s.checks = 0; s.checkSent = false;
+        // CHECK excludes the newest ten seconds. Confirm a bounded number
+        // of urgent Bloom hits via INV instead of assuming custody.
+        const probes = [];
+        const cutoff = this.nowS() - 10;
         for (const e of this.#byPrio()) {
           const id = hex(e.env.id);
           if (s.peerHas.has(id) || s.declinedByPeer.has(id)) continue;
-          if (bloomHas(f.bloom, f.k, e.env.id)) continue;
+          if (bloomHas(f.bloom, f.k, e.env.id)) {
+            if (initial && e.env.created >= cutoff &&
+                (e.env.type === EvType.SOS || e.env.type === EvType.SOS_CANCEL) &&
+                this.#peerWants(s, e)) {
+              probes.push(id);
+              if (probes.length > 8) probes.shift();
+            }
+            continue;
+          }
           if (this.#peerWants(s, e)) this.#enqueue(s, e.env, 0);
         }
+        for (const id of probes) (s.inv ??= new Map()).set(id, id);
         return;
       }
       case FrType.REQ:
@@ -468,7 +507,9 @@ export class MeshNode {
     if (f.buckets.length === 0) {               // treapta 1
       const fp = Buffer.alloc(8); for (const x of mine) for (let i = 0; i < 8; i++) fp[i] ^= x.fp[i];
       const same = f.held === ids.length && fp.equals(f.bloom);
-      if (same) s.checks = 0; // limita se aplică doar escaladărilor consecutive
+      // Egalitate „finală” doar dacă nimic recent nu mai poate intra în setul comparabil peste pragul cutoff;
+      // altfel setul încă crește fără schimbare de epoch, iar periodicul trebuie să continue.
+      if (same) { s.checks = 0; if (this.nowS() - this.store.lastChangeS >= 15) s.syncedEpoch = this.store.epoch; }
       this.hooks.onCheck?.(this, s, same ? 0 : -1);
       if (!same && s.checks <= this.o.maxChecks) this.#sendSummary(s, 'full', f.cutoff);
       return;
@@ -538,7 +579,13 @@ export class MeshNode {
       (s.inv ??= new Map()).set(env.slot ? hex(env.slot) : id, id);
     }
   }
-  #byPrio() { return [...this.store.events.values()].sort((a, b) => prioOf(b.env.type) - prioOf(a.env.type) || a.recvAt - b.recvAt); }
+  // Memoizat pe epoch-ul stocării: ordinea e stabilă (prioritate + recvAt) între modificări.
+  #byPrio() {
+    if (this._byPrioCache?.epoch !== this.store.epoch) {
+      this._byPrioCache = { epoch: this.store.epoch, list: [...this.store.events.values()].sort((a, b) => prioOf(b.env.type) - prioOf(a.env.type) || a.recvAt - b.recvAt) };
+    }
+    return this._byPrioCache.list;
+  }
   #dataPending(s) { for (const q of s.data.values()) if (q.length) return true; return false; }
   #queuedTotal() { let n = 0; for (const s of this.sessions.values()) for (const q of s.data.values()) n += q.length; return n; }
 
@@ -640,10 +687,24 @@ export class MeshNode {
     for (const [gid, q] of this.pendingRcpt) if (now - q.since >= this.o.rcptBatchS) this.#flushRcpt(gid);
     // A suspended phone may skip every exact minute boundary.
     const minute = Math.floor(now / 60);
-    if (this._lastSweep !== minute) { this._lastSweep = minute; this.store.sweep(this.nowS()); }
+    if (this._lastSweep !== minute) {
+      this._lastSweep = minute; this.store.sweep(this.nowS());
+      // Curăță tombstone-urile de anulare SOS expirate (altfel KV creșteau nelimitat).
+      const nowS = this.nowS();
+      for (const [k] of this.store.kv) if (k.startsWith('sosc:')) { const exp = this.store.getJSON(k); if (typeof exp === 'number' && exp < nowS) this.store.delKV(k); }
+    }
     if (now - this.ephSince > 900 && this.sessions.size === 0) { this.eph = this.rng(8); this.ephSince = now; }
     for (const s of this.sessions.values()) {
-      if (this.o.mode !== 'flood' && !s.gotSummary && now >= s.summaryDue) {
+      // A filtered peer needs fresh daily tags even on a continuous link.
+      const day = C.dayOf(this.nowS());
+      if (!this.#wantsForeign() && s.advertisedDay !== day) this.#sendSummary(s, false);
+      const stale = s.gotSummary && !s.interestAll && s.receivedDay !== day;
+      if (stale && s.requestDay !== day) {
+        s.requestDay = day;
+        s.summaryDue = now + 2;
+        s.summaryDelay = 2;
+      }
+      if (this.o.mode !== 'flood' && (!s.gotSummary || stale) && now >= s.summaryDue) {
         if (!s.ctrl.some(b => b[1] === FrType.REQ && b[2] === 0)) {
           this.#ctrl(s, { t: FrType.REQ, items: [] });
         }
@@ -651,9 +712,18 @@ export class MeshNode {
         s.summaryDue = now + s.summaryDelay;
       }
       if (now - s.lastHello >= this.o.helloEveryS) this.#sendHello(s);
-      // după o rundă încheiată, evenimentele noi resetează verificarea
-      // reverificare: după schimb de date sau periodic (30 s, ~24 B) — prinde evenimente devenite „stabilizate” după cutoff
-      if (s.checkSent && !this.#dataPending(s) && (s.activity || now - (s.lastCheckAt ?? 0) >= 30)) { s.activity = false; s.checkSent = false; }
+      // Reverificare după schimb de date; periodic DOAR dacă stocarea a divergat de la ultima egalitate
+      // confirmată SAU există evenimente recente (sub 15 s) care pot deveni comparabile peste pragul cutoff.
+      // Un link inactiv cu stocări identice și fără evenimente recente nu mai trimite CHECK la 30 s.
+      if (s.checkSent && !this.#dataPending(s)) {
+        const diverged = this.store.epoch !== s.syncedEpoch;
+        const recent = this.nowS() - this.store.lastChangeS < 15;
+        const sinceCheck = now - (s.lastCheckAt ?? -1e9);
+        const elapsed = sinceCheck < 0 ? Infinity : sinceCheck; // un ceas dat înapoi înseamnă „a trecut timp”
+        if (s.activity || ((diverged || recent) && elapsed >= 30) || elapsed >= 120) {
+          s.activity = false; s.checkSent = false;
+        }
+      }
     }
     for (const [id, t] of this.recentContacts) if (now - t > 600) this.recentContacts.delete(id);
     this.#updateRole();
@@ -665,7 +735,9 @@ export class MeshNode {
   }
   #updateRole() {
     if (this.o.mode !== 'cluster') return;
-    const peers = [...this.sessions.values()].filter((s) => s.hello).map((s) => ({ eph: s.hello.eph, score: scoreOf(s.hello), role: s.hello.role, battery: s.hello.battery }));
+    // A suspended phone can leave the link up. Keep its session for resumption.
+    const cutoff = this.now() - 3 * this.o.helloEveryS;
+    const peers = [...this.sessions.values()].filter((s) => s.hello && s.lastHelloRx > cutoff).map((s) => ({ eph: s.hello.eph, score: scoreOf(s.hello), role: s.hello.role, battery: s.hello.battery }));
     const r = decideRole({ self: { eph: this.eph, score: this.selfScore(), battery: this.env.battery }, peers, current: this.role, since: this.roleSince, now: this.now() });
     if (r !== this.role) {
       const before = this.#wantsForeign();

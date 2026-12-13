@@ -32,6 +32,8 @@ export function decideRole({ self, peers, current, since, now, P = POLICY }) {
   const all = [me, ...peers.filter((p) => (p.battery === 255 ? 50 : p.battery) >= P.batteryMin && p.score > 0)].sort(cmp);
   const best = all[0];
   const inc = all.filter((x) => x.role === Role.RELAY).sort(cmp)[0];
+  // Keep the best eligible incumbent until a successor actually advertises RELAY.
+  if (current === Role.RELAY && inc?.isSelf) return current;
   const relay = inc && inc.score * P.margin >= best.score ? inc : best;
   const backup = all.filter((x) => x !== relay)[0];
   if (relay.isSelf) return Role.RELAY;
